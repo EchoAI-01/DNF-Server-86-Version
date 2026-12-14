@@ -500,7 +500,8 @@ public sealed partial class DomainEventDispatchTests
         /// <param name="relay">A reliable subscriber of <see cref="Awarded"/> that publishes <see cref="Relayed"/>, and its subscriber.</param>
         /// <param name="queue">Replaces the queue the dispatcher enqueues on (it wins over <paramref name="record"/>'s).</param>
         public Fixture(string? path = null, DomainEventDispatchOptions? options = null, bool extraLive = false,
-            bool record = false, bool chain = false, bool relay = false, Func<IServiceProvider, IGameplayQueue>? queue = null)
+            bool record = false, bool chain = false, bool relay = false, Func<IServiceProvider, IGameplayQueue>? queue = null,
+            Action<IServiceCollection>? configure = null)
         {
             owns = path is null;
             Path = path ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dfo-domain-events-" + Guid.NewGuid().ToString("N") + ".db");
@@ -540,6 +541,7 @@ public sealed partial class DomainEventDispatchTests
                 services.AddDomainSubscriber<Awarded, RelaySubscriber>("relay", DomainEventDeliveryPolicy.Reliable);
                 services.AddDomainSubscriber<Relayed, RelayedSubscriber>("relayed", DomainEventDeliveryPolicy.Reliable);
             }
+            configure?.Invoke(services);
             if (queue is not null) services.AddSingleton<IGameplayQueue>(queue);
             Services = services.AddSessionSafetyStandIns().BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
             _ = Services.GetRequiredService<SqliteDatabase>();

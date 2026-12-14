@@ -20,7 +20,7 @@ internal sealed class DomainEventWakeups(DomainEventRegistry registry)
             AllowSynchronousContinuations = false
         }), StringComparer.Ordinal);
     public ChannelReader<byte> Reader(string subscriberId) => channels[subscriberId].Reader;
-    public void WakeAll() { foreach (var channel in channels.Values) channel.Writer.TryWrite(0); }
+    public void Wake(string subscriberId) => channels[subscriberId].Writer.TryWrite(0);
 }
 
 /// <summary>Each subscriber ID is serial; retries can be overtaken by later due facts.</summary>

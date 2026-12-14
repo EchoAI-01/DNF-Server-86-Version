@@ -1,6 +1,7 @@
 using Dfo.Server.Abstractions.Achievements;
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Application.DomainEvents;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Abstractions.Inventory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -36,7 +37,8 @@ internal static class AchievementRegistration
         services.AddDomainSubscriber<MonsterDefeated, AchievementDomainService>("achievement.monster", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<DungeonCompleted, AchievementDomainService>("achievement.dungeon", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<QuestCompleted, AchievementDomainService>("achievement.quest", DomainEventDeliveryPolicy.Reliable);
-        services.AddDomainSubscriber<InventoryContentsChanged, AchievementDomainService>("achievement.inventory", DomainEventDeliveryPolicy.Reliable);
+        services.AddDomainSubscriber<InventoryContentsChanged, AchievementDomainService>("achievement.inventory", DomainEventDeliveryPolicy.Reliable,
+            interest: InventoryEventInterests.Achievements);
         services.AddDomainSubscriber<ItemUsed, AchievementDomainService>("achievement.item", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<MaterialConsumed, AchievementDomainService>("achievement.material", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<CharacterLevelChanged, AchievementDomainService>("achievement.level", DomainEventDeliveryPolicy.Reliable);

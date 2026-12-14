@@ -28,7 +28,7 @@ internal sealed record DomainEventRegistration<TEvent>(string Name, int Version)
 
 internal sealed record DomainSubscriberRegistration(
     Type PayloadType, Type HandlerType, string SubscriberId, DomainEventDeliveryPolicy Policy,
-    Func<object, string?> CoalescingKey,
+    IndexedInterest? Interest, Func<object, string?> CoalescingKey,
     Func<IServiceProvider, object, CancellationToken, ValueTask> Invoke);
 
 internal sealed record RuntimeSubscriberRegistration(Type PayloadType, Type HandlerType,
@@ -39,6 +39,7 @@ internal sealed class DomainEventRegistry
     private readonly Dictionary<Type, IDomainEventRegistration> types = [];
     private readonly Dictionary<string, IDomainEventRegistration> names = new(StringComparer.Ordinal);
     private readonly Dictionary<(Type, string), DomainSubscriberRegistration> mappings = [];
+    private readonly Dictionary<Type, DomainEventRoutes> routes;
     private readonly Dictionary<Type, RuntimeSubscriberRegistration[]> runtime;
     public IReadOnlyDictionary<string, DomainSubscriberRegistration[]> Groups { get; }
 
@@ -70,6 +71,7 @@ internal sealed class DomainEventRegistry
             group.Add(registration);
         }
         Groups = grouped.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal);
+        routes = mappings.Values.GroupBy(s => s.PayloadType).ToDictionary(g => g.Key, g => new DomainEventRoutes(g));
         var runtimeItems = runtimeSubscribers.ToArray();
         foreach (var registration in runtimeItems) ValidatePayloadType(registration.PayloadType);
         if (runtimeItems.GroupBy(r => (r.PayloadType, r.HandlerType)).Any(group => group.Count() != 1))
@@ -82,8 +84,8 @@ internal sealed class DomainEventRegistry
     public IDomainEventRegistration For(string name, int version) =>
         names.TryGetValue(name, out var item) && item.Version == version
             ? item : throw new InvalidDataException($"Unknown domain event '{name}' version {version}; delivery retained.");
-    public DomainSubscriberRegistration[] SubscribersFor(Type type) =>
-        mappings.Values.Where(r => r.PayloadType == type).ToArray();
+    public IEnumerable<DomainSubscriberRegistration> SubscribersFor<TEvent>(TEvent payload) where TEvent : class, IDomainEvent =>
+        routes.TryGetValue(typeof(TEvent), out var route) ? route.Match(payload) : [];
     public DomainSubscriberRegistration SubscriberFor(Type type, string subscriberId) =>
         mappings.TryGetValue((type, subscriberId), out var item)
             ? item : throw new InvalidDataException($"Unknown subscription '{subscriberId}' for '{type.Name}'.");

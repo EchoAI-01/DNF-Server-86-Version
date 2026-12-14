@@ -47,7 +47,7 @@ public static class DomainEventDispatchingExtensions
 
     public static IServiceCollection AddDomainSubscriber<TEvent, THandler>(this IServiceCollection services,
         string subscriberId, DomainEventDeliveryPolicy policy,
-        Func<TEvent, string?>? coalescingKey = null)
+        Func<TEvent, string?>? coalescingKey = null, DomainEventInterest<TEvent>? interest = null)
         where TEvent : class, IDomainEvent where THandler : class, IDomainEventSubscriber<TEvent>
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -56,7 +56,7 @@ public static class DomainEventDispatchingExtensions
         if (coalescingKey is not null && policy != DomainEventDeliveryPolicy.LiveOnly)
             throw new ArgumentException("Reliable subscribers consume every fact and cannot coalesce.", nameof(coalescingKey));
         services.TryAddScoped<THandler>();
-        services.AddSingleton(new DomainSubscriberRegistration(typeof(TEvent), typeof(THandler), subscriberId, policy,
+        services.AddSingleton(new DomainSubscriberRegistration(typeof(TEvent), typeof(THandler), subscriberId, policy, interest?.Index,
             payload => coalescingKey?.Invoke((TEvent)payload),
             (provider, envelope, ct) => provider.GetRequiredService<THandler>()
                 .HandleAsync((DomainEventEnvelope<TEvent>)envelope, ct)));

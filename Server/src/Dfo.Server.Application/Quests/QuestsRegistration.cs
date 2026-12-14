@@ -10,6 +10,7 @@ using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.Characters;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Application.DomainEvents;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Application.Quests;
 using Dfo.Server.Application.Parties;
 using Dfo.Server.Application.Sessions;
@@ -24,6 +25,9 @@ namespace Dfo.Server.Application.Quests;
 /// <summary>What the Quests domain registers; called once from <see cref="Dfo.Server.Application.ApplicationModule"/>.</summary>
 internal static class QuestsRegistration
 {
+    private static readonly DomainEventKey<DungeonClearSettled, bool> ChallengeClear =
+        new(clear => clear is { ClearOpen: true, IsPractice: false, ClearedAt: not null });
+
     internal static IServiceCollection AddQuests(this IServiceCollection services)
     {
         // What the archive declares about quests, and the shared parameters a reward is worked
@@ -58,7 +62,8 @@ internal static class QuestsRegistration
         services.AddDomainEvent<EquipmentDisjointedAtMachine>("inventory.equipment-disjointed-at-machine", 1);
         services.AddDomainEvent<ColorlessSkillCostPaid>("inventory.colorless-skill-cost-paid", 1);
         services.AddDomainEvent<FirstAwakeningUsed>("quest.first-awakening-used", 1);
-        services.AddDomainSubscriber<Dfo.Server.Abstractions.World.DungeonClearSettled, DailyChallengeProgressSubscriber>("quest.daily-challenge-clear", DomainEventDeliveryPolicy.Reliable);
+        services.AddDomainSubscriber<Dfo.Server.Abstractions.World.DungeonClearSettled, DailyChallengeProgressSubscriber>("quest.daily-challenge-clear", DomainEventDeliveryPolicy.Reliable,
+            interest: ChallengeClear.In(true));
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Achievements.MonsterDefeated, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-kill", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<EquipmentDisjointedAtMachine, DailyChallengeProgressSubscriber>(
@@ -68,7 +73,8 @@ internal static class QuestsRegistration
         services.AddDomainSubscriber<FirstAwakeningUsed, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-first-awakening", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Inventory.InventoryContentsChanged, DailyChallengeProgressSubscriber>(
-            "quest.daily-challenge-collection", DomainEventDeliveryPolicy.Reliable);
+            "quest.daily-challenge-collection", DomainEventDeliveryPolicy.Reliable,
+            interest: InventoryEventInterests.Materials);
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Achievements.QuestCompleted, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-quest", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<DailyChallengeChanged, DailyChallengeNotificationSubscriber>(

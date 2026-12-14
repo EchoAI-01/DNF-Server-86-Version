@@ -5,6 +5,7 @@ using Dfo.Server.Abstractions.Notifications;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.DomainEvents;
+using Dfo.Server.Application.Inventory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -63,7 +64,8 @@ internal static class QuestMapClearRegistration
         services.AddDomainEvent<DungeonMapCleared>("dungeon.map-cleared", 1);
         services.AddDomainEvent<QuestProgressChanged>("quest.progress-changed", 1);
         services.AddDomainSubscriber<DungeonMapCleared, QuestMapClearSubscriber>("quest.map-clear", DomainEventDeliveryPolicy.Reliable);
-        services.AddDomainSubscriber<InventoryContentsChanged, SeekingQuestProgressDomainService>("quest.inventory", DomainEventDeliveryPolicy.Reliable);
+        services.AddDomainSubscriber<InventoryContentsChanged, SeekingQuestProgressDomainService>("quest.inventory", DomainEventDeliveryPolicy.Reliable,
+            interest: InventoryEventInterests.Materials);
         services.AddDomainSubscriber<DungeonMapCleared, MirrorAradQuestDomainService>("quest.mirror-map-clear", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<QuestProgressChanged, QuestProgressNotificationSubscriber>("quest.progress-notification",
             DomainEventDeliveryPolicy.LiveOnly, x => x.CharacterId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
