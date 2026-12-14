@@ -207,11 +207,13 @@ public sealed class SetPlayResultHandlerTests
     [Fact]
     public async Task ALevelCrossedAtSettlementRefreshesTheOfferList()
     {
-        var content = new StubWorldContentEntryRuleService();
-        var sent = await Settle(leveledUp: true, content: content);
+        var offers = new ClearOffers();
+        var sent = await Settle(leveledUp: true, offers: offers);
 
-        Assert.Equal(4, content.LastSubject?.Level);
-        Assert.Contains(sent, frame => frame is AvailableQuestListMessage);
+        Assert.Equal(4, Assert.Single(offers.Levels));
+        var frame = Assert.Single(sent.OfType<AvailableQuestListMessage>());
+        Assert.Equal(4, frame.CharacterLevel);
+        Assert.Same(offers.Available, frame.AvailableQuests);
         // And after the standing, before the breakdown -- it is about the new level, which the
         // frame before it announced.
         Assert.Equal(
@@ -259,8 +261,14 @@ public sealed class SetPlayResultHandlerTests
     /// already has, on every clear, for no reason anybody could point at later.
     /// </remarks>
     [Fact]
-    public async Task ASettlementThatCrossesNoThresholdSendsNoQuestList() =>
-        Assert.DoesNotContain(await Settle(), frame => frame is AvailableQuestListMessage);
+    public async Task ASettlementThatCrossesNoThresholdSendsNoQuestList()
+    {
+        var offers = new ClearOffers();
+        var sent = await Settle(offers: offers);
+        Assert.Empty(offers.Levels);
+        Assert.DoesNotContain(sent, frame => frame is AvailableQuestListMessage);
+        Assert.Equal(AccountHonorLevel.Initial, Assert.Single(sent.OfType<ExperienceNotification>()).Honor);
+    }
 
     /// <summary>
     /// An award that did not happen declares nothing, rather than what it would have been.
@@ -282,6 +290,7 @@ public sealed class SetPlayResultHandlerTests
 
         // And the standing reported is the one the character actually holds.
         var experience = sent.OfType<ExperienceNotification>().Single();
+        Assert.Equal(ClearViews.BeforeAward, experience.Honor);
         Assert.Equal(6000u, experience.TotalExperience);
         Assert.Equal(9, experience.Level);
     }
@@ -604,7 +613,7 @@ public sealed class SetPlayResultHandlerTests
 
     private static async Task<IReadOnlyList<IGameServerMessage>> Settle(
         bool leveledUp = false,
-        StubWorldContentEntryRuleService? content = null,
+        ClearOffers? offers = null,
         bool awarded = true,
         FixedAward? bus = null,
         bool withLedger = true,
@@ -626,8 +635,7 @@ public sealed class SetPlayResultHandlerTests
                 new NetworkConnectionId("one"),
                 connectionGeneration: 1,
                 listenerPort: 10010);
-            var entry = Entry();
-            var runtime = new OneRuntimeSession(entry);
+            var runtime = new ClearViews();
             var sender = new RecordingSender();
 
             var handler = new SetPlayResultDriver(
@@ -638,8 +646,7 @@ public sealed class SetPlayResultHandlerTests
                 rules ?? new PurposeSettlementRules(canComplete),
                 cards ?? new RecordingCards(),
                 bus ?? new FixedAward(leveledUp, awarded),
-                new QuestOfferRefreshDomainService(
-                    content ?? new StubWorldContentEntryRuleService(), new RecordingQuestLogs(), Dfo.Server.Application.Tests.Support.CurrentCharacterStub.Domain(), query: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IQuestQueryDomainService>(), marriage: TestRequired.Absent<Dfo.Server.Abstractions.Marriage.IMarriageQuestDomainService>(), southern: TestRequired.Absent<Dfo.Server.Abstractions.World.ISouthernDaleQuestDomainService>(), crystalExchange: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IGiantDragonCrystalExchangeDomainService>()),
+                offers ?? new ClearOffers(),
                 sender,
                 NullLogger<SetPlayResultHandler>.Instance);
 
@@ -664,6 +671,37 @@ public sealed class SetPlayResultHandlerTests
             return sender.Sent;
         });
     }
+
+    private sealed class ClearViews : ISelectedCharacterCurrentViewDomainService
+    {
+        public static AccountHonorLevel BeforeAward { get; } = new(3, 12);
+
+        public ValueTask<DungeonClearView?> TryLoadClearAsync(SelectedSessionIdentity session, CancellationToken token) =>
+            ValueTask.FromResult<DungeonClearView?>(new(DateTimeOffset.UnixEpoch, BeforeAward));
+
+        public ValueTask<SelectCharacterResult?> TryLoadAsync(SelectedSessionIdentity session, CancellationToken token) =>
+            throw new InvalidOperationException("Settlement must not load the full character.");
+    }
+
+    private sealed class ClearOffers : IQuestOfferRefreshDomainService
+    {
+        public List<int> Levels { get; } = [];
+        public AvailableQuestEntryState Available { get; } = new([new(1776, "Offer", 0)]);
+
+        public ValueTask<AvailableQuestEntryState> ReadAvailableAsync(AccountId account, CharacterId character,
+            int level, CancellationToken ct)
+        {
+            Assert.Equal(new AccountId(1), account);
+            Assert.Equal(new CharacterId(60), character);
+            Levels.Add(level);
+            return ValueTask.FromResult(Available);
+        }
+
+        public ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult result, AccountId account,
+            CharacterId character, int level, CancellationToken ct) =>
+            throw new InvalidOperationException("Settlement must not refresh a full character.");
+    }
+
     /// <summary>The published session this settlement starts from, at level three.</summary>
     /// <remarks>
     /// Shared with the three other slices that send an experience frame. It used to be built here

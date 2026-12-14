@@ -51,9 +51,9 @@ internal sealed partial class GameSetPlayResultCommandHandler(
     {
         var session = selectedSessions.FindByConnection(context.Connection.ConnectionId);
         var capturedRecipient = session is null ? null : new SelectedSessionRecipient(session, context.Connection, message.Metadata);
-        var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (session is null || result is null)
+        var view = session is null ? null
+            : await currentViews.TryLoadClearAsync(session, cancellationToken).ConfigureAwait(false);
+        if (session is null || view is null)
         {
             logger.LogWarning(
                 "Set play result {ConnectionId}: no published session, ignoring",
@@ -204,28 +204,15 @@ internal sealed partial class GameSetPlayResultCommandHandler(
             var total = currentProgress.Experience;
             var gauge = award?.GrowthCapsuleExperience
                 ?? await capsules.ReadAsync(session.AccountId, level, cancellationToken).ConfigureAwait(false) ?? 0;
-            if (award is not null)
+            AvailableQuestEntryState? availableQuests = null;
+            if (award?.LeveledUp == true)
             {
-                // A level decides which quests are offered, and a clear is as capable of crossing one
-                // as a kill is -- more so, since it pays in one lump. The same refresh, for the same
-                // reason: a quest whose band was just entered would otherwise stay hidden until the
-                // character next entered the world.
-                if (award.LeveledUp)
-                {
-                    // And the same second ask a kill makes: crossing a level grants more points, so
-                    // the figure taken before the award is a level out of date. Only a level moves
-                    // that ledger here -- a clear learns no skills and stores no bonus.
-                    mirror = await character.RemainingSkillPointsAsync(cancellationToken)
-                        .ConfigureAwait(false) ?? mirror;
-
-                    // Read again now the award has committed, rather than edited into what it should be.
-                    result = await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false)
-                        ?? throw new InvalidOperationException("Character left before the clear could be projected.");
-                    result = await offers
-                        .RefreshAsync(result, session.AccountId, session.CharacterId, level,
-                            cancellationToken).ConfigureAwait(false);
-                }
-
+                // The new level changes the points ledger and offers. Read both after the award commits.
+                mirror = await character.RemainingSkillPointsAsync(cancellationToken).ConfigureAwait(false) ?? mirror;
+                view = await currentViews.TryLoadClearAsync(session, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("Character left before the clear could be projected.");
+                availableQuests = await offers.ReadAvailableAsync(session.AccountId, session.CharacterId, level,
+                    cancellationToken).ConfigureAwait(false);
             }
 
             List<IGameServerMessage> frames = [];
@@ -241,7 +228,7 @@ internal sealed partial class GameSetPlayResultCommandHandler(
                     level,
                     award?.NotificationTotal ?? total,
                     mirror,
-                    award?.Honor ?? result.CharacterEntry.Public.Honor,
+                    award?.Honor ?? view.Honor,
                     ExperienceBonusLines.Of(award), GrowthCapsuleExperience: gauge),
             ]);
 
@@ -249,11 +236,8 @@ internal sealed partial class GameSetPlayResultCommandHandler(
                 frames.Add(new DungeonPermissionStateMessage(
                     [new CharacterDungeonProgressState(unlocked.DungeonId, (byte)unlocked.Maximum)]));
 
-            if (award?.LeveledUp == true)
-            {
-                frames.Add(new AvailableQuestListMessage(
-                    level, result.World.Content.AvailableQuests));
-            }
+            if (availableQuests is not null)
+                frames.Add(new AvailableQuestListMessage(level, availableQuests));
 
             // Render the earned reward, independent of any progression ceiling.
             frames.Add(award is null
@@ -276,15 +260,16 @@ internal sealed partial class GameSetPlayResultCommandHandler(
                 frames.AddRange(CharacterBuffs.DungeonBuffProjection.GiantDragonClear(run, session.CharacterId, dragonCard));
 
             if (paid.Despair is { } tower)
-                frames.AddRange(DespairTowerProjection.Rewards(tower, result.World.PreparedAt));
+                frames.AddRange(DespairTowerProjection.Rewards(tower, view.PreparedAt));
             if (paid.TerraRace is { } race)
                 frames.AddRange(TerraRace.TerraRaceProjection.Result(race));
-            frames.AddRange(ItemGrantWireProjection.Frames(paid.ItemRewards, result.World.PreparedAt));
+            frames.AddRange(ItemGrantWireProjection.Frames(paid.ItemRewards, view.PreparedAt));
             if (paid.ClearPotion is { } potion)
                 frames.Add(potion.Remaining > 0 ? new CharacterBuffs.CharacterBuffAdded(potion.BuffId, potion.Remaining)
                     : new CharacterBuffs.CharacterBuffRemoved(potion.BuffId));
             if (paid.ConsumedBuffId is { } buffId)
                 frames.Add(new CharacterBuffs.CharacterBuffRemoved(buffId));
+            if (!selectedSessions.IsInWorld(session)) return;
             await outbox.RegisterExplicitAsync(
                 context.Connection.ConnectionId,
                 new GameExplicitMessageDelivery(frames, []),

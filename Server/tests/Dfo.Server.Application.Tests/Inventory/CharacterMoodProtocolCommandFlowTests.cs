@@ -17,6 +17,21 @@ namespace Dfo.Server.Application.Tests.Inventory;
 public sealed class CharacterMoodProtocolCommandFlowTests
 {
     [Fact]
+    public async Task Clear_view_matches_the_honor_fallback_and_takes_a_fresh_reward_timestamp()
+    {
+        using var f = Fixture();
+        var views = f.Services.GetRequiredService<ISelectedCharacterCurrentViewDomainService>();
+        var full = Assert.IsType<Dfo.Server.Data.Game.SelectCharacterResult>(await views.TryLoadAsync(f.Session, default));
+        var before = Assert.IsType<DungeonClearView>(await views.TryLoadClearAsync(f.Session, default));
+        Assert.Equal(DungeonClearView.From(full), before);
+
+        f.Clock.Advance(TimeSpan.FromMinutes(1));
+        var after = Assert.IsType<DungeonClearView>(await views.TryLoadClearAsync(f.Session, default));
+        Assert.Equal(before.PreparedAt.AddMinutes(1), after.PreparedAt);
+        Assert.Equal(before.Honor, after.Honor);
+    }
+
+    [Fact]
     public async Task Dungeon_selection_and_confirmation_read_fresh_state_in_separate_commands()
     {
         using var f = Fixture();
