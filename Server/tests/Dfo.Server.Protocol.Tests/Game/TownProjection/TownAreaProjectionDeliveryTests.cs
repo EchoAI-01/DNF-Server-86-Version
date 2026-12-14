@@ -373,7 +373,14 @@ public sealed class TownAreaProjectionDeliveryTests
             AwayFrom(areas, first, key);
             AwayFrom(areas, second, key);
             var sender = new RecordingSender();
-            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, new RecordingNotificationBus(), new RecordingPartyProjection(), sender, SharedTownMovementDomainService.Instance);
+            var notifications = new RecordingNotificationBus();
+            var parties = new RecordingPartyProjection
+            {
+                BeforePartyUpdate = () => Assert.Equal(2,
+                    notifications.Publications.Count(p => p.Notification is TownParticipantPublished)),
+            };
+            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews,
+                notifications, parties, sender, SharedTownMovementDomainService.Instance);
             Assert.Equal(2, await delivery.EnterAsync(
                 [new TownAreaEntry(
                      first, firstResult, new CharacterPositionState(3, 6, 100, 200, 1)),
@@ -381,6 +388,13 @@ public sealed class TownAreaProjectionDeliveryTests
                      second, secondResult, new CharacterPositionState(3, 6, 200, 200, 1))],
                 CancellationToken.None));
 
+            Assert.Equal([first, second], parties.Observed);
+            Assert.Equal([first, second], parties.Moved);
+            var arrivals = notifications.Publications.Where(p => p.Notification is TownParticipantPublished).ToArray();
+            Assert.All(arrivals, p => Assert.Equal([existing],
+                Assert.IsType<NotificationAudience.TheseSessions>(p.Audience).Sessions));
+            Assert.Equal([first.CharacterId, second.CharacterId],
+                arrivals.Select(p => ((TownParticipantPublished)p.Notification).State.Newcomer.Character.Identity.CharacterId));
             Assert.Equal(3, currentViews.LoadCount); // Both viewers share the existing occupant.
             var firstFrames = sender.Deliveries
                 .Single(value => value.ConnectionId == first.ConnectionId)
@@ -809,6 +823,7 @@ public sealed class TownAreaProjectionDeliveryTests
 
     private sealed class RecordingPartyProjection : IPartyTownProjectionDelivery
     {
+        public Action? BeforePartyUpdate { get; init; }
         public List<SelectedSessionIdentity> Observed { get; } = [];
         public List<SelectedSessionIdentity> Moved { get; } = [];
 
@@ -816,6 +831,7 @@ public sealed class TownAreaProjectionDeliveryTests
             IReadOnlyList<SelectedSessionIdentity> recipients,
             CancellationToken cancellationToken)
         {
+            BeforePartyUpdate?.Invoke();
             Observed.AddRange(recipients);
             return ValueTask.CompletedTask;
         }
@@ -825,6 +841,7 @@ public sealed class TownAreaProjectionDeliveryTests
             PartyDirectoryScope? previousScope,
             CancellationToken cancellationToken)
         {
+            BeforePartyUpdate?.Invoke();
             Moved.Add(mover);
             return ValueTask.CompletedTask;
         }
