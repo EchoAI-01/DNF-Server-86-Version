@@ -88,7 +88,6 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             if (Owned(session) is not { Standing: { } standing } current)
                 return null;
             var previous = Unstand(standing);
-            current.Display.LeaveVisit();
             byCharacter[session.CharacterId] = current with { Standing = null };
             return new TownAreaMembershipChange(
                 TownAreaMembershipChangeKind.Left, session.CharacterId, previous, null, reason);
@@ -287,7 +286,6 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         var visitId = before is not null && before.Session == member.Session && before.Area == member.Area
             && before.SharesTownPresence == member.SharesTownPresence ? before.VisitId : ++nextVisitId;
         var display = previous?.Session == member.Session ? previous.Display : new TownDisplaySlot();
-        if (before?.VisitId != visitId) display.LeaveVisit();
         var next = new Location(member.Session, member.Position, member with { VisitId = visitId }, channelId, display);
 
         if (before is not null && before.Area == member.Area)

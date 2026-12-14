@@ -5,6 +5,8 @@ using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.Users;
+using Dfo.Server.Application.Transactions;
+using Dfo.Server.Data.Characters;
 using Dfo.Server.Application.Tests.Support;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.World;
@@ -16,6 +18,33 @@ namespace Dfo.Server.Application.Tests.Inventory;
 
 public sealed class CharacterMoodProtocolCommandFlowTests
 {
+    [Fact]
+    public async Task Return_and_peer_projection_share_appearance_but_read_disguise_live_and_isolate_transactions()
+    {
+        using var f = Fixture();
+        var views = f.Services.GetRequiredService<ISelectedCharacterCurrentViewDomainService>();
+        var member = f.Services.GetRequiredService<IOnlineCharacterRuntimeDomainService>().StandingOf(f.Session)!;
+        var disguises = f.Services.GetRequiredService<ITownDisguiseDomainService>();
+        var original = (await views.TryLoadReturnAsync(f.Session, default))!.Display;
+        Assert.NotNull(original.Public.Display);
+        var disguise = new TownDisguiseAppearance(TownDisguiseModelKind.Npc, 11);
+        TestGameplay.Run(f.Services, () => disguises.StartTownDisguise(f.Session, disguise, DateTimeOffset.MaxValue));
+        var transformed = (await views.TryLoadTownAsync(member, default))!;
+        Assert.Equal(disguise, transformed.Public.TownDisguise);
+        Assert.Same(original.Public.Display, transformed.Public.Display);
+        Assert.Null(original.Public.TownDisguise);
+        TestGameplay.Run(f.Services, () => Assert.True(disguises.ClearTownDisguise(f.Session)));
+        await TestGameplay.RunAsync(f.Services, async () =>
+        {
+            await using var rollback = f.Services.GetRequiredService<DomainTransactionScope>().Begin();
+            var inside = (await views.TryLoadTownAsync(member, default))!;
+            Assert.NotSame(original.Public.Display, inside.Public.Display);
+        });
+        var after = (await views.TryLoadTownAsync(member, default))!;
+        Assert.Null(after.Public.TownDisguise);
+        Assert.Same(original.Public.Display, after.Public.Display);
+    }
+
     [Fact]
     public async Task Return_view_matches_the_full_public_projection_and_refreshes_after_a_write()
     {

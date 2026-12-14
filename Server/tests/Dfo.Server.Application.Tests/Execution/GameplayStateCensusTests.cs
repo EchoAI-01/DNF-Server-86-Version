@@ -88,6 +88,8 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
         // E1: execution machinery and call-chain metadata.
         [typeof(Dfo.Server.Application.Authentication.LoginSessionMaintenanceService)] = new(Category.E1, ProducerRow, "typed source scheduling, accepted rounds, coalescing and drain; owns no gameplay state"),
         [typeof(Dfo.Server.Application.Events.JoustMaintenanceService)] = new(Category.E1, ProducerRow, "typed source scheduling, accepted rounds, coalescing and drain; owns no gameplay state"),
+        [typeof(Dfo.Server.Application.World.TownDisplaySlot)] = new(Category.E1, EncodingRow,
+            "derived public appearance keyed by the current immutable profile and equipment versions"),
         [typeof(Dfo.Server.Application.World.TownDisplaySlot.Fragment<>)] = new(Category.E1, EncodingRow,
             "a slot-owned read-only projection and invalidation generation, disposable without changing any gameplay fact"),
         [typeof(Dfo.Server.Application.World.DungeonDeadlineScheduler)] = new(Category.E1, ProducerRow, "typed source scheduling, per-kind wake set and next deadline, coalescing and drain; deadlines stay in the domain owners"),

@@ -122,24 +122,30 @@ internal sealed class CharacterCurrentStateQueryDomainService(
         var slot = transactions.Current is null ? displays.DisplayOf(session) : null;
         var at = timeProvider.GetUtcNow();
         var profile = slot is null ? await Profile().ConfigureAwait(false)
-            : await slot.Appearance.ReadAsync(at, Profile, static (value, now) => TownDisplaySlot.Deadline(value.Public, now))
+            : slot.Details.Current(at)?.Value ??
+                await slot.Details.ReadAsync(at, Profile, static (value, now) => TownDisplaySlot.Deadline(value.Public, now))
                 .ConfigureAwait(false);
         var equipment = slot is null ? await Equipment().ConfigureAwait(false)
-            : await slot.Equipment.ReadAsync(at, Equipment, TownDisplaySlot.EquipmentDeadline).ConfigureAwait(false);
+            : slot.Equipment.Current(at)?.Value ??
+                await slot.Equipment.ReadAsync(at, Equipment, TownDisplaySlot.EquipmentDeadline).ConfigureAwait(false);
         var pets = slot is null ? await Pets().ConfigureAwait(false)
-            : await slot.Pets.ReadAsync(at, Pets).ConfigureAwait(false);
+            : slot.Pets.Current(at)?.Value ?? await slot.Pets.ReadAsync(at, Pets).ConfigureAwait(false);
 
         var now = timeProvider.GetUtcNow();
-        var character = profile.Character with { Position = position };
+        var character = profile.Character.Position == position
+            ? profile.Character : profile.Character with { Position = position };
         equipment = await SupportCreatureMarkerProjection.CompleteEquipmentAsync(equipment, rules, now, token)
             .ConfigureAwait(false);
-        var state = CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, character, profile.Public, equipment);
+        var state = slot is null
+            ? CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, character, profile.Public, equipment)
+            : slot.ProjectAppearance(appearanceRules, profile, equipment, now);
         if (dungeonParticipation.Find(session.CharacterId) is not null)
         {
             var identity = state.Identity ?? throw new InvalidDataException("The selected character has no public identity.");
             state = state with { Identity = identity with { UserState = 1 } };
         }
-        state = state with { TownDisguise = disguises.ActiveDisguiseOf(session, now) };
+        var disguise = disguises.ActiveDisguiseOf(session, now);
+        if (state.TownDisguise != disguise) state = state with { TownDisguise = disguise };
         var spawn = new EntrySpawnState(position.TownId, position.AreaId, position.X, position.Y,
             position.Direction, 3, channel.IsTransient,
             await towns.SharesTownPresenceAsync(position.TownId, position.AreaId, token).ConfigureAwait(false));
