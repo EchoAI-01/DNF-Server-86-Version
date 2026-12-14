@@ -24,24 +24,34 @@ internal static class SupportCreatureMarkerProjection
                 continue;
             }
 
-            var items = new List<InventoryItemState>(container.Items.Count);
-            foreach (var item in container.Items)
-            {
-                if (item.SlotIndex != 25 || item.Core.ItemKind != 5)
-                {
-                    items.Add(item);
-                    continue;
-                }
-
-                var lifetime = await rules.CreatureLifetimeAsync(
-                    item.Core.ItemId, preparedAt, cancellationToken).ConfigureAwait(false);
-                var marker = Resolve(
-                    lifetime, item.Core.ExpireTime, item.Core.Marker16, preparedAt);
-                items.Add(item with { Noti2CreatureMarker = marker });
-            }
+            var items = await CompleteEquipmentAsync(container.Items, rules, preparedAt, cancellationToken)
+                .ConfigureAwait(false);
             containers.Add(container with { Items = items });
         }
         return inventory with { Containers = containers };
+    }
+
+    internal static async ValueTask<IReadOnlyList<InventoryItemState>> CompleteEquipmentAsync(
+        IReadOnlyList<InventoryItemState> equipment, ICharacterEntryPreparationRuleService rules,
+        DateTimeOffset preparedAt, CancellationToken cancellationToken)
+    {
+        if (!equipment.Any(item => item.SlotIndex == 25 && item.Core.ItemKind == 5)) return equipment;
+        var items = new List<InventoryItemState>(equipment.Count);
+        foreach (var item in equipment)
+        {
+            if (item.SlotIndex != 25 || item.Core.ItemKind != 5)
+            {
+                items.Add(item);
+                continue;
+            }
+
+            var lifetime = await rules.CreatureLifetimeAsync(
+                item.Core.ItemId, preparedAt, cancellationToken).ConfigureAwait(false);
+            var marker = Resolve(
+                lifetime, item.Core.ExpireTime, item.Core.Marker16, preparedAt);
+            items.Add(item with { Noti2CreatureMarker = marker });
+        }
+        return items;
     }
 
     public static uint Resolve(

@@ -96,6 +96,13 @@ internal sealed class OnlineCharacterRuntimeDomainService(
         return locations.Step(session, standing.Position with { X = x, Y = y, Direction = direction });
     }
 
+    public TownStep? StepForBroadcast(SelectedSessionIdentity session, short x, short y, byte direction,
+        ITownAreaDomainService areas)
+    {
+        GameplayWriteAssertion.Writing(nameof(OnlineCharacterRuntimeDomainService) + "." + nameof(StepForBroadcast));
+        return locations.StepForBroadcast(session, x, y, direction);
+    }
+
     public bool TryConfirmInitialTownPosition(SelectedSessionIdentity session)
     {
         GameplayWriteAssertion.Writing(nameof(OnlineCharacterRuntimeDomainService) + "." + nameof(TryConfirmInitialTownPosition));
@@ -202,7 +209,8 @@ internal sealed class OnlineCharacterRuntimeDomainService(
     public void StartTownDisguise(SelectedSessionIdentity session, TownDisguiseAppearance appearance, DateTimeOffset expiresAt)
     {
         GameplayWriteAssertion.Writing(nameof(OnlineCharacterRuntimeDomainService) + "." + nameof(StartTownDisguise));
-        _ = TryChange(session, entry => entry with { Disguise = new(appearance, expiresAt) });
+        if (TryChange(session, entry => entry with { Disguise = new(appearance, expiresAt) }) is not null)
+            locations.DisplayOf(session)?.Invalidate();
     }
 
     public TownDisguiseAppearance? ActiveDisguiseOf(SelectedSessionIdentity session, DateTimeOffset at) =>

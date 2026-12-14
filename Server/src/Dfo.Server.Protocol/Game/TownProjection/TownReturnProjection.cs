@@ -1,6 +1,5 @@
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Game;
-using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.World;
 using Dfo.Server.Protocol.Game.DungeonSelection;
 using Dfo.Server.Protocol.Game.ManagedEvents;
@@ -118,21 +117,6 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(position);
 
-        var equipment = result.CharacterInventory.Containers
-            .SingleOrDefault(value => value.ContainerType == InventoryContainerType.Equipment)
-            ?.Items ?? [];
-        return new TownParticipantEntryState(
-            result.Character,
-            result.CharacterEntry.Public,
-            equipment,
-            result.CharacterEntry.Features.Pets,
-            result.World.Channel.Spawn with
-            {
-                TownId = position.TownId,
-                AreaId = position.AreaId,
-                X = position.X,
-                Y = position.Y,
-                Direction = position.Direction,
-            });
+        return TownParticipantEntryState.From(result, position);
     }
 }

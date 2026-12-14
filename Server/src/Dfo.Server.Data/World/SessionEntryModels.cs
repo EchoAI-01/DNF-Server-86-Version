@@ -1,3 +1,4 @@
+using Dfo.Server.Data.Game;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Networking;
@@ -33,7 +34,32 @@ public sealed record TownParticipantEntryState(
     CharacterPublicEntryState Public,
     IReadOnlyList<InventoryItemState> Equipment,
     IReadOnlyList<CharacterPetRuntimeState> Pets,
-    EntrySpawnState Spawn);
+    EntrySpawnState Spawn)
+{
+    public static TownParticipantEntryState From(SelectCharacterResult view, CharacterPositionState position)
+    {
+        var equipment = view.CharacterInventory.Containers
+            .SingleOrDefault(container => container.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
+        return new TownParticipantEntryState(view.Character, view.CharacterEntry.Public, equipment,
+            view.CharacterEntry.Features.Pets, view.World.Channel.Spawn).At(position);
+    }
+
+    public TownParticipantEntryState At(CharacterPositionState position)
+    {
+        if (Character.Position == position && Spawn.TownId == position.TownId && Spawn.AreaId == position.AreaId
+            && Spawn.X == position.X && Spawn.Y == position.Y && Spawn.Direction == position.Direction)
+            return this;
+        return this with
+        {
+            Character = Character with { Position = position },
+            Spawn = Spawn with
+            {
+                TownId = position.TownId, AreaId = position.AreaId,
+                X = position.X, Y = position.Y, Direction = position.Direction,
+            },
+        };
+    }
+}
 
 /// <summary>The stable town view captured when one character is published.</summary>
 public sealed record TownPresenceSynchronizationState(

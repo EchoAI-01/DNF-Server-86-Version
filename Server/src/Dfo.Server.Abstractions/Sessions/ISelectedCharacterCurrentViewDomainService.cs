@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Data.Game;
 using Dfo.Server.Data.World;
 
@@ -8,4 +9,11 @@ public interface ISelectedCharacterCurrentViewDomainService
 {
     ValueTask<SelectCharacterResult?> TryLoadAsync(
         SelectedSessionIdentity session, CancellationToken cancellationToken);
+
+    /// <summary>Only the public display of an exact town occupant, at the captured position.</summary>
+    async ValueTask<TownParticipantEntryState?> TryLoadTownAsync(TownAreaMember member, CancellationToken token)
+    {
+        var view = await TryLoadAsync(member.Session, token).ConfigureAwait(false);
+        return view is null ? null : TownParticipantEntryState.From(view, member.Position);
+    }
 }

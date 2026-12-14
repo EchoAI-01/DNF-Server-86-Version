@@ -293,12 +293,14 @@ internal sealed class CharacterEntryStateDomainService(
                 specialRewardQuestIds.Add(clearFlag.SlotIndex);
         }
         var membership = await guilds.FindMembershipAsync(characterId, cancellationToken).ConfigureAwait(false);
+        var storePermission = await privateStores.ReadPermissionAsync(accountId, cancellationToken).ConfigureAwait(false);
         var publicState = profile.Public with
         {
             Honor = await honor.ReadAsync(accountId, cancellationToken).ConfigureAwait(false),
             HasBlackDiamond = await premiums.For(accountId)
                 .IsActiveAsync(PremiumServiceType.BlackDiamond, cancellationToken).ConfigureAwait(false),
-            HasPrivateStorePermission = await privateStores.IsPermittedAsync(accountId, cancellationToken).ConfigureAwait(false),
+            HasPrivateStorePermission = storePermission.Permitted,
+            PrivateStorePermissionRecheckAt = storePermission.RecheckAt,
             GuildIdentity = membership is { Guild: var guild } ? new(guild.Id, guild.Name, guild.Level, guild.Mark) : null,
             ActiveGuildMedalAura = await ActiveMedalAuraAsync(characterId, membership?.Guild, cancellationToken).ConfigureAwait(false),
             GuildAttributes = membership is null ? []

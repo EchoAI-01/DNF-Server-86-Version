@@ -169,6 +169,7 @@ public sealed partial class ContentWarmupTests
         [Infra("PvfPhantomAnvilContentSource")] = Exempt("optional phantom anvil event catalog; its own availability check validates the event NPC"),
         // Not executor content caches.
         [Infra("PvfArchiveProvider")] = Exempt("the archive itself; every warmup item opens it first"),
+        [App("World.OnlineCharacterLocationDomainService+TownArea")] = Exempt("live players only, created on town entry and discarded when the area empties"),
         [App("Effects.InventoryEffectPreflightDomainService+Standing")] = Exempt("a value computed inside one preflight call, not a content cache"),
         [Infra("PvfEntryLifecycleContentSource")] = Exempt("slotMappings is a rule object built without reading the archive"),
         [Infra("PvfItemTooltipSource")] = Exempt("read only by GET /api/gm/v1/items/{itemId}/tooltip, a route outside gameplay (appendix B)"),

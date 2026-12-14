@@ -453,6 +453,7 @@ public sealed class GameplayWriteEntryTableTests
         ["PrivateStoreDomainService.Find(CharacterId)"] = R,
         ["PrivateStoreDomainService.In(Int32, Byte, Byte)"] = R,
         ["PrivateStoreDomainService.IsPermittedAsync(AccountId, CancellationToken)"] = R,
+        ["PrivateStoreDomainService.ReadPermissionAsync(AccountId, CancellationToken)"] = R,
         ["PrivateStoreDomainService.Leave(SelectedSessionIdentity)"] = W,
         ["PrivateStoreDomainService.OpenAsync(SelectedSessionIdentity, PrivateStoreSpot, BusinessSlot?, CancellationToken)"] = W,
         ["PrivateStoreDomainService.ReadGoodsAsync(CharacterId, CancellationToken)"] = R,
@@ -564,6 +565,7 @@ public sealed class GameplayWriteEntryTableTests
         ["OnlineCharacterLocationDomainService.Arrive(SelectedSessionIdentity, TownAreaKey, CharacterPositionState, Boolean)"] = W,
         ["OnlineCharacterLocationDomainService.Begin(SelectedSessionIdentity, TownAreaKey, CharacterPositionState, Boolean)"] = W,
         ["OnlineCharacterLocationDomainService.Depart(SelectedSessionIdentity, TownAreaDepartureReason)"] = W,
+        ["OnlineCharacterLocationDomainService.DisplayOf(SelectedSessionIdentity)"] = R,
         ["OnlineCharacterLocationDomainService.End(SelectedSessionIdentity)"] = W,
         ["OnlineCharacterLocationDomainService.Find(CharacterId)"] = R,
         ["OnlineCharacterLocationDomainService.Find(TownAreaKey)"] = R,
@@ -571,6 +573,7 @@ public sealed class GameplayWriteEntryTableTests
         ["OnlineCharacterLocationDomainService.PositionOf(SelectedSessionIdentity)"] = R,
         ["OnlineCharacterLocationDomainService.Query(TownAreaFilter)"] = R,
         ["OnlineCharacterLocationDomainService.StandingOf(SelectedSessionIdentity)"] = R,
+        ["OnlineCharacterLocationDomainService.StepForBroadcast(SelectedSessionIdentity, Int16, Int16, Byte)"] = W,
         ["OnlineCharacterLocationDomainService.Step(SelectedSessionIdentity, CharacterPositionState)"] = W,
         ["OnlineCharacterLocationDomainService.Transfer(SelectedSessionIdentity, TownAreaKey, CharacterPositionState, Boolean)"] = W,
 
@@ -704,6 +707,7 @@ public sealed class GameplayWriteEntryTableTests
         ["OnlineCharacterRuntimeDomainService.StandingOf(SelectedSessionIdentity)"] = R,
         ["OnlineCharacterRuntimeDomainService.StartTownDisguise(SelectedSessionIdentity, TownDisguiseAppearance, DateTimeOffset)"] = W,
         ["OnlineCharacterRuntimeDomainService.StartCooldown(SelectedSessionIdentity, ItemCooldownKey, TimeSpan)"] = W,
+        ["OnlineCharacterRuntimeDomainService.StepForBroadcast(SelectedSessionIdentity, Int16, Int16, Byte, ITownAreaDomainService)"] = W,
         ["OnlineCharacterRuntimeDomainService.StepTo(SelectedSessionIdentity, Int16, Int16, Byte)"] = W,
         ["OnlineCharacterRuntimeDomainService.TryConfirmInitialTownPosition(SelectedSessionIdentity)"] = W,
 

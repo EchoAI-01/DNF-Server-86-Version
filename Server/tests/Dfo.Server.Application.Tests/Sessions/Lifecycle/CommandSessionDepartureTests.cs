@@ -110,7 +110,7 @@ public sealed class CommandSessionDepartureTests
     // ---- the request gate (carried over from the exact cleanup's command capability) -------------------------------
 
     private static ICommandWorkUnits Units(DomainTransactionScope? scope = null) => new CommandWorkUnits(
-        scope ?? TestRequired.TransactionScope(), TestSessionSafety.Create(new ServiceCollection().BuildServiceProvider()));
+        scope ?? TestRequired.TransactionScope(), TestSessionSafety.Create(new ServiceCollection().BuildServiceProvider()), []);
 
     /// <summary>A request already failed may still run its fixed departure, whose steps commit on their own; nothing else.</summary>
     [Fact]

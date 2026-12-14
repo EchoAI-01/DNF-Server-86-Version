@@ -274,23 +274,22 @@ internal sealed partial class GameTownMovementCommandHandler :
     public async ValueTask<bool> HandleAsync(CommandExecutionContext execution, GameSetUserPositionCommand command, CancellationToken token)
     {
         var session = sessions.FindByConnection(command.Dispatch.Connection.ConnectionId);
-        if (session is null || !sessions.IsInWorld(session) || onlineCharacters.StandingOf(session) is null)
-        {
-            logger.LogDebug("Set user position {ConnectionId}: no published session, ignoring ({X},{Y})",
-                command.Dispatch.Connection.ConnectionId, command.Input.X, command.Input.Y);
-            return false;
-        }
         var input = command.Input;
-        var previous = onlineCharacters.StandingOf(session);
-        var movement = previous is null ? null : onlineCharacters.StepTo(session, input.X, input.Y, input.Direction);
-        var accepted = await TownMovementProjection.TownProjectMoveAsync(sessions, townAreas, projections, outbox,
-            command.Dispatch.Connection.ConnectionId, session, previous, movement, input.X, input.Y, input.Direction,
-            input.Trailer, token).ConfigureAwait(false);
+        if (session is null || !sessions.IsInWorld(session)
+            || onlineCharacters.StepForBroadcast(session, input.X, input.Y, input.Direction, townAreas) is not { } step)
+            return false;
+
+        var position = step.Own.Position;
+        await TownMovementProjection.TownRegisterNotiAsync(outbox, command.Dispatch.Connection.ConnectionId,
+            new UserPositionNotification(session.WireUserId, position.X, position.Y, position.Direction, input.Trailer),
+            token).ConfigureAwait(false);
+        await TownMovementProjection.ProjectStepToObserversAsync(sessions, projections, step, input.Trailer, null, token)
+            .ConfigureAwait(false);
         // The first position report comes after the A21 client has built the town and its own character.
         // An EXP notification during selection can be interpreted as an experience change by that client.
-        if (accepted && sessions.IsInWorld(session) && townReadiness.TryConfirmInitialTownPosition(session))
+        if (sessions.IsInWorld(session) && townReadiness.TryConfirmInitialTownPosition(session))
             await SendInitialGrowthCapsuleAsync(session, token).ConfigureAwait(false);
-        return accepted;
+        return true;
     }
 
     private async ValueTask SendInitialGrowthCapsuleAsync(SelectedSessionIdentity session, CancellationToken token)

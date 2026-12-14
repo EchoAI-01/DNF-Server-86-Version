@@ -21,13 +21,21 @@ public sealed class CharacterMoodProtocolCommandFlowTests
     {
         using var f = Fixture();
         var views = f.Services.GetRequiredService<ISelectedCharacterCurrentViewDomainService>();
-        Assert.NotNull(await views.TryLoadAsync(f.Session, default));
+        var full = await views.TryLoadAsync(f.Session, default);
+        Assert.NotNull(full);
+        var member = f.Services.GetRequiredService<IOnlineCharacterRuntimeDomainService>().StandingOf(f.Session)!;
+        var before = await views.TryLoadTownAsync(member, default);
+        Assert.NotNull(before);
+        Assert.Equal(7, before.Public.Condition.MoodValue);
+        Assert.Equal(TownParticipantEntryState.From(full, member.Position).Equipment, before.Equipment);
         var visible = AddObserver(f, 2, 0);
         var otherArea = AddObserver(f, 3, 1);
 
         await Send(f, 9, 7);
 
         Assert.Equal(9, Stored(f));
+        Assert.Equal(9, (await views.TryLoadTownAsync(member, default))!.Public.Condition.MoodValue);
+        Assert.Equal(7, before.Public.Condition.MoodValue);
         Assert.Equal(0, f.Scalar("SELECT mood_value FROM character_condition WHERE character_id=2"));
         Assert.Equal(new byte[] { 1, 9, 0 }, FramesFor(f, f.Connection.ConnectionId)[0][15..]);
         var self = Assert.Single(FramesFor(f, f.Connection.ConnectionId).Skip(1));
@@ -53,6 +61,7 @@ public sealed class CharacterMoodProtocolCommandFlowTests
             runtime.Begin(session, new(1, 0, 0), new(0, 0, 0, 0, 0), true, 100);
             return session;
         });
+        Assert.Null(await views.TryLoadTownAsync(member, default));
         await Send(f, 1, 8);
         var view = await views.TryLoadAsync(reconnected, default);
         Assert.NotNull(view);

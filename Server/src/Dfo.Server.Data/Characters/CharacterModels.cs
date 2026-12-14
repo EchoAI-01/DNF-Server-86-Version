@@ -392,6 +392,7 @@ public sealed record CharacterPublicEntryState(
     bool HasBlackDiamond = false,
     bool HasPrivateStorePermission = false)
 {
+    public long PrivateStorePermissionRecheckAt { get; init; }
     public AccountHonorLevel Honor { get; init; } = AccountHonorLevel.Initial;
     public CharacterAppearance? Display { get; init; }
     public TownDisguiseAppearance? TownDisguise { get; init; }

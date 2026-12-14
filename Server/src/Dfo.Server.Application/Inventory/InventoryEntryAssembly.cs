@@ -47,6 +47,16 @@ internal sealed class InventoryEntryAssembly(
 
     private const int CarriedGoldItemId = 0;
 
+    public async ValueTask<IReadOnlyList<ItemReference>> LoadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken ct)
+    {
+        ValidateIdentifiers(accountId, characterId);
+        await RequireOwnershipAsync(accountId, characterId, ct).ConfigureAwait(false);
+        var container = ContainerId.ForCharacter(characterId, InventoryContainerType.Equipment);
+        return await new AmbientStoreAccess(transactions).ReadAsync(itemStore, items => items.GetAllAsync(container, ct))
+            .ConfigureAwait(false);
+    }
+
     public async ValueTask<CharacterInventoryEntryStorageRecord> LoadCharacterAsync(
         AccountId accountId,
         CharacterId characterId,

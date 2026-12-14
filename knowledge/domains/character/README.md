@@ -141,6 +141,9 @@ updated: 2026-12-13
   - `SelectCharacterResult` 仅在选角组包期间存在，不得存入会话运行目录。
   - 运行期需要完整角色投影时，调用 `ISelectedCharacterCurrentViewDomainService.TryLoadAsync`：在读取前后双重校验精确会话，经 `ICharacterCurrentStateQueryDomainService.ReadAsync` 从角色、物品、账号、任务、世界规则与在线位置各自的主人实时组装（不触发登录恢复、技能调整、过期清理或出生点计算）。
   - 在线短期运行态（当前位置、队伍血蓝百分比、灵药加成等）归 `IOnlineCharacterRuntimeDomainService` 按会话代次隔离保存；副本中完整刷新通过 `CharacterStateProjection.CompleteRuntimeIdentityProjection` 将公开身份 `UserState` 投影为 `1`（不修改持久化资料）。
+  - 城镇移动只替换当前成员的位置。区域按角色 ID 维护有序成员数组，成员变化时才重建共享会话名单。广播仍逐人检查会话代次和可见性。
+  - 旁观者通过 `TryLoadTownAsync` 读取公开展示。普通频道只读取穿戴栏和角色展示相关数据，特殊技能组沿用完整投影。公开展示只用于组包，不能参与玩法决策或代替本人的私有视图。
+  - 共享城镇中的精确会话最多复用公开展示 5 秒。命令写入者、声明参与者和资产目标在提交后失效。事务内读取绕过共享展示。离城或换会话丢弃旧展示，跨区和移动使用当前区域捕获的位置。限时称号标签、摆摊许可按到期时间提前失效，变身和含倒计时的穿戴物走实时读取。
 - **活动占用与同频道**：`ICharacterActivityQuery` / `ICharacterActivityAdmission` 按 `ActivityAdmissionTable` 顺序校验运行态占用（副本、塔、决斗、交易、摆摊、专家商店、攻坚等），由各 owner 唯一写入并在离开尾步按精确会话失效；`ISameChannelDomainService` 经位置 owner 比较频道号（离城期间仍保留频道）。
 
 ### 3. 角色生命周期：创角、删角、选角与返回选人
