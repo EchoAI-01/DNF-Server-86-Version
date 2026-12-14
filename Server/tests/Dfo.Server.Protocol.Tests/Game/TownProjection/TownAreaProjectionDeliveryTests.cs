@@ -11,6 +11,7 @@ using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.Sessions;
 using Dfo.Server.Data.Accounts;
+using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Game;
 using Dfo.Server.Data.Networking;
@@ -504,7 +505,7 @@ public sealed class TownAreaProjectionDeliveryTests
     }
 
     [Fact]
-    public async Task Public_display_never_outlives_a_trade_license_or_an_active_disguise()
+    public async Task Profile_never_outlives_a_trade_license()
     {
         var owner = Session(1, "owner");
         var view = Entry(owner, 100);
@@ -520,23 +521,21 @@ public sealed class TownAreaProjectionDeliveryTests
         };
         var slot = new TownDisplaySlot();
         var reads = 0;
-        ValueTask<TownParticipantEntryState> Read()
+        ValueTask<TownDisplaySlot.Profile> Read()
         {
             reads++;
-            return ValueTask.FromResult(display);
+            return ValueTask.FromResult(new TownDisplaySlot.Profile(display.Character, display.Public, view.CharacterEntry.Skills));
         }
+        ValueTask<TownDisplaySlot.Profile> At(int seconds) => slot.Details.ReadAsync(now.AddSeconds(seconds), Read,
+            static (profile, at) => TownDisplaySlot.Deadline(profile.Public, at));
 
-        await slot.ReadAsync(now, Read);
-        await slot.ReadAsync(now.AddSeconds(1), Read);
+        Assert.Same(await At(0), await At(1));
         Assert.Equal(1, reads);
-        display = display with { Public = display.Public with { HasPrivateStorePermission = false,
-            TownDisguise = new(TownDisguiseModelKind.Npc, 11) } };
-        Assert.False((await slot.ReadAsync(now.AddSeconds(2), Read)).Public.HasPrivateStorePermission);
-        display = display with { Public = display.Public with { TownDisguise = null } };
-        Assert.Null((await slot.ReadAsync(now.AddSeconds(3), Read)).Public.TownDisguise);
+        display = display with { Public = display.Public with { HasPrivateStorePermission = false } };
+        Assert.False((await At(2)).Public.HasPrivateStorePermission);
+        Assert.Equal(2, reads);
+        await At(7);
         Assert.Equal(3, reads);
-        await slot.ReadAsync(now.AddSeconds(8), Read);
-        Assert.Equal(4, reads);
     }
 
     [Theory]
@@ -551,19 +550,14 @@ public sealed class TownAreaProjectionDeliveryTests
             ? equipment with { Core = equipment.Core with { ItemKind = 8, ExpireTime = 0 },
                 AvatarDetail = new(1100, 0, [], 0, 0, 0) }
             : equipment with { Core = equipment.Core with { ExpireTime = 1100 } };
-        display = display with
-        {
-            Equipment = [timed],
-            Public = display.Public with { HasPrivateStorePermission = false, TownDisguise = null,
-                Extras = display.Public.Extras with { NameTagExpireTime = 0 } },
-        };
         var slot = new TownDisplaySlot();
         var now = DateTimeOffset.FromUnixTimeSeconds(1000);
-        ValueTask<TownParticipantEntryState> Read() => ValueTask.FromResult(display);
+        IReadOnlyList<InventoryItemState> items = [timed];
+        ValueTask<IReadOnlyList<InventoryItemState>> Read() => ValueTask.FromResult(items);
 
-        Assert.Same(timed, Assert.Single((await slot.ReadAsync(now, Read)).Equipment));
-        display = display with { Equipment = [] };
-        Assert.Empty((await slot.ReadAsync(now.AddSeconds(1), Read)).Equipment);
+        Assert.Same(timed, Assert.Single(await slot.Equipment.ReadAsync(now, Read, TownDisplaySlot.EquipmentDeadline)));
+        items = [];
+        Assert.Empty(await slot.Equipment.ReadAsync(now.AddSeconds(1), Read, TownDisplaySlot.EquipmentDeadline));
     }
 
     [Fact]
@@ -610,7 +604,7 @@ public sealed class TownAreaProjectionDeliveryTests
                 await slot.Equipment.ReadAsync(at, () =>
                 {
                     gearLoads++;
-                    return ValueTask.FromResult<IReadOnlyList<Dfo.Server.Data.Inventory.InventoryItemState>>([]);
+                    return ValueTask.FromResult<IReadOnlyList<InventoryItemState>>([]);
                 });
                 await slot.Pets.ReadAsync(at, () =>
                 {
@@ -641,33 +635,35 @@ public sealed class TownAreaProjectionDeliveryTests
     }
 
     [Fact]
-    public async Task Rebuilding_a_visit_does_not_extend_an_older_fragments_expiry()
+    public async Task Appearance_only_reuses_the_exact_live_profile_and_gear_versions()
     {
         var slot = new TownDisplaySlot();
         var view = Entry(Session(1, "owner"), 100);
-        var display = TownParticipantEntryState.From(view, view.Character.Position) with
-        {
-            Equipment = [],
-            Public = view.CharacterEntry.Public with
-            {
-                HasPrivateStorePermission = false, TownDisguise = null,
-                Extras = view.CharacterEntry.Public.Extras with { NameTagExpireTime = 0 },
-            },
-        };
+        var profile = new TownDisplaySlot.Profile(view.Character, view.CharacterEntry.Public, view.CharacterEntry.Skills);
+        IReadOnlyList<InventoryItemState> gear = [];
+        var rules = new CharacterAppearanceRuleService();
         var at = DateTimeOffset.FromUnixTimeSeconds(1000);
-        await slot.Pets.ReadAsync(at, () => ValueTask.FromResult(display.Pets));
-        slot.LeaveVisit();
-        var reads = 0;
-        ValueTask<TownParticipantEntryState> Read()
+        await slot.Details.ReadAsync(at, () => ValueTask.FromResult(profile));
+        async ValueTask<CharacterPublicEntryState> Render(int seconds)
         {
-            reads++;
-            return ValueTask.FromResult(display);
+            var now = at.AddSeconds(seconds);
+            var current = await slot.Details.ReadAsync(now, () => ValueTask.FromResult(profile));
+            var items = await slot.Equipment.ReadAsync(now, () => ValueTask.FromResult(gear));
+            return slot.ProjectAppearance(rules, current, items, now);
         }
-        await slot.ReadAsync(at.AddSeconds(3), Read);
-        await slot.ReadAsync(at.AddSeconds(4), Read);
-        Assert.Equal(1, reads);
-        await slot.ReadAsync(at.AddSeconds(5), Read);
-        Assert.Equal(2, reads);
+
+        var initial = await Render(3);
+        slot.Invalidate(DisplayChanges.Pets);
+        Assert.Same(initial, await Render(4));
+        var refreshed = await Render(5);
+        Assert.NotSame(initial, refreshed);
+        slot.Invalidate(DisplayChanges.Equipment);
+        var changed = await Render(5);
+        Assert.NotSame(refreshed, changed);
+        Assert.NotSame(changed, slot.ProjectAppearance(rules, profile, new List<InventoryItemState>(), at.AddSeconds(5)));
+        Assert.Same(changed, await Render(5));
+        slot.Invalidate(DisplayChanges.Profile);
+        Assert.NotSame(changed, await Render(5));
     }
 
     [Fact]
@@ -685,7 +681,7 @@ public sealed class TownAreaProjectionDeliveryTests
     }
 
     [Fact]
-    public async Task Display_follows_motion_but_never_a_rollback_or_an_old_visit()
+    public async Task Display_follows_motion_and_rejects_an_old_visit_without_caching_the_composed_view()
     {
         await TestGameplay.RunAsync(async () =>
         {
@@ -705,23 +701,11 @@ public sealed class TownAreaProjectionDeliveryTests
             var same = await views.TryLoadTownAsync(moved, default);
             Assert.Equal(444, same!.Spawn.X);
             Assert.Equal(555, same.Character.Position.Y);
-            Assert.Equal(1, data.Loads);
-            var slot = locations.DisplayOf(owner)!;
-            await using (var rollback = scope.Begin())
-            {
-                slot.InvalidateOnCommit(rollback.Transaction);
-                data.Mood = 42;
-                Assert.Equal(42, (await views.TryLoadTownAsync(moved, default))!.Public.Condition.MoodValue);
-            }
-            Assert.Equal(0, (await views.TryLoadTownAsync(moved, default))!.Public.Condition.MoodValue);
             Assert.Equal(2, data.Loads);
-
-            await using (var write = scope.Begin())
-            {
-                slot.InvalidateOnCommit(write.Transaction);
-                await write.CommitAsync(default);
-            }
+            var slot = locations.DisplayOf(owner)!;
+            data.Mood = 42;
             Assert.Equal(42, (await views.TryLoadTownAsync(moved, default))!.Public.Condition.MoodValue);
+            Assert.Equal(0, original.Public.Condition.MoodValue);
             Assert.Equal(3, data.Loads);
             locations.Depart(owner, TownAreaDepartureReason.DungeonEntry);
             locations.Arrive(owner, area, moved.Position, true);

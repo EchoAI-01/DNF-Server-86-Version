@@ -55,16 +55,9 @@ internal sealed class SelectedCharacterCurrentViewDomainService(
         var session = member.Session;
         if (!sessions.IsInWorld(session) || !StillHere()) return null;
 
-        // An ambient unit can see tentative facts. Never consume or populate the
-        // shared display from that transaction, even if it subsequently rolls back.
-        var slot = transactions.Current is null ? locations.DisplayOf(session) : null;
-        var view = slot is null
-            ? await Load().ConfigureAwait(false)
-            : await slot.ReadAsync(clock.GetUtcNow(), Load).ConfigureAwait(false);
+        var view = await currentState.ReadTownAsync(session, member.Position, token).ConfigureAwait(false);
         return sessions.IsInWorld(session) && StillHere() ? view.At(member.Position) : null;
 
-        ValueTask<TownParticipantEntryState> Load() =>
-            currentState.ReadTownAsync(session, member.Position, token);
         bool StillHere() => locations.StandingOf(session) is { } current
             && current.Area == member.Area && current.VisitId == member.VisitId
             && current.SharesTownPresence == member.SharesTownPresence;

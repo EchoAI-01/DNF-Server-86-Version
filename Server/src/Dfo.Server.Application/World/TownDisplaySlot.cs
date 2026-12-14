@@ -1,4 +1,6 @@
 using Dfo.Server.Data.Characters;
+using Dfo.Server.Abstractions.Characters;
+using Dfo.Server.Application.Characters;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.Commands;
@@ -23,27 +25,29 @@ internal sealed class TownDisplaySlot
     // Bound staleness for out-of-band changes (e.g. administrative changes
     // without a selected participant). Ordinary writes invalidate at commit.
     private static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(5);
-    private readonly Fragment<TownParticipantEntryState> visit = new();
+    private sealed record Appearance(Fragment<Profile>.State ProfileVersion,
+        Fragment<IReadOnlyList<InventoryItemState>>.State EquipmentVersion, CharacterPublicEntryState Public);
+    private Appearance? appearance;
 
     internal sealed record Profile(ActiveCharacterState Character, CharacterPublicEntryState Public,
         CharacterSkillsEntryState Skills);
 
-    // The three fragments outlive area visits. The composed view below belongs to just one visit.
-    internal Fragment<Profile> Appearance { get; } = new();
+    internal Fragment<Profile> Details { get; } = new();
     internal Fragment<IReadOnlyList<InventoryItemState>> Equipment { get; } = new();
     internal Fragment<IReadOnlyList<CharacterPetRuntimeState>> Pets { get; } = new();
 
     internal sealed class Fragment<T> where T : class
     {
-        private sealed record State(T Value, DateTimeOffset Until, long Generation);
+        internal sealed record State(T Value, DateTimeOffset Until, long Generation);
         private State? state;
         private long generation;
 
         // No allocation or timer on invalidation. A delayed reader cannot republish an older generation.
         internal void Invalidate() => Interlocked.Increment(ref generation);
 
-        internal DateTimeOffset? Deadline => Volatile.Read(ref state) is { } current
-            && current.Generation == Volatile.Read(ref generation) ? current.Until : null;
+        internal State? Current(DateTimeOffset now) =>
+            Volatile.Read(ref state) is { } current && current.Generation == Volatile.Read(ref generation)
+                && now < current.Until ? current : null;
 
         internal ValueTask<T> ReadAsync(DateTimeOffset now, Func<ValueTask<T>> load,
             Func<T, DateTimeOffset, DateTimeOffset>? limit = null)
@@ -65,14 +69,31 @@ internal sealed class TownDisplaySlot
         }
     }
 
-    internal void LeaveVisit() => visit.Invalidate();
+    // A reload replaces the state even when expiry (rather than a write) triggered it.
+    // A timed equipment projection has no matching raw version and must be rendered live.
+    internal CharacterPublicEntryState ProjectAppearance(ICharacterAppearanceRuleService rules,
+        Profile profile, IReadOnlyList<InventoryItemState> equipment, DateTimeOffset now)
+    {
+        var observed = Volatile.Read(ref appearance);
+        var details = Details.Current(now);
+        var gear = Equipment.Current(now);
+        if (details is null || gear is null || !ReferenceEquals(details.Value, profile)
+            || !ReferenceEquals(gear.Value, equipment))
+            return CharacterStateProjection.CompleteAppearanceProjection(rules, profile.Character, profile.Public, equipment);
+        if (observed is not null && ReferenceEquals(observed.ProfileVersion, details)
+            && ReferenceEquals(observed.EquipmentVersion, gear))
+            return observed.Public;
+
+        var result = CharacterStateProjection.CompleteAppearanceProjection(rules, profile.Character, profile.Public, equipment);
+        Interlocked.CompareExchange(ref appearance, new(details, gear, result), observed);
+        return result;
+    }
 
     public void Invalidate(DisplayChanges changes = DisplayChanges.All)
     {
-        if ((changes & DisplayChanges.Profile) != 0) Appearance.Invalidate();
+        if ((changes & DisplayChanges.Profile) != 0) Details.Invalidate();
         if ((changes & DisplayChanges.Equipment) != 0) Equipment.Invalidate();
         if ((changes & DisplayChanges.Pets) != 0) Pets.Invalidate();
-        LeaveVisit();
     }
 
     public void InvalidateOnCommit(IDomainTransaction transaction, DisplayChanges changes = DisplayChanges.All)
@@ -104,19 +125,6 @@ internal sealed class TownDisplaySlot
 
     internal static DateTimeOffset EquipmentDeadline(IReadOnlyList<InventoryItemState> equipment, DateTimeOffset now) =>
         Permanent(equipment) ? now + MaxAge : now;
-
-    public ValueTask<TownParticipantEntryState> ReadAsync(DateTimeOffset now,
-        Func<ValueTask<TownParticipantEntryState>> load) => visit.ReadAsync(now, load, VisitDeadline);
-
-    private DateTimeOffset VisitDeadline(TownParticipantEntryState view, DateTimeOffset now)
-    {
-        var until = Deadline(view.Public, now);
-        // An assembly must not give an older fragment another five seconds.
-        if (Appearance.Deadline is { } profile && profile < until) until = profile;
-        if (Equipment.Deadline is { } gear && gear < until) until = gear;
-        if (Pets.Deadline is { } pets && pets < until) until = pets;
-        return view.Public.TownDisguise is null && Permanent(view.Equipment) ? until : now;
-    }
 }
 
 /// <summary>Conservatively expire the public display of each writer, never of movement recipients.</summary>

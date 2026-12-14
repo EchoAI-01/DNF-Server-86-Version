@@ -209,8 +209,7 @@ internal sealed class OnlineCharacterRuntimeDomainService(
     public void StartTownDisguise(SelectedSessionIdentity session, TownDisguiseAppearance appearance, DateTimeOffset expiresAt)
     {
         GameplayWriteAssertion.Writing(nameof(OnlineCharacterRuntimeDomainService) + "." + nameof(StartTownDisguise));
-        if (TryChange(session, entry => entry with { Disguise = new(appearance, expiresAt) }) is not null)
-            locations.DisplayOf(session)?.Invalidate();
+        TryChange(session, entry => entry with { Disguise = new(appearance, expiresAt) });
     }
 
     public TownDisguiseAppearance? ActiveDisguiseOf(SelectedSessionIdentity session, DateTimeOffset at) =>
