@@ -149,7 +149,8 @@ internal static class TownMovementProjection
             await PublishPeerTransferAsync(sessions, townAreas, projections, previousMember, moved, cancellationToken)
                 .ConfigureAwait(false);
         if (changedArea && peerSessions.Length > 0 && state is not null)
-            await TownArrivalProjection.TownPublishArrivalCoreAsync(townAreas, projections, partyTown, session, state, peerSessions, cancellationToken, isAreaTransfer: true)
+            await TownArrivalProjection.TownPublishArrivalCoreAsync(projections, partyTown, state, peerSessions,
+                TownArrivalKind.AreaTransfer, cancellationToken)
                 .ConfigureAwait(false);
         if (peerSessions.Length > 0)
         {

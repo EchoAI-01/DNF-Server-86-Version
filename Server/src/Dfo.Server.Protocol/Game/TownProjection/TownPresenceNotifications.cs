@@ -10,11 +10,13 @@ using Dfo.Server.Protocol.Game.StreetAssault;
 
 namespace Dfo.Server.Protocol.Game.TownProjection;
 
+internal enum TownArrivalKind { Reconcile, AreaTransfer, DungeonReturn }
+
 /// <summary>A character has become visible in the recipients' town area.</summary>
 public sealed record TownParticipantPublished(TownPresenceSynchronizationState State)
     : INotification<TownParticipantPublished>
 {
-    internal bool IsAreaTransfer { get; init; }
+    internal TownArrivalKind Kind { get; init; }
 }
 
 /// <summary>A character left the recipients' area while remaining in town.</summary>
@@ -61,7 +63,7 @@ internal sealed class TownParticipantPublishedHandler(IStreetAssaultTownObservat
     {
         ArgumentNullException.ThrowIfNull(notification);
         var messages = TownPresenceMessages.ForExistingCharacter(notification.State, recipient.CharacterId,
-            includeRoster: !notification.IsAreaTransfer && !TownPresenceMessages.IsInPublicUpgrade(publicUpgrade, recipient));
+            includeRoster: notification.Kind == TownArrivalKind.Reconcile && !TownPresenceMessages.IsInPublicUpgrade(publicUpgrade, recipient));
         return ValueTask.FromResult(TownPresenceMessages.PreserveObservedFighters(observation, recipient, messages));
     }
 }
