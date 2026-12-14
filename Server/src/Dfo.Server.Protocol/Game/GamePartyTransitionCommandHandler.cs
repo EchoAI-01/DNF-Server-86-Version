@@ -156,13 +156,7 @@ internal sealed partial class GamePartyTransitionCommandHandler :
     {
         // Capture the source before loading any asynchronous character view.
         var currentRun = session is null ? null : runs.Find(session.CharacterId);
-        // Where they are standing is asked of the service that owns it. It is recorded and dropped
-        // with the published session, so this conjunct admits exactly the connections the two
-        // before it do.
-        var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (session is null || result is null
-            || onlineCharacters.PositionOf(session) is not { } position)
+        if (session is null || !sessions.IsInWorld(session))
         {
             logger.LogWarning(
                 "Eplp command {ConnectionId}: no published session, ignoring",
@@ -209,8 +203,7 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         {
             var memberSession = sessions.TryGetInWorld(participant.CharacterId, out var inWorld) ? inWorld : null;
             var memberRuntime = memberSession is null ? null
-                : memberSession == session ? result
-                : await currentViews.TryLoadAsync(memberSession, cancellationToken).ConfigureAwait(false);
+                : await currentViews.TryLoadReturnAsync(memberSession, cancellationToken).ConfigureAwait(false);
             if (memberSession is null
                 || memberSession.AccountId != participant.AccountId
                 || memberRuntime is null
@@ -253,7 +246,8 @@ internal sealed partial class GamePartyTransitionCommandHandler :
                 dungeonDepartures.BeforeWrite(new(currentRun.RunId, DungeonDepartureReason.PartyReturn, currentRun,
                     [.. returning.Select(member => new DungeonDepartingMember(member.Session.CharacterId, member.Session, false))]));
                 var ended = await workUnits.WriteAsync(execution, new("end-dungeon-run",
-                    ProtectedParticipants(returning.Select(member => member.Session).ToArray(), session)),
+                    ProtectedParticipants(returning.Select(member => member.Session).ToArray(), session))
+                    { DisplayChanges = DisplayChanges.Profile },
                     (_, token) => exits.EndWholeRunAsync(currentRun.RunId, token), cancellationToken).ConfigureAwait(false);
                 foreach (var character in ended)
                     endedCharacters.Add(character);
@@ -330,7 +324,7 @@ internal sealed partial class GamePartyTransitionCommandHandler :
 
     private sealed record ReturnMember(
         SelectedSessionIdentity Session,
-        SelectCharacterResult Runtime,
+        TownReturnView Runtime,
         CharacterPositionState Position);
 
     // The returning members, plus every character the whole-run end released that did not answer the return

@@ -88,7 +88,8 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             if (Owned(session) is not { Standing: { } standing } current)
                 return null;
             var previous = Unstand(standing);
-            byCharacter[session.CharacterId] = current with { Standing = null, Display = null };
+            current.Display.LeaveVisit();
+            byCharacter[session.CharacterId] = current with { Standing = null };
             return new TownAreaMembershipChange(
                 TownAreaMembershipChangeKind.Left, session.CharacterId, previous, null, reason);
         }
@@ -254,8 +255,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             throw new InvalidOperationException("A couple room requires a private instance.");
     }
 
-    // The slot belongs to this exact stay in town. A departure or replacement
-    // detaches it, so an outstanding read cannot publish into a successor.
+    // Only the exact selection owns the read-only fragments, including while away from town.
     public TownDisplaySlot? DisplayOf(SelectedSessionIdentity session)
     {
         lock (sync) return Owned(session)?.Display;
@@ -286,10 +286,9 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
 
         var visitId = before is not null && before.Session == member.Session && before.Area == member.Area
             && before.SharesTownPresence == member.SharesTownPresence ? before.VisitId : ++nextVisitId;
-        var next = new Location(member.Session, member.Position, member with { VisitId = visitId },
-            channelId, member.SharesTownPresence
-                ? (before?.Session == member.Session ? previous?.Display : null) ?? new TownDisplaySlot()
-                : null);
+        var display = previous?.Session == member.Session ? previous.Display : new TownDisplaySlot();
+        if (before?.VisitId != visitId) display.LeaveVisit();
+        var next = new Location(member.Session, member.Position, member with { VisitId = visitId }, channelId, display);
 
         if (before is not null && before.Area == member.Area)
         {
@@ -348,7 +347,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         CharacterPositionState Position,
         TownAreaMember? Standing,
         int ChannelId,
-        TownDisplaySlot? Display);
+        TownDisplaySlot Display);
 
     // The list is a sorted, growable array of references to immutable positions.
     // Membership changes pay for ordering once. A step replaces just one slot.

@@ -6,10 +6,17 @@ namespace Dfo.Server.Application.Commands;
 
 public enum CommandWorkUnitKind { Ordinary, MainSettlement }
 public enum CommandFootprintMode { None, NonRequest, DeclaredNonRequest }
+/// <summary>Public display dependencies that a successful write can change. Unclassified writes expire all.</summary>
+[Flags]
+public enum DisplayChanges { Profile = 1, Equipment = 2, Pets = 4, All = Profile | Equipment | Pets }
+
 public sealed record CommandWorkUnitDeclaration(string Name, IReadOnlyList<SelectedSessionRecipient> Participants,
     CommandWorkUnitKind Kind = CommandWorkUnitKind.Ordinary, CommandFootprintMode Footprint = CommandFootprintMode.None,
     IReadOnlyList<Dfo.Server.Data.World.SelectedSessionIdentity>? FootprintOwners = null,
-    CommandFailureAuditRole FailureAudit = CommandFailureAuditRole.None);
+    CommandFailureAuditRole FailureAudit = CommandFailureAuditRole.None)
+{
+    public DisplayChanges DisplayChanges { get; init; } = DisplayChanges.All;
+}
 
 public sealed class CommandWorkUnit
 {

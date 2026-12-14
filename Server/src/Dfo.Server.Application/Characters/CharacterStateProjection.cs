@@ -141,7 +141,15 @@ internal static class CharacterStateProjection
         ICharacterEntryPreparationRuleService rules,
         CancellationToken cancellationToken)
     {
-        var learnedIds = entry.Skills.Pages.SelectMany(value => value.Skills)
+        return entry with { Skills = await CompleteSkillProjectionAsync(character, entry.Skills, rules, cancellationToken)
+            .ConfigureAwait(false) };
+    }
+
+    internal static async ValueTask<CharacterSkillsEntryState> CompleteSkillProjectionAsync(
+        ActiveCharacterState character, CharacterSkillsEntryState skills,
+        ICharacterEntryPreparationRuleService rules, CancellationToken cancellationToken)
+    {
+        var learnedIds = skills.Pages.SelectMany(value => value.Skills)
             .Select(value => checked((int)value.SkillId)).Distinct().ToArray();
         var definitions = await rules.SkillPointsAsync(
             character.Identity.Job,
@@ -155,9 +163,9 @@ internal static class CharacterStateProjection
         var mirror = rules.RemainingPoints(
             definitions,
             character.Progression.Level,
-            entry.Skills.Pages,
-            entry.Skills.SkillPointBasis);
-        return entry with { Skills = entry.Skills with { ProtocolMirror = mirror } };
+            skills.Pages,
+            skills.SkillPointBasis);
+        return skills with { ProtocolMirror = mirror };
     }
 
     internal static WorldContentSubject BuildContentSubject(

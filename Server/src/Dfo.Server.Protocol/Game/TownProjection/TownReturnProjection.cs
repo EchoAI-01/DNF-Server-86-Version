@@ -42,9 +42,18 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
     /// Whether the frames open with the character's own USER_STATE 0. A dungeon return does; leaving a duel room does
     /// not (upstream <c>PublishTownReturnAsync</c>: USER_AREA, then the area roster), its state 0 going to the lobby.
     /// </param>
-    public async ValueTask<IReadOnlyList<IGameServerMessage>> FramesAsync(
+    public ValueTask<IReadOnlyList<IGameServerMessage>> FramesAsync(
         SelectedSessionIdentity session,
         SelectCharacterResult result,
+        CharacterPositionState position,
+        CancellationToken cancellationToken,
+        IReadOnlyList<TownParticipantEntryState>? visiblePeers = null,
+        bool ownState = true) =>
+        FramesAsync(session, TownReturnView.From(result), position, cancellationToken, visiblePeers, ownState);
+
+    public async ValueTask<IReadOnlyList<IGameServerMessage>> FramesAsync(
+        SelectedSessionIdentity session,
+        TownReturnView result,
         CharacterPositionState position,
         CancellationToken cancellationToken,
         IReadOnlyList<TownParticipantEntryState>? visiblePeers = null,
@@ -52,7 +61,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
     {
         var frames = FramesWithState(session, result, position, visiblePeers);
         var townFrames = ownState ? frames : [.. frames.Skip(1)];
-        if (result.Events is null) return townFrames;
+        if (!result.IncludeEvents) return townFrames;
 
         var activityFrames = await managedEvents.ComposeAsync(
             new ManagedEventClientContext.TownReturn(session, result, ownState), cancellationToken).ConfigureAwait(false);
@@ -61,7 +70,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
 
     private static IReadOnlyList<IGameServerMessage> FramesWithState(
         SelectedSessionIdentity session,
-        SelectCharacterResult result,
+        TownReturnView result,
         CharacterPositionState position,
         IReadOnlyList<TownParticipantEntryState>? visiblePeers)
     {
@@ -69,7 +78,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(position);
 
-        var spawn = result.World.Channel.Spawn with
+        var spawn = result.Display.Spawn with
         {
             TownId = position.TownId,
             AreaId = position.AreaId,
@@ -96,7 +105,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
             ];
         }
 
-        var participant = Participant(result, position);
+        var participant = result.Display.At(position);
 
         return
         [

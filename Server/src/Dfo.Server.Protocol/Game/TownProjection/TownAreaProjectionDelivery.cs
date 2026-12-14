@@ -20,9 +20,14 @@ namespace Dfo.Server.Protocol.Game.TownProjection;
 /// <summary>One selected character asking the area service to enter its current town location.</summary>
 public sealed record TownAreaEntry(
     SelectedSessionIdentity Session,
-    SelectCharacterResult Runtime,
+    TownReturnView Runtime,
     Dfo.Server.Data.Characters.CharacterPositionState Position,
-    bool ProjectWeaknessBeforeTown = false);
+    bool ProjectWeaknessBeforeTown = false)
+{
+    public TownAreaEntry(SelectedSessionIdentity session, SelectCharacterResult runtime,
+        Dfo.Server.Data.Characters.CharacterPositionState position, bool ProjectWeaknessBeforeTown = false)
+        : this(session, TownReturnView.From(runtime), position, ProjectWeaknessBeforeTown) { }
+}
 
 internal sealed record TownAreaAdmission(
     TownAreaEntry Entry,

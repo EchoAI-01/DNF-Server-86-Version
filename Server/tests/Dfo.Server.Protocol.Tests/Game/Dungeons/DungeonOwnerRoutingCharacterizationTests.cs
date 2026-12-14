@@ -165,6 +165,21 @@ public sealed partial class DungeonOwnerRoutingCharacterizationTests
         });
     }
 
+    [Fact]
+    public async Task Eplp_retry_after_exit_skips_the_character_read()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var world = new DungeonOwnerRoutingWorld();
+            var connection = world.PlaceConnection(RoutingPlace.Town);
+            await world.SendAsync(connection, new EplpCommandRequest(GameMessageMetadata.Empty, EplpCommandHandler.LeaveState, 0));
+            AssertNoTower(world);
+            Assert.Empty(world.Views.Loaded);
+            Assert.Empty(world.Units.Names);
+            Assert.Empty(world.Outbox.Frames);
+        });
+    }
+
     [Theory]
     [MemberData(nameof(FreshPlaces))]
     public async Task Eplp_is_owned_by_the_requesters_place(RoutingPlace place)
@@ -174,7 +189,9 @@ public sealed partial class DungeonOwnerRoutingCharacterizationTests
             var world = new DungeonOwnerRoutingWorld();
             var connection = world.PlaceConnection(place);
 
-            await world.SendAsync(connection, new EplpCommandRequest(GameMessageMetadata.Empty, EplpCommandHandler.LeaveState, 0));
+            // In town only option 2 needs a return projection. Tower ownership is tested with retry.
+            await world.SendAsync(connection, new EplpCommandRequest(GameMessageMetadata.Empty,
+                EplpCommandHandler.LeaveState, place == RoutingPlace.Town ? (byte)2 : (byte)0));
 
             AssertTownFlowOrTower(world, place, connection, ("SelectResultAsync", "select-boss-tower-result"),
                 ("SelectReturnAsync", "select-illusion-tower-return"));
@@ -315,6 +332,13 @@ public sealed partial class DungeonOwnerRoutingCharacterizationTests
             Assert.NotEqual(old, current);
             Assert.NotNull(world.Participation.Find(current.CharacterId));
 
+            if (type == 0x0048)
+            {
+                await world.SendAsync(current, new EplpCommandRequest(GameMessageMetadata.Empty, EplpCommandHandler.LeaveState, 0));
+                AssertNoTower(world);
+                Assert.Empty(world.Views.Loaded);
+                Assert.Empty(world.Outbox.Frames);
+            }
             await world.SendAsync(current, FreshRequest(type));
 
             AssertNoTower(world);
@@ -348,7 +372,7 @@ public sealed partial class DungeonOwnerRoutingCharacterizationTests
         0x0025 => new FinishLoadingRequest(GameMessageMetadata.Empty, 0, 0),
         0x002D => new MoveMapRequest(GameMessageMetadata.Empty, 1, 0, 0, 0),
         0x0029 => new UseRevivalCoinRequest(GameMessageMetadata.Empty, 2, 1),
-        0x0048 => new EplpCommandRequest(GameMessageMetadata.Empty, EplpCommandHandler.LeaveState, 0),
+        0x0048 => new EplpCommandRequest(GameMessageMetadata.Empty, EplpCommandHandler.LeaveState, 2),
         0x0084 => new BackToVillageRequest(GameMessageMetadata.Empty),
         0x000F => new EnterSelectDungeonRequest(GameMessageMetadata.Empty, 3505),
         0x002A => new GiveUpGameRequest(GameMessageMetadata.Empty),
