@@ -10,6 +10,12 @@ public interface ISelectedCharacterCurrentViewDomainService
     ValueTask<SelectCharacterResult?> TryLoadAsync(
         SelectedSessionIdentity session, CancellationToken cancellationToken);
 
+    async ValueTask<DungeonClearView?> TryLoadClearAsync(SelectedSessionIdentity session, CancellationToken token)
+    {
+        var view = await TryLoadAsync(session, token).ConfigureAwait(false);
+        return view is null ? null : DungeonClearView.From(view);
+    }
+
     async ValueTask<DungeonEntryView?> TryLoadDungeonAsync(SelectedSessionIdentity session, bool includeSupport,
         CancellationToken token)
     {

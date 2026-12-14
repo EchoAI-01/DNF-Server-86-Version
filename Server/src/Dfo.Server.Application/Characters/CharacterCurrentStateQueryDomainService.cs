@@ -21,6 +21,7 @@ internal sealed class CharacterCurrentStateQueryDomainService(
     IAccountInventoryEntryDomainService accountInventories,
     ICharacterEntryStateDomainService entries,
     IAccountEntryStateDomainService accounts,
+    IAccountHonorDomainService honor,
     ICharacterAppearanceRuleService appearanceRules,
     IEquippedCreatureQuery equippedCreature,
     IWorldContentEntryDomainService worldContent,
@@ -56,6 +57,14 @@ internal sealed class CharacterCurrentStateQueryDomainService(
             throw new InvalidDataException("The selected character no longer occupies its roster slot.");
         character = character with { Position = position };
         return (roster, character);
+    }
+
+    public async ValueTask<DungeonClearView> ReadClearAsync(SelectedSessionIdentity session, CancellationToken token)
+    {
+        _ = onlineCharacters.PositionOf(session)
+            ?? throw new InvalidDataException("The selected character has no live position.");
+        var currentHonor = await honor.ReadAsync(session.AccountId, token).ConfigureAwait(false);
+        return new(timeProvider.GetUtcNow(), currentHonor);
     }
 
     public async ValueTask<DungeonEntryView> ReadDungeonAsync(SelectedSessionIdentity session, bool includeSupport,
