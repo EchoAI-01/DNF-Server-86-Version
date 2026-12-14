@@ -1,82 +1,78 @@
-# 86JP
+# DNF-Server-86-Version
 
-DNF 86JP 版本的服务端重实现及协议知识库。客户端补丁与登录器已拆为独立私有仓库。
+一个从零编写的《地下城与勇士》日服 Act.86 版本服务端。
 
-**要动代码，先读 [`AGENTS.md`](AGENTS.md)**——那是本仓的架构图与硬性约定。本页只说明**东西都在哪**。
+本项目以 .NET 10 重新实现 Act.86 客户端所需的服务端逻辑，目标是让这一版本的客户端在自建环境里完整、稳定地跑起来：登录、选角、城镇、地下城、组队、交易、活动和决斗场等核心玩法都在服务端按客户端协议实现。
+项目同时整理了一套协议与玩法知识库，记录每个结论的来源和证据，方便后来者继续研究。
 
-## 目录
+> 本项目是非官方的爱好者作品，仅供学习与技术研究，与游戏版权方无任何关联。
+> 仓库不包含游戏客户端或任何游戏资源，运行时需要你自行准备合法持有的客户端与 `Script.pvf`。
 
-| 目录 | 是什么 |
+## 已实现的玩法
+
+| 方向 | 内容 |
 | --- | --- |
-| [`Server/`](Server/) | 服务端。`86JP.Server.slnx`，.NET 10，源码在 `src/`、判据在 `tests/` |
-| [`protocol/`](protocol/README.md) | **协议资料库**。客户端协议的结论**及其证据**，四层组织，规矩见它自己的 README |
-| [`knowledge/`](knowledge/INDEX.md) | **常青资料库（SSOT）**。业务领域手册（`domains/`）、架构与工程规范（`architecture/`）与协议反查表，规矩见 [`knowledge/README.md`](knowledge/README.md) |
-| [`Tool/`](Tool/) | 独立工具：`PvfProbe`（探档案）、`WireSmoke`（打线）、`CrapMeter`（量变更风险，见 [PVF 索引与工具链](knowledge/architecture/pvf-and-gm-tooling.md)） |
+| 角色成长 | 创建与删除角色、经验与升级、技能、转职与觉醒、外观与装扮、称号与成就 |
+| 地下城 | 普通地下城与难度解锁、疲劳值、死亡与复活币、虚弱状态，以及深渊、各类塔和异界等特殊副本 |
+| 掉落与奖励 | 怪物掉落、通关翻牌、袖珍罐、礼包与魔盒 |
+| 物品与背包 | 背包、仓库与账号金库、装备强化与增幅、分解、合成、副职业制作 |
+| 商店与交易 | 点券商城、NPC 商店、秘密商店、玩家面交与个人商店、拍卖行与金币寄售 |
+| 契约与会员 | 黑钻会员，以及霸王、达人、成长、晶之、遗忘、魔王等契约 |
+| 社交 | 组队与匹配、聊天与全服广播、好友、公会、结婚与婚房 |
+| 其他系统 | 任务、邮箱、宠物、决斗场与 PVP |
+| 运营活动 | 由 GM 后台统一托管开关与排期的限时活动，目前已接入数十个 |
 
-## Server
+各系统的详细规则和完成程度见 [业务领域注册表](knowledge/domains/index.md)。
 
-项目引用形成多条边界，`Application` 不引用 `Infrastructure`、`Persistence` 或 `Networking`。
-下图箭头表示“引用”，省略各项目对 `Data` / `Abstractions` 的共同引用：
+## 项目特点
 
-```text
-Application → Abstractions → Data
-Infrastructure → Dfo.Pvf
-Protocol → Application, Networking
-HttpApi → Application
-GmWeb → HttpApi, Application
-GameServer → Protocol, Networking, Infrastructure
-Host → GameServer, HttpApi, GmWeb, Application, Infrastructure, Persistence
-```
+- **单进程、跨平台**：游戏服务、登录网关和 GM 后台运行在同一个程序里，提供 Windows 和 Linux 自包含发布包，无需另装 .NET。
+- **开箱即用的数据存储**：默认使用 SQLite，数据库就是程序目录下的一个文件；版本升级附带数据库迁移工具，迁移前自动备份。
+- **网页版 GM 后台**：查询账号与角色、发送官方邮件、发放点券、管理活动排期和每日补给，所有操作留有审计记录。
+- **有据可查的协议研究**：每条协议结论都附带逆向证据，按业务域整理，可以从协议号反查到对应玩法。
 
-| 项目 | 装什么 |
-| --- | --- |
-| `Dfo.Server.Data` | 纯数据形状，无行为 |
-| `Dfo.Server.Abstractions` | 跨项目契约。**接口后缀就是它的类别**，对照表在 `AGENTS.md` |
-| `Dfo.Server.Application` | 领域服务、领域 store、规则服务、命令处理器 |
-| `Dfo.Server.Infrastructure` | 读归档（PVF）的内容源 |
-| `Dfo.Server.Persistence` | SQLite 落库 |
-| `Dfo.Server.Networking` | Socket 与 TouchSocket 边界 |
-| `Dfo.Server.Protocol` | 按 `<Endpoint>/<Protocol>/` 切片的协议实现 |
-| `Dfo.Server.HttpApi` | gate 接口（网关与单机启动器的状态、注册、登录）、token 认证与 HTTP 边界 |
-| `Dfo.Server.GmWeb` | GM 管理 HTTP 功能 |
-| `Dfo.Server.GameServer` | Game 服务组合与启动编排 |
-| `Dfo.Server.Host` | Generic Host 组合根 |
-| `Dfo.Server.Utilities` | 空项目占位 |
-| `Dfo.Pvf` | 档案读取库 |
+## 快速开始
 
-`Server/tests` 按生产项目一一对应，另有 `Integration/`。
+1. 从 [Releases](https://github.com/Gloria-GK-406/DNF-Server-86-Version/releases) 下载对应平台的压缩包并解压。
+2. 把 `Script.pvf` 放到 `Data/Pvf/Script.pvf`，或用环境变量 `PVF_ARCHIVE_PATH` 指定位置。
+3. 按需开启服务。游戏服务、登录网关和 GM 后台默认都是关闭的，可在 `appsettings.json` 中修改，也可以用环境变量开启，例如：
 
-### 构建与判据
+   ```bash
+   Networking__Enabled=true GmWeb__Enabled=true ./Dfo.Server.Host
+   ```
+
+   Windows 下运行 `Dfo.Server.Host.exe`。
+4. GM 后台默认地址为 `http://127.0.0.1:18081/gm/`。
+
+部署地址、端口、登录网关令牌、管理员初始化和版本升级等完整说明，见 [服务端发布与运行手册](Document/server-ci-release.md)、[登录网关接口](Document/GateApi.md) 和 [GM 后台手册](Document/gm-web-admin.md)。
+
+## 配套项目
+
+客户端补丁与登录器在独立仓库中维护，目前均为私有仓库：
+
+- [DNF-JP-86-ClientHack](https://github.com/Gloria-GK-406/DNF-JP-86-ClientHack)：客户端补丁与调试研究
+- [DNF-JP-86-Launcher](https://github.com/Gloria-GK-406/DNF-JP-86-Launcher)：Windows 登录器
+
+## 参与开发
+
+从源码构建需要 .NET 10 SDK；GM 后台前端需要 Node 22。
 
 ```bash
 dotnet build Server/86JP.Server.slnx
-PVF_ARCHIVE_PATH=<Script.pvf 的路径> dotnet test Server/86JP.Server.slnx --nologo
+dotnet test Server/86JP.Server.slnx
 ```
 
-**那两条 `A_missing_archive_*` 跳过是「档案确实加载了」的标志**，不是缺陷：它们各有一句
-`Skip.If(ContentArchive.Available, …)`，只在**够不到档案**时才真跑。一跑下来它们没被跳过，
-说明这次根本没读到档案，内容侧的判据全都没验到。
+动手修改代码之前，请先阅读 [`AGENTS.md`](AGENTS.md)，里面有项目结构、分层约定和按任务分类的阅读入口。主要目录如下：
 
-`TreatWarningsAsErrors` 是开的，CS9113（未读的主构造器参数）是错误：**加了接口却没接线，编译不过。**
-
-## 资料库与历史文档归档
-
-本仓现行文档已统一收口为两座结构化资料库：
-
-1. **[`protocol/`](protocol/README.md)**（L0 协议层）—— 客户端字节布局、帧规约、收发流程与逆向证据。
-2. **[`knowledge/`](knowledge/INDEX.md)**（L2 业务域 + L3 架构规范）—— 按 14 个业务域与 6 篇架构规范组织的常青事实源（SSOT），支持自动索引与协议反查（[`knowledge/protocol-map.md`](knowledge/protocol-map.md)）。
-
-现行规则按[业务域](knowledge/domains/index.md)查找。[发布手册](Document/README.md)保留交付路径。追溯旧资料见[迁移说明](knowledge/migration/README.md)。
-
-**事实该写在哪、什么值得写、过期的怎么办**，见 [`knowledge/README.md`](knowledge/README.md)。
-
-## 独立客户端项目
-
-- [补丁与调试研究](https://github.com/Gloria-GK-406/DNF-JP-86-ClientHack)
-- [Windows登录器](https://github.com/Gloria-GK-406/DNF-JP-86-Launcher)
-
-三个仓库本地同级放在 `E:/Project/DNF`。服务端构建不引用两个客户端仓库。拆分记录已归档至 `Backups/docs-retired-202612/server-repo/Document/repository-split-20260926.md`。
+| 目录 | 内容 |
+| --- | --- |
+| [`Server/`](Server/) | 服务端源码与测试 |
+| [`Web/gm-admin/`](Web/gm-admin/) | GM 后台前端 |
+| [`Tool/`](Tool/) | PVF 探查与修补、数据库迁移、发布打包等工具 |
+| [`protocol/`](protocol/README.md) | 客户端协议的逆向结论与证据 |
+| [`knowledge/`](knowledge/INDEX.md) | 业务规则与架构规范 |
 
 ## 开源协议
 
-本项目采用 **GNU Affero General Public License v3.0（`AGPL-3.0-only`）** 开源，完整条款见 [`LICENSE`](LICENSE)。任何对本项目的修改、二次开发或通过网络对外提供服务（包括架设服务端），均须依据 AGPL-3.0 协议向用户提供对应的完整源代码。
+本项目采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`）开源。
+修改、二次开发本项目，或者用它对外提供服务（包括架设服务器），都须依照该协议向用户提供对应的完整源代码。
