@@ -72,7 +72,7 @@ updated: 2026-12-13
 
 - **对外入口**：`IMonsterDropDomainService` 提供两个边界清晰的异步接口：
   - `GenerateGroundAsync(monsterId, context, ct)`：每只怪物在房间创建时调用一次，编排共享地面来源。
-  - `GeneratePersonalAsync(monsterId, characterId, context, ct)`：为入场参与者的每名角色各调用一次，查询该角色的个人任务来源。
+  - `GeneratePersonalAsync(monsterId, characterId, context, ct)`：未携带入场计划时，为每名角色查询个人任务来源。普通地下城在建房时直接使用[入场任务掉落计划](../quest/README.md)，怪物、APC 和场景物件共用相同的角色额度。
 - **上下文约束**：`MonsterDropContext` 只携带不可变身份与场景值（`RunId`、地下城 ID、随机种子、地图/房间坐标、难度、怪物序号/实际等级/类型、发起角色及冻结的参与者账号/角色数组、当前倍率快照 `DrawMultipliers`）；**绝不**传背包快照、任务快照、在线连接或领域服务对象。空参与者、重复角色或发起者不在集合中时在查询前拒绝。
 - **冻结与消费**：
   - 房间 `Cell` 首次创建时将地面与个人产出合并固化到 actor 的 `PendingLoot`；场景物件的地面奖励与个人任务 `PendingLoot` 也在进房建 Cell 时冻结。

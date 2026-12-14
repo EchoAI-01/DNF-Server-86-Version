@@ -57,7 +57,7 @@ public sealed class AdvanceHuntEnemyQuestCommandTests
             var log = new OneLog(new CarriedQuest(0, 1776, 1));
             var handler = new Dfo.Server.Application.World.MonsterKillRewardsDomainService(new NoExperienceAward(),
                 new Dfo.Server.Application.World.QuestItemDropDomainService(new OneCharacterLog(log), new CharacterContainerDomainService(TestRequired.TransactionScope()),
-                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope()))),
+                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope())), Dfo.Server.Testing.TestRequired.Unanswered<Dfo.Server.Abstractions.World.IDungeonRunQueryDomainService>(), Dfo.Server.Testing.TestRequired.TransactionScope()),
                 Progress(log), clock: TimeProvider.System, parties: TestRequired.Absent<Dfo.Server.Abstractions.Parties.IPartyService>(), gameplay: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ICharacterGameplayFactDomainService>(), growth: TestRequired.Unanswered<Dfo.Server.Abstractions.Inventory.IEquipmentGrowthDomainService>());
 
             var result = await TestEffectFootprints.Run(new Dfo.Server.Abstractions.Effects.EffectFootprintOwner(Account, Character, null), cap => MonsterRewardDomainDriver.ApplyAsync(handler, new MonsterRewardFacts(
@@ -89,7 +89,7 @@ public sealed class AdvanceHuntEnemyQuestCommandTests
                 DungeonClearRequirement: new DungeonClearRequirement(146, -1));
             var handler = new Dfo.Server.Application.World.MonsterKillRewardsDomainService(new NoExperienceAward(),
                 new Dfo.Server.Application.World.QuestItemDropDomainService(new OneCharacterLog(log), new CharacterContainerDomainService(TestRequired.TransactionScope()),
-                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope()))),
+                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope())), Dfo.Server.Testing.TestRequired.Unanswered<Dfo.Server.Abstractions.World.IDungeonRunQueryDomainService>(), Dfo.Server.Testing.TestRequired.TransactionScope()),
                 Progress(log, definition), clock: TimeProvider.System, parties: TestRequired.Absent<Dfo.Server.Abstractions.Parties.IPartyService>(), gameplay: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ICharacterGameplayFactDomainService>(), growth: TestRequired.Unanswered<Dfo.Server.Abstractions.Inventory.IEquipmentGrowthDomainService>());
 
             var result = await TestEffectFootprints.Run(new Dfo.Server.Abstractions.Effects.EffectFootprintOwner(Account, Character, null), cap => MonsterRewardDomainDriver.ApplyAsync(handler, new MonsterRewardFacts(
@@ -109,7 +109,7 @@ public sealed class AdvanceHuntEnemyQuestCommandTests
             var log = new OneLog(new CarriedQuest(0, 1776, 1));
             var handler = new Dfo.Server.Application.World.MonsterKillRewardsDomainService(new ExperienceMustNotBeAwarded(),
                 new Dfo.Server.Application.World.QuestItemDropDomainService(new OneCharacterLog(log), new CharacterContainerDomainService(TestRequired.TransactionScope()),
-                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope()))),
+                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope())), Dfo.Server.Testing.TestRequired.Unanswered<Dfo.Server.Abstractions.World.IDungeonRunQueryDomainService>(), Dfo.Server.Testing.TestRequired.TransactionScope()),
                 Progress(log, Quest1776(HuntEnemyTargetTypes.AiCharacter)), clock: TimeProvider.System, parties: TestRequired.Absent<Dfo.Server.Abstractions.Parties.IPartyService>(), gameplay: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ICharacterGameplayFactDomainService>(), growth: TestRequired.Unanswered<Dfo.Server.Abstractions.Inventory.IEquipmentGrowthDomainService>());
 
             var result = await TestEffectFootprints.Run(new Dfo.Server.Abstractions.Effects.EffectFootprintOwner(Account, Character, null), cap => MonsterRewardDomainDriver.ApplyAsync(handler, new MonsterRewardFacts(
@@ -135,7 +135,7 @@ public sealed class AdvanceHuntEnemyQuestCommandTests
             var log = new OneLog(new CarriedQuest(0, 1776, 1));
             var handler = new Dfo.Server.Application.World.MonsterKillRewardsDomainService(new PricingOnlyExperience(new Dfo.Server.Application.World.ExperienceCalculationDomainService(valuation, new UnusedBonuses(), tower: TestRequired.Absent<Dfo.Server.Abstractions.World.IllusionTower.IIllusionTowerRewardRuleService>(), bossTower: TestRequired.Absent<Dfo.Server.Abstractions.World.BossTower.IBossTowerRewardRuleService>())),
                 new Dfo.Server.Application.World.QuestItemDropDomainService(new OneCharacterLog(log), new CharacterContainerDomainService(TestRequired.TransactionScope()),
-                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope()))),
+                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), new CharacterContainerDomainService(TestRequired.TransactionScope())), Dfo.Server.Testing.TestRequired.Unanswered<Dfo.Server.Abstractions.World.IDungeonRunQueryDomainService>(), Dfo.Server.Testing.TestRequired.TransactionScope()),
                 Progress(log), clock: TimeProvider.System, parties: TestRequired.Absent<Dfo.Server.Abstractions.Parties.IPartyService>(), gameplay: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ICharacterGameplayFactDomainService>(), growth: TestRequired.Unanswered<Dfo.Server.Abstractions.Inventory.IEquipmentGrowthDomainService>());
 
             await TestEffectFootprints.Run(new Dfo.Server.Abstractions.Effects.EffectFootprintOwner(Account, Character, null), cap => MonsterRewardDomainDriver.ApplyAsync(handler, new MonsterRewardFacts(
@@ -163,7 +163,7 @@ public sealed class AdvanceHuntEnemyQuestCommandTests
             var log = new OneLog(new CarriedQuest(0, 1776, 1));
             var handler = new Dfo.Server.Application.World.MonsterKillRewardsDomainService(new NoExperienceAward(),
                 new Dfo.Server.Application.World.QuestItemDropDomainService(new OneCharacterLog(log), containers,
-                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), containers)),
+                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), containers), Dfo.Server.Testing.TestRequired.Unanswered<Dfo.Server.Abstractions.World.IDungeonRunQueryDomainService>(), Dfo.Server.Testing.TestRequired.TransactionScope()),
                 Progress(log, seeking: seeking), clock: TimeProvider.System, parties: TestRequired.Absent<Dfo.Server.Abstractions.Parties.IPartyService>(), gameplay: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ICharacterGameplayFactDomainService>(), growth: TestRequired.Unanswered<Dfo.Server.Abstractions.Inventory.IEquipmentGrowthDomainService>());
 
             var result = await TestEffectFootprints.Run(new Dfo.Server.Abstractions.Effects.EffectFootprintOwner(Account, Character, null), cap => MonsterRewardDomainDriver.ApplyAsync(handler, new MonsterRewardFacts(
@@ -398,7 +398,7 @@ public sealed class AdvanceHuntEnemyQuestCommandTests
             var log = new OneLog(new CarriedQuest(0, 1776, 1));
             var handler = new Dfo.Server.Application.World.MonsterKillRewardsDomainService(new NoExperienceAward(),
                 new Dfo.Server.Application.World.QuestItemDropDomainService(new OneCharacterLog(log), containers,
-                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), containers)),
+                    new Dfo.Server.Persistence.Tests.Support.BagRewardDelivery(new Dfo.Server.Protocol.Tests.Support.OrdinaryItemGrantDomainService(), containers), Dfo.Server.Testing.TestRequired.Unanswered<Dfo.Server.Abstractions.World.IDungeonRunQueryDomainService>(), Dfo.Server.Testing.TestRequired.TransactionScope()),
                 Progress(log),
                 new VirtualOnlyPartyService(), clock: TimeProvider.System, gameplay: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ICharacterGameplayFactDomainService>(), growth: TestRequired.Unanswered<Dfo.Server.Abstractions.Inventory.IEquipmentGrowthDomainService>());
 

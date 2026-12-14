@@ -149,10 +149,17 @@ internal sealed class DungeonCellFactory(
                     }
                     var generated = new List<RolledDrop>(await loot.GenerateGroundAsync(
                         described.Actor.Code, dropContext, cancellationToken).ConfigureAwait(false));
-                    foreach (var participant in participants)
-                        generated.AddRange(await loot.GeneratePersonalAsync(
-                            described.Actor.Code, participant.CharacterId, dropContext, cancellationToken)
-                            .ConfigureAwait(false));
+                    for (var i = 0; i < participants.Length; i++)
+                    {
+                        var participant = participants[i];
+                        if (context.Participants[i].QuestDrops is { } plan)
+                            generated.AddRange(plan.Draw(QuestEnemyDropRequest.FromMonster(
+                                new MonsterDropRequest(described.Actor.Code, dropContext)), participant));
+                        else
+                            generated.AddRange(await loot.GeneratePersonalAsync(
+                                described.Actor.Code, participant.CharacterId, dropContext, cancellationToken)
+                                .ConfigureAwait(false));
+                    }
                     var lostLand = await lostLandDrops.PrepareAsync(context, described, sequence, cancellationToken)
                         .ConfigureAwait(false);
                     generated.AddRange(lostLand.Regular);
@@ -214,8 +221,10 @@ internal sealed class DungeonCellFactory(
                 context.Layout.Seed, context.Cell.X, context.Cell.Y, context.MapId);
             var pending = new List<RolledDrop>();
             if (context.Layout.Mode is not DungeonRunMode.AntonRaid)
-                foreach (var participant in participants)
-                    pending.AddRange(await questLoot.DrawAsync(request, participant, cancellationToken).ConfigureAwait(false));
+                for (var i = 0; i < participants.Length; i++)
+                    pending.AddRange(context.Participants[i].QuestDrops is { } plan
+                        ? plan.Draw(request, participants[i])
+                        : await questLoot.DrawAsync(request, participants[i], cancellationToken).ConfigureAwait(false));
             objects.Add(new(declared, pending.ToArray()));
         }
 

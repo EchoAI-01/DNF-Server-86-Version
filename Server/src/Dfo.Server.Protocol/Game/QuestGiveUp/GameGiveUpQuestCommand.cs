@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Characters;
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Abstractions.Sessions;
@@ -28,7 +29,8 @@ public sealed class GameGiveUpQuestCommandHandler(
     ILogger<GameGiveUpQuestCommandHandler> logger,
     ICharacterQuestLogDomainService logs,
     IQuestDefinitionDomainService definitions,
-    IMirrorAradQuestDomainService mirror, IStoryBookDomainService storyBooks)
+    IMirrorAradQuestDomainService mirror, IStoryBookDomainService storyBooks,
+    IDungeonRunQueryDomainService runs)
     : ICommandHandler<GameGiveUpQuestCommand, GiveUpQuestOutcome>
 {
     public async ValueTask<GiveUpQuestOutcome> HandleAsync(CommandExecutionContext execution, GameGiveUpQuestCommand command, CancellationToken cancellationToken)
@@ -36,7 +38,7 @@ public sealed class GameGiveUpQuestCommandHandler(
         var context = command.Dispatch;
         var message = command.Input;
         var session = sessions.TryGetInWorld(context.Connection.ConnectionId, out var inWorld) ? inWorld : null;
-        var outcome = session is null
+        var outcome = session is null || runs.Find(session.CharacterId)?.Participant?.QuestDrops is not null
             ? GiveUpQuestOutcome.Refused(message.QuestId)
             : await units.WriteAsync(execution, new("GiveUpQuest", [new(session, context.Connection, message.Metadata)]),
                 (_, token) => GiveUpAsync(new(session.AccountId, session.CharacterId, message.QuestId), token),

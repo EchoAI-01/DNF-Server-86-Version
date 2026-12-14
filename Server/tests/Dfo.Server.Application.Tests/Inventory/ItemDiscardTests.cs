@@ -1,6 +1,7 @@
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Application.Inventory;
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Networking;
@@ -45,6 +46,24 @@ public sealed class ItemDiscardTests
         var response = Assert.IsType<DeleteItemResponse>(Assert.Single(bag.Sender.Messages));
         Assert.Equal((9, 1, true),
             (response.Slot.Index, response.AppliedCount, response.Success));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dungeon_only_protects_quest_materials_from_discard(bool protectedMaterial)
+    {
+        var plan = TestRequired.Absent<IDungeonQuestDropPlan>((_, args) => protectedMaterial && (int)args![0]! == 5000);
+        var member = new DungeonRunParticipant(new(1), new(1), 0, true) { QuestDrops = plan };
+        var run = new DungeonRunState(new DungeonLayout(145, 0, 1, 1, default, default, 1, 1,
+                new Dictionary<MazeCell, DungeonCellDefinition>()), default, 1,
+                new HashSet<MazeCell>(), default, CurrentCellState: new(default, 1, 1, 0, [], []), Participant: member);
+        using var bag = new ShopFixture(services =>
+            services.AddSingleton(TestRequired.Absent<IDungeonRunQueryDomainService>((_, _) => run)));
+        await bag.Seed(65, 5000, 10);
+        await Discard(bag, 65, 5000, 3);
+        Assert.Equal(protectedMaterial ? 10 : 7, bag.Count(5000));
+        Assert.Equal(!protectedMaterial, Assert.IsType<DeleteItemResponse>(Assert.Single(bag.Sender.Messages)).Success);
     }
 
     [Fact]
