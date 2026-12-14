@@ -59,4 +59,20 @@ public sealed class PvfEquipmentEnchantContentSourceTests
         Assert.Null(await source.ResolveAsync(3600, 101010437, default));
         Assert.Null(await source.ResolveAsync(2600294, int.MaxValue, default));
     }
+
+    [SkippableFact]
+    public async Task Bead_whose_card_omits_item_category_resolves_for_allowed_rarity_and_rejects_unable_use_rarity()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateProvider();
+        var source = new PvfEquipmentEnchantContentSource(provider);
+
+        // 10008361 (神话之印宝珠) -> card 10008394 ([material expert job] 1, no [item category], [unable use rarity] common uncommon)
+        var allowed = await source.ResolveAsync(10008361, 16016, default); // rare waist
+        Assert.NotNull(allowed);
+        Assert.Equal(10008394, allowed.CardItemId);
+
+        Assert.Null(await source.ResolveAsync(10008361, 16026, default)); // common waist rejected by [unable use rarity]
+        Assert.Null(await source.ResolveAsync(10008361, 10018, default)); // incompatible equipment type
+    }
 }

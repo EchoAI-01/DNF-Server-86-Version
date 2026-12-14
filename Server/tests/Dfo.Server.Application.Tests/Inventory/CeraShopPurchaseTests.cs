@@ -797,6 +797,66 @@ public sealed class CeraShopPurchaseTests
         Assert.Equal(CeraShopRejection.NoSession, (await shop.Command(old, CeraShopTestContent.Entry())).Rejection);
         Assert.Equal(100000, shop.Cera);
     }
+
+    [Fact]
+    public async Task Revive_coin_purchase_credits_virtual_slot_one_and_notifies_main_slot_one()
+    {
+        using var shop = new CeraShopFixture();
+        shop.Content.Products[100003] = new(100003, 1, 100, "[coin]", new(0, 0, 7280, 0, []), false, false, false, [], "fixture");
+        shop.Content.Items[1] = new(1, "stackable/coin.stk", Dfo.Server.Data.Content.CeraShopItemKind.Stackable, 0, false, null, [], [], null, null, []);
+        shop.Content.Placements[1] = new(0, int.MaxValue, new(BusinessInventorySpace.VirtualResource, 1, 1))
+            { WorldClass = ItemWorldClass.Interchangeable, ItemId = 1 };
+        await shop.Host.Seed(1, 1, 35, 0);
+
+        await CeraPurchaseWire.SendAsync(shop.Host, CeraShopTestContent.Input(
+            CeraShopTestContent.Entry(100003), CeraShopTestContent.Entry(100003)), 7);
+
+        Assert.Equal(100000 - 7280 * 2, shop.Cera);
+        Assert.Equal(235, shop.Host.Scalar("SELECT count FROM item_slots WHERE owner_id=1 AND list_type=0 AND slot_index=1 AND id=1"));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM item_slots WHERE owner_id=1 AND id=1 AND slot_index<>1"));
+        var delta = Assert.Single(shop.Host.Sender.Messages.OfType<InventoryDeltaMessage>());
+        var coinItem = Assert.Single(delta.Items);
+        Assert.Equal(1, coinItem.SlotIndex);
+        Assert.Equal(1, coinItem.Core!.ItemId);
+        Assert.Equal(235, coinItem.Core.Value);
+    }
+
+    [Fact]
+    public async Task Revive_coin_and_consumable_in_same_cart_creates_slot_one_and_merges_main_delta()
+    {
+        using var shop = new CeraShopFixture();
+        shop.Content.Products[100003] = new(100003, 1, 100, "[coin]", new(0, 0, 7280, 0, []), false, false, false, [], "fixture");
+        shop.Content.Items[1] = new(1, "stackable/coin.stk", Dfo.Server.Data.Content.CeraShopItemKind.Stackable, 0, false, null, [], [], null, null, []);
+        shop.Content.Placements[1] = new(0, int.MaxValue, new(BusinessInventorySpace.VirtualResource, 1, 1))
+            { WorldClass = ItemWorldClass.Interchangeable, ItemId = 1 };
+
+        await CeraPurchaseWire.SendAsync(shop.Host, CeraShopTestContent.Input(
+            CeraShopTestContent.Entry(100003), CeraShopTestContent.Entry(110000)), 7);
+
+        Assert.Equal(100, shop.Host.Scalar("SELECT count FROM item_slots WHERE owner_id=1 AND list_type=0 AND slot_index=1 AND id=1"));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM item_slots WHERE owner_id=1 AND id=1 AND slot_index<>1"));
+        var delta = Assert.Single(shop.Host.Sender.Messages.OfType<InventoryDeltaMessage>());
+        Assert.Equal(InventoryContainerType.Main, delta.ContainerType);
+        Assert.Equal(2, delta.Items.Count);
+        Assert.Equal(1, delta.Items[0].SlotIndex);
+        Assert.Equal(1, delta.Items[0].Core!.ItemId);
+        Assert.Equal(100, delta.Items[0].Core!.Value);
+        Assert.Equal(3, delta.Items[1].Core!.ItemId);
+    }
+
+    [SkippableFact]
+    public async Task Real_pvf_coin_product_100003_credits_virtual_slot_one_without_creating_bag_item()
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+        using var shop = new CeraShopFixture(useArchive: true);
+        await shop.Host.Seed(1, 1, 10, 0);
+
+        await CeraPurchaseWire.SendAsync(shop.Host, CeraShopTestContent.Input(CeraShopTestContent.Entry(100003)), 7);
+
+        Assert.Equal(100000 - 7280, shop.Cera);
+        Assert.Equal(110, shop.Host.Scalar("SELECT count FROM item_slots WHERE owner_id=1 AND list_type=0 AND slot_index=1 AND id=1"));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM item_slots WHERE owner_id=1 AND id=1 AND slot_index<>1"));
+    }
 }
 
 internal sealed class CeraShopFixture : IDisposable

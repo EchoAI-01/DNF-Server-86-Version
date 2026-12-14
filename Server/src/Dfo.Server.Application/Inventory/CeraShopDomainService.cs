@@ -201,6 +201,24 @@ internal sealed class CeraShopDomainService(ISelectedSessionDomainService sessio
             var bag = bags[write.Slot.Space];
             await grants.ApplyPlannedAsync(bag, write.Slot.Index, write.Core, cancellationToken).ConfigureAwait(false);
         }
+        InventoryItemState? reviveCoinUpdate = null;
+        if (quote.ReviveCoins > 0)
+        {
+            footprint.DemandEffects(new(session.AccountId, session.CharacterId, session));
+            try
+            {
+                var applied = await effects.ApplyAsync(
+                    new(session.AccountId, session.CharacterId, now, footprint, session),
+                    [new GrantOpeningVirtualEffect(1, 1, 0, new(1, quote.ReviveCoins, 0))],
+                    cancellationToken).ConfigureAwait(false);
+                var coinCore = applied.Changes<OpeningVirtualChange>().Single().Core;
+                reviveCoinUpdate = new(null, 1, coinCore.ToCore());
+            }
+            catch (InventoryEffectException failure) when (failure.Rejection == InventoryEffectRejection.NoRoom)
+            {
+                throw new CeraShopPurchaseRejectedException(CeraShopRejection.NoRoom, "Revive coin balance overflow.");
+            }
+        }
         footprint.DemandEffects(new(session.AccountId, session.CharacterId, session));
         await itemStore.SessionIn(transaction).ApplyDecidedWritesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -217,8 +235,15 @@ internal sealed class CeraShopDomainService(ISelectedSessionDomainService sessio
                 .Where(item => changedSlots.Contains(item.SlotIndex)).OrderBy(item => item.SlotIndex).ToArray();
             if (items.Length != changedSlots.Count)
                 throw new InvalidDataException("A committed CERA grant is absent from its inventory projection.");
+            if (group.Key == InventoryContainerType.Main && reviveCoinUpdate is { } coin)
+            {
+                items = [coin, .. items];
+                reviveCoinUpdate = null;
+            }
             updates.Add(new(group.Key, items, now));
         }
+        if (reviveCoinUpdate is { } standaloneCoin)
+            updates.Insert(0, new(InventoryContainerType.Main, [standaloneCoin], now));
         var hasCreatures = plan.Writes.Any(write => write.Core.CreatureDetail is not null);
         ImmutableArray<CharacterPetRuntimeState> pets = [];
         if (hasCreatures)
