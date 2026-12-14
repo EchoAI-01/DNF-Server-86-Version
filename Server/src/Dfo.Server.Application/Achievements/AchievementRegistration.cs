@@ -12,6 +12,7 @@ internal static class AchievementRegistration
 {
     internal static IServiceCollection AddAchievements(this IServiceCollection services)
     {
+        services.TryAddSingleton<AchievementInterests>();
         services.TryAddSingleton<IAchievementRuleService, AchievementRuleService>();
         services.TryAddSingleton<ITitleBookRuleService, TitleBookRuleService>();
         services.TryAddSingleton<IAchievementDomainService, AchievementDomainService>();
@@ -34,11 +35,13 @@ internal static class AchievementRegistration
         services.AddDomainEvent<TitleStored>("title.stored", 1);
         services.AddDomainEvent<TitleWithdrawn>("title.withdrawn", 1);
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Raids.AntonRaidAchievementClear, AchievementDomainService>("achievement.anton-raid", DomainEventDeliveryPolicy.Reliable);
-        services.AddDomainSubscriber<MonsterDefeated, AchievementDomainService>("achievement.monster", DomainEventDeliveryPolicy.Reliable);
+        services.AddDomainSubscriber<MonsterDefeated, AchievementDomainService>("achievement.monster", DomainEventDeliveryPolicy.Reliable,
+            mayDeliver: static (sp, kill, _, _) => new(sp.GetRequiredService<AchievementInterests>().Matches(kill)));
         services.AddDomainSubscriber<DungeonCompleted, AchievementDomainService>("achievement.dungeon", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<QuestCompleted, AchievementDomainService>("achievement.quest", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<InventoryContentsChanged, AchievementDomainService>("achievement.inventory", DomainEventDeliveryPolicy.Reliable,
-            interest: InventoryEventInterests.Achievements);
+            interest: InventoryEventInterests.Achievements,
+            mayDeliver: static (sp, change, _, _) => new(sp.GetRequiredService<AchievementInterests>().Matches(change)));
         services.AddDomainSubscriber<ItemUsed, AchievementDomainService>("achievement.item", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<MaterialConsumed, AchievementDomainService>("achievement.material", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<CharacterLevelChanged, AchievementDomainService>("achievement.level", DomainEventDeliveryPolicy.Reliable);

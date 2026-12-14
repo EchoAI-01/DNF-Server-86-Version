@@ -7,7 +7,7 @@ using Dfo.Server.Abstractions.Quests;
 namespace Dfo.Server.Infrastructure.Content;
 
 /// <summary>Projects the archive's quest scripts into neutral, validated definitions.</summary>
-internal sealed class PvfQuestDefinitionSource : IQuestDefinitionSource, Dfo.Server.Abstractions.Content.IContentWarmup
+internal sealed class PvfQuestDefinitionSource : IQuestDefinitionSource, Dfo.Server.Abstractions.Content.IContentWarmup, Dfo.Server.Abstractions.Content.IContentReadiness
 {
     private static class Fields
     {
@@ -134,6 +134,7 @@ internal sealed class PvfQuestDefinitionSource : IQuestDefinitionSource, Dfo.Ser
 
     public PvfQuestDefinitionSource(PvfArchiveProvider provider) => _provider = provider;
 
+    public bool IsLoaded => Volatile.Read(ref _catalog) is not null;
     public string Name => "quests";
 
     public ValueTask<int> WarmAsync(CancellationToken cancellationToken) => ValueTask.FromResult(Load().Ordered.Count);

@@ -130,6 +130,10 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
             "event and subscriber registrations: filled by the composition root, validated at startup, only read afterwards"),
 
         // E2: immutable content, rule caches and constant tables.
+        [typeof(Dfo.Server.Application.Achievements.AchievementInterests)] = new(Category.E2, ContentRow,
+            "published once from the loaded achievement catalog, contains only hunt rules and material IDs"),
+        [typeof(Dfo.Server.Application.Quests.QuestEventInterests)] = new(Category.E2, ContentRow,
+            "published once from the loaded quest catalog, contains only material IDs and never character assignments"),
         [typeof(Dfo.Server.Application.Characters.CharacterSkillRuleService)] = new(Category.E2, ContentRow, LazyRules),
         [typeof(Dfo.Server.Application.Characters.CharacterStatRuleService)] = new(Category.E2, ContentRow, LazyRules),
         [typeof(Dfo.Server.Application.Events.JoustRuleService)] = new(Category.E2, ContentRow, LazyRules),

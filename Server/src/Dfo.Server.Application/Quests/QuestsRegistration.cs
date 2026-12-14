@@ -54,6 +54,7 @@ internal static class QuestsRegistration
         services.TryAddSingleton<IStoryBookDomainService, StoryBookDomainService>();
         services.TryAddSingleton<StoryBookRuleService>();
         services.TryAddSingleton<IQuestDefinitionDomainService, QuestDefinitionDomainService>();
+        services.TryAddSingleton<QuestEventInterests>();
         services.TryAddSingleton<DailyChallengeRuleService>();
         services.TryAddSingleton<DailyChallengeDomainService>();
         services.TryAddSingleton<IDailyChallengeDomainService>(sp => sp.GetRequiredService<DailyChallengeDomainService>());
@@ -65,7 +66,8 @@ internal static class QuestsRegistration
         services.AddDomainSubscriber<Dfo.Server.Abstractions.World.DungeonClearSettled, DailyChallengeProgressSubscriber>("quest.daily-challenge-clear", DomainEventDeliveryPolicy.Reliable,
             interest: ChallengeClear.In(true));
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Achievements.MonsterDefeated, DailyChallengeProgressSubscriber>(
-            "quest.daily-challenge-kill", DomainEventDeliveryPolicy.Reliable);
+            "quest.daily-challenge-kill", DomainEventDeliveryPolicy.Reliable,
+            mayDeliver: static (sp, kill, at, ct) => sp.GetRequiredService<QuestEventInterests>().KillAsync(kill, at, ct));
         services.AddDomainSubscriber<EquipmentDisjointedAtMachine, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-disjoint", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<ColorlessSkillCostPaid, DailyChallengeProgressSubscriber>(
@@ -74,7 +76,9 @@ internal static class QuestsRegistration
             "quest.daily-challenge-first-awakening", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Inventory.InventoryContentsChanged, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-collection", DomainEventDeliveryPolicy.Reliable,
-            interest: InventoryEventInterests.Materials);
+            interest: InventoryEventInterests.Materials,
+            mayDeliver: static (sp, change, _, ct) => sp.GetRequiredService<QuestEventInterests>()
+                .ItemsAsync(change, daily: true, ct));
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Achievements.QuestCompleted, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-quest", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<DailyChallengeChanged, DailyChallengeNotificationSubscriber>(
