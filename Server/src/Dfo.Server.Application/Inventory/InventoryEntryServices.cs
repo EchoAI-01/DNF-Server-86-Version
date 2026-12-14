@@ -9,6 +9,14 @@ internal sealed class CharacterInventoryEntryDomainService(ICharacterInventoryEn
     LegacyWornItemNormalizer wornNormalizer, ICharacterContainerDomainService containers)
     : ICharacterInventoryEntryDomainService
 {
+    public async ValueTask<IReadOnlyList<InventoryItemState>> ReadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken ct)
+    {
+        var items = await repository.LoadEquipmentAsync(accountId, characterId, ct).ConfigureAwait(false);
+        return InventoryEntryProjection.NormalizeCharacterItems(items, characterId)
+            .GetValueOrDefault(InventoryContainerType.Equipment) ?? [];
+    }
+
     public async ValueTask<CharacterInventoryEntryState> LoadAsync(
         AccountId accountId,
         CharacterId characterId,
@@ -176,7 +184,7 @@ internal static class InventoryEntryProjection
         return parameters;
     }
 
-    private static IReadOnlyDictionary<InventoryContainerType, IReadOnlyList<InventoryItemState>>
+    internal static IReadOnlyDictionary<InventoryContainerType, IReadOnlyList<InventoryItemState>>
         NormalizeCharacterItems(
             IReadOnlyList<ItemReference> source,
             CharacterId characterId)

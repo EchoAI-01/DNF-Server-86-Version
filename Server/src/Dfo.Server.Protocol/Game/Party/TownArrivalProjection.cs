@@ -97,7 +97,9 @@ internal static class TownArrivalProjection
 
     internal static async ValueTask<List<TownReturnDelivery>> TownCaptureDeliveriesAsync(ISelectedSessionDomainService sessions, ITownAreaDomainService townAreas, ISelectedCharacterCurrentViewDomainService currentViews, TownReturnProjection townReturn, List<TownAreaAdmission> admissions, CancellationToken cancellationToken, bool ownState = true)
     {
-        var deliveries = new List<TownReturnDelivery>();
+        var deliveries = new List<TownReturnDelivery>(admissions.Count);
+        // Share only across this capture. Membership and order are still per viewer.
+        Dictionary<TownAreaMember, TownParticipantEntryState>? batch = admissions.Count > 1 ? [] : null;
         foreach (var admission in admissions)
         {
             var current = townAreas.Find(admission.Change.CurrentArea!.Key);
@@ -106,7 +108,7 @@ internal static class TownArrivalProjection
             if (own is null)
                 continue;
             var peers = await TownArrivalProjection.TownVisibleParticipantsAsync(sessions, currentViews, 
-                current!, admission.Entry.Session, cancellationToken).ConfigureAwait(false);
+                current!, admission.Entry.Session, cancellationToken, batch).ConfigureAwait(false);
             deliveries.Add(new TownReturnDelivery(
                 admission,
                 current!,
@@ -277,9 +279,9 @@ internal static class TownArrivalProjection
 
                 if (!areaStates.TryGetValue(exact, out var areaState))
                 {
-                    var runtime = await currentViews.TryLoadAsync(exact, cancellationToken)
+                    var runtime = await currentViews.TryLoadTownAsync(occupant, cancellationToken)
                         .ConfigureAwait(false);
-                    areaState = runtime?.World?.Channel?.Spawn is { } spawn
+                    areaState = runtime?.Spawn is { } spawn
                         ? spawn.AreaState
                         : null;
                     areaStates.Add(exact, areaState);
@@ -303,32 +305,26 @@ internal static class TownArrivalProjection
     }
 
     internal static async ValueTask<IReadOnlyList<(SelectedSessionIdentity Session, TownParticipantEntryState Participant)>>
-        TownVisibleParticipantsAsync(ISelectedSessionDomainService sessions, ISelectedCharacterCurrentViewDomainService currentViews, TownAreaSnapshot area, SelectedSessionIdentity viewer,
-            CancellationToken cancellationToken)
+        TownVisibleParticipantsAsync(ISelectedSessionDomainService sessions,
+            ISelectedCharacterCurrentViewDomainService currentViews, TownAreaSnapshot area, SelectedSessionIdentity viewer,
+            CancellationToken cancellationToken, Dictionary<TownAreaMember, TownParticipantEntryState>? batch = null)
     {
-        var result = new List<(SelectedSessionIdentity, TownParticipantEntryState)>();
-        foreach (var member in area.VisibleTo(viewer.CharacterId)
-                     .Where(member => member.CharacterId != viewer.CharacterId))
+        if (area.Members.SingleOrDefault(m => m.Session == viewer) is not { SharesTownPresence: true })
+            return [];
+        var result = new List<(SelectedSessionIdentity, TownParticipantEntryState)>(area.Members.Count - 1);
+        foreach (var member in area.Members)
         {
-            var candidate = await TownArrivalProjection.TownTryCreateParticipantAsync(sessions, currentViews, member, cancellationToken)
-                .ConfigureAwait(false);
-            if (candidate.Session is not null && candidate.Participant is not null)
-                result.Add((candidate.Session, candidate.Participant));
+            if (!member.SharesTownPresence || member.CharacterId == viewer.CharacterId
+                || TownExactSession(sessions, member) is not { } session) continue;
+            if (batch is null || !batch.TryGetValue(member, out var participant))
+            {
+                participant = await currentViews.TryLoadTownAsync(member, cancellationToken).ConfigureAwait(false);
+                if (participant is null || !sessions.IsInWorld(session)) continue;
+                batch?.Add(member, participant);
+            }
+            result.Add((session, participant));
         }
         return result;
-    }
-
-    internal static async ValueTask<(SelectedSessionIdentity? Session, TownParticipantEntryState? Participant)>
-        TownTryCreateParticipantAsync(ISelectedSessionDomainService sessions, ISelectedCharacterCurrentViewDomainService currentViews, TownAreaMember member, CancellationToken cancellationToken)
-    {
-        var session = TownArrivalProjection.TownExactSession(sessions, member);
-        var runtime = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (session is null || runtime is null)
-        {
-            return (null, null);
-        }
-        return (session, TownReturnProjection.Participant(runtime, member.Position));
     }
 
     internal static SelectedSessionIdentity? TownExactSession(ISelectedSessionDomainService sessions, TownAreaMember member)

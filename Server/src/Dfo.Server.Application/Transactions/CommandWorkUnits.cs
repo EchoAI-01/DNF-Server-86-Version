@@ -7,7 +7,13 @@ using Dfo.Server.Application.Commands;
 
 namespace Dfo.Server.Application.Transactions;
 
-internal sealed class CommandWorkUnits(DomainTransactionScope transactions, SelectedSessionSafety safety) : ICommandWorkUnits
+internal interface ICommandWriteObserver
+{
+    void Register(IDomainTransaction transaction, CommandRequestContext request, CommandWorkUnitDeclaration declaration);
+}
+
+internal sealed class CommandWorkUnits(DomainTransactionScope transactions, SelectedSessionSafety safety,
+    IEnumerable<ICommandWriteObserver> observers) : ICommandWorkUnits
 {
     public ValueTask<CommandSelfSettledWriteResult<TResult>> WriteSelfSettledResultAsync<TResult>(CommandExecutionContext context,
         CommandWorkUnitDeclaration declaration, Func<CommandWorkUnit, CancellationToken, ValueTask<TResult>> action,
@@ -49,6 +55,7 @@ internal sealed class CommandWorkUnits(DomainTransactionScope transactions, Sele
                 throw new InvalidOperationException("Self settlement requires a permitted ordinary non-effect protocol write with no participants or footprint.");
             request.BeginUnit(); began = true;
             lease = transactions.Begin();
+            foreach (var observer in observers) observer.Register(lease.Transaction, request, declaration);
             if (lease.OutboxUnit is null) throw new InvalidOperationException("Self settlement requires its original outbox unit.");
             unit = new(lease.Transaction, request, selfLease: lease);
             TResult result = default!;
@@ -285,6 +292,8 @@ internal sealed class CommandWorkUnits(DomainTransactionScope transactions, Sele
             }
             request.BeginUnit(); began = true;
             var transaction = lease = transactions.Begin(readOnly);
+            if (!readOnly)
+                foreach (var observer in observers) observer.Register(transaction.Transaction, request, declaration);
             main?.TransactionStarted();
             if (declaration.Footprint == CommandFootprintMode.NonRequest)
                 footprint = nonRequest = new((CommandRequestContext.ProtocolNonEffect)request, participants[0],

@@ -268,13 +268,16 @@ internal sealed class PrivateStoreDomainService(
     // ---- Read face -----------------------------------------------------------------------------
 
     /// <remarks>Reads which premium services are active; the rule service says whether they permit a stall.</remarks>
-    public async ValueTask<bool> IsPermittedAsync(AccountId account, CancellationToken ct)
+    public async ValueTask<bool> IsPermittedAsync(AccountId account, CancellationToken ct) =>
+        (await ReadPermissionAsync(account, ct).ConfigureAwait(false)).Permitted;
+
+    public async ValueTask<(bool Permitted, long RecheckAt)> ReadPermissionAsync(AccountId account, CancellationToken ct)
     {
         var now = clock.GetUtcNow().ToUnixTimeSeconds();
         var active = (await premiums.For(account).ReadAsync(ct).ConfigureAwait(false))
-            .Where(entry => entry.ExpiresAtUnixSeconds > now)
-            .Select(entry => (PremiumServiceType)entry.PremiumType).ToArray();
-        return rules.Permits(active);
+            .Where(entry => entry.ExpiresAtUnixSeconds > now).ToArray();
+        var permitted = rules.Permits(active.Select(entry => (PremiumServiceType)entry.PremiumType).ToArray());
+        return (permitted, permitted && active.Length > 0 ? active.Min(entry => entry.ExpiresAtUnixSeconds) : 0);
     }
 
     public PrivateStoreView? Find(CharacterId owner)

@@ -85,6 +85,17 @@ public interface IOnlineCharacterRuntimeDomainService
     /// <returns>The movement, or null when the session's character is not standing in town or is already there.</returns>
     TownAreaMovement? StepTo(SelectedSessionIdentity session, short x, short y, byte direction);
 
+    /// <summary>Move and capture the audience without taking a full position snapshot.</summary>
+    TownStep? StepForBroadcast(SelectedSessionIdentity session, short x, short y, byte direction,
+        ITownAreaDomainService areas)
+    {
+        if (StandingOf(session) is not { } before) return null;
+        var area = StepTo(session, x, y, direction)?.Area ?? areas.Find(before.Area);
+        var own = area?.Members.SingleOrDefault(member => member.Session == session);
+        return own is null ? null : new(own, own.SharesTownPresence
+            ? area!.Members.Where(m => m.SharesTownPresence).Select(m => m.Session).ToArray() : []);
+    }
+
     /// <summary>Takes the character out of town -- to choose or run a dungeon -- keeping where it stood.</summary>
     /// <returns>The departure, or null when the session's character is not standing in town.</returns>
     TownAreaMembershipChange? LeaveTown(SelectedSessionIdentity session, TownAreaDepartureReason reason);

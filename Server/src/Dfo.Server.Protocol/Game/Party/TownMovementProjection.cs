@@ -179,71 +179,18 @@ internal static class TownMovementProjection
                 new TownParticipantTransferred(destination), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Projects an in-area step the caller has already made.</summary>
-    /// <param name="previous">Where the character stood before the step, or null when it stood nowhere.</param>
-    /// <param name="movement">The step, or null when it changed nothing.</param>
-    internal static async ValueTask<bool> TownProjectMoveAsync(ISelectedSessionDomainService sessions, ITownAreaDomainService townAreas, ICommandProjections projections, IGameCommandOutbox outbox, 
-        NetworkConnectionId connectionId,
-        SelectedSessionIdentity session,
-        TownAreaMember? previous,
-        TownAreaMovement? movement,
-        short x,
-        short y,
-        byte direction,
-        ushort trailer,
-        CancellationToken cancellationToken)
-    {
-        if (previous is null)
-        {
-            await TownMovementProjection.TownRegisterNotiAsync(outbox, 
-                connectionId,
-                new UserPositionNotification(session.WireUserId, x, y, direction, trailer),
-                cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-        var area = movement?.Area ?? townAreas.Find(previous.Area);
-        if (area is null)
-        {
-            await TownMovementProjection.TownRegisterNotiAsync(outbox, 
-                connectionId,
-                new UserPositionNotification(session.WireUserId, x, y, direction, trailer),
-                cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-
-        var current = townAreas.Find(area.Key);
-        var own = current?.Members.SingleOrDefault(member => member.Session == session);
-        if (own is null)
-            return false;
-
-        await TownMovementProjection.TownRegisterNotiAsync(outbox, 
-            connectionId,
-            new UserPositionNotification(
-                session.WireUserId,
-                own.Position.X,
-                own.Position.Y,
-                own.Position.Direction,
-                trailer),
-            cancellationToken).ConfigureAwait(false);
-        await ProjectStepToObserversAsync(sessions, projections, current!, own, trailer, null, cancellationToken)
-            .ConfigureAwait(false);
-        return true;
-    }
-
     internal static async ValueTask ProjectStepToObserversAsync(ISelectedSessionDomainService sessions,
-        ICommandProjections projections, TownAreaSnapshot current, TownAreaMember own, ushort trailer,
+        ICommandProjections projections, TownStep step, ushort trailer,
         byte? monsterAction, CancellationToken cancellationToken)
     {
-        if (!own.SharesTownPresence) return;
+        var own = step.Own;
+        if (!own.SharesTownPresence || step.Audience.Count < 2) return;
         var session = own.Session;
-        var audience = current.Members
-            .Where(member => member.SharesTownPresence
-                && member.CharacterId != session.CharacterId)
-            .Select((member => TownArrivalProjection.TownExactSession(sessions, member)))
-            .Where(candidate => candidate is not null)
-            .Cast<SelectedSessionIdentity>()
-            .ToArray();
-        if (audience.Length > 0)
+        var audience = new List<SelectedSessionIdentity>(step.Audience.Count - 1);
+        foreach (var peer in step.Audience)
+            if (peer.CharacterId != session.CharacterId && sessions.IsInWorld(peer))
+                audience.Add(peer);
+        if (audience.Count > 0)
         {
             await projections.ProjectAsync(
                 new NotificationAudience.TheseSessions(audience),

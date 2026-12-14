@@ -363,6 +363,7 @@ public sealed class TownAreaProjectionDeliveryTests
                      second, secondResult, new CharacterPositionState(3, 6, 200, 200, 1))],
                 CancellationToken.None));
 
+            Assert.Equal(3, currentViews.LoadCount); // Both viewers share the existing occupant.
             var firstFrames = sender.Deliveries
                 .Single(value => value.ConnectionId == first.ConnectionId)
                 .Delivery.RequiredDirectMessages;
@@ -473,6 +474,199 @@ public sealed class TownAreaProjectionDeliveryTests
             key,
             new CharacterPositionState(key.TownId, key.AreaId, x, 200, 1),
             true);
+
+    [Fact]
+    public async Task Appearance_broadcast_reads_once_and_keeps_private_frames_on_the_owner()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var sessions = TestSessions.Directory(out var state);
+            var owner = sessions.EnterWorldWithConnection(state, Session(1, "owner"));
+            var peer = sessions.EnterWorldWithConnection(state, Session(2, "peer"));
+            var views = new FixedCurrentViews();
+            views.Publish(owner, Entry(owner, 100));
+            var handler = new CharacterUserStateRefreshHandler(sessions, views, new VisiblePair(owner, peer));
+            var refresh = new CharacterUserStateRefresh(owner);
+            var remote = await handler.ComposeAsync(new(peer.CharacterId, peer.ConnectionId, peer), refresh, default);
+            var local = await handler.ComposeAsync(new(owner.CharacterId, owner.ConnectionId, owner), refresh, default);
+            Assert.Single(remote.OfType<CurrentUserStateMessage>());
+            Assert.Empty(remote.OfType<ExtendedUserStateMessage>());
+            Assert.Single(local.OfType<ExtendedUserStateMessage>());
+            Assert.Equal(1, views.LoadCount);
+            await handler.ComposeAsync(new(peer.CharacterId, peer.ConnectionId, peer), new(owner), default);
+            Assert.Equal(2, views.LoadCount);
+        });
+    }
+
+    private sealed class VisiblePair(params SelectedSessionIdentity[] viewers) : ICharacterVisibleSessionDomainService
+    {
+        public IReadOnlyList<SelectedSessionIdentity> Resolve(SelectedSessionIdentity owner) => viewers;
+    }
+
+    [Fact]
+    public async Task Public_display_never_outlives_a_trade_license_or_an_active_disguise()
+    {
+        var owner = Session(1, "owner");
+        var view = Entry(owner, 100);
+        var now = DateTimeOffset.FromUnixTimeSeconds(1000);
+        var display = TownParticipantEntryState.From(view, view.Character.Position) with
+        {
+            Equipment = [],
+            Public = view.CharacterEntry.Public with
+            {
+                HasBlackDiamond = true, HasPrivateStorePermission = true, PrivateStorePermissionRecheckAt = 1002,
+                TownDisguise = null, Extras = view.CharacterEntry.Public.Extras with { NameTagExpireTime = 0 },
+            },
+        };
+        var slot = new TownDisplaySlot();
+        var reads = 0;
+        ValueTask<TownParticipantEntryState> Read()
+        {
+            reads++;
+            return ValueTask.FromResult(display);
+        }
+
+        await slot.ReadAsync(now, Read);
+        await slot.ReadAsync(now.AddSeconds(1), Read);
+        Assert.Equal(1, reads);
+        display = display with { Public = display.Public with { HasPrivateStorePermission = false,
+            TownDisguise = new(TownDisguiseModelKind.Npc, 11) } };
+        Assert.False((await slot.ReadAsync(now.AddSeconds(2), Read)).Public.HasPrivateStorePermission);
+        display = display with { Public = display.Public with { TownDisguise = null } };
+        Assert.Null((await slot.ReadAsync(now.AddSeconds(3), Read)).Public.TownDisguise);
+        Assert.Equal(3, reads);
+        await slot.ReadAsync(now.AddSeconds(8), Read);
+        Assert.Equal(4, reads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_countdown_on_equipment_or_avatar_is_read_on_each_display(bool avatar)
+    {
+        var view = Entry(Session(1, "owner"), 100);
+        var display = TownParticipantEntryState.From(view, view.Character.Position);
+        var equipment = Assert.Single(display.Equipment);
+        var timed = avatar
+            ? equipment with { Core = equipment.Core with { ItemKind = 8, ExpireTime = 0 },
+                AvatarDetail = new(1100, 0, [], 0, 0, 0) }
+            : equipment with { Core = equipment.Core with { ExpireTime = 1100 } };
+        display = display with
+        {
+            Equipment = [timed],
+            Public = display.Public with { HasPrivateStorePermission = false, TownDisguise = null,
+                Extras = display.Public.Extras with { NameTagExpireTime = 0 } },
+        };
+        var slot = new TownDisplaySlot();
+        var now = DateTimeOffset.FromUnixTimeSeconds(1000);
+        ValueTask<TownParticipantEntryState> Read() => ValueTask.FromResult(display);
+
+        Assert.Same(timed, Assert.Single((await slot.ReadAsync(now, Read)).Equipment));
+        display = display with { Equipment = [] };
+        Assert.Empty((await slot.ReadAsync(now.AddSeconds(1), Read)).Equipment);
+    }
+
+    [Fact]
+    public void Steps_reuse_the_sorted_audience_and_leave_captured_positions_intact()
+    {
+        TestGameplay.Run(() =>
+        {
+            var locations = new OnlineCharacterLocationDomainService();
+            var area = new TownAreaKey(11, 3, 6);
+            var first = Session(1, "first");
+            var second = Session(2, "second");
+            var hidden = Session(3, "private");
+            locations.Begin(second, area, Member(second, area, 200).Position, true);
+            locations.Begin(hidden, area, Member(hidden, area, 300).Position, false);
+            locations.Begin(first, area, Member(first, area, 100).Position, true);
+            var old = locations.Find(area)!;
+            var step = locations.StepForBroadcast(second, 250, 120, 2)!;
+            var stationary = locations.StepForBroadcast(second, 250, 120, 2)!;
+            Assert.Same(step.Audience, stationary.Audience);
+            Assert.Equal([first, second], step.Audience);
+            Assert.Empty(locations.StepForBroadcast(hidden, 400, 100, 1)!.Audience);
+            Assert.Equal(200, old.Members[1].Position.X);
+            Assert.Equal(250, locations.Find(area)!.Members[1].Position.X);
+            Assert.Equal(old.MembershipRevision, locations.Find(area)!.MembershipRevision);
+            Assert.True(locations.End(first));
+            Assert.Equal([second], locations.StepForBroadcast(second, 260, 150, 3)!.Audience);
+            Assert.Equal([first, second], step.Audience);
+            Assert.Null(locations.StepForBroadcast(first, 100, 100, 1));
+        });
+    }
+
+    [Fact]
+    public async Task Display_follows_motion_but_never_a_rollback_or_an_old_visit()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var sessions = TestSessions.Directory(out var state);
+            var owner = sessions.EnterWorldWithConnection(state, Session(1, "first"));
+            var locations = new OnlineCharacterLocationDomainService();
+            var area = new TownAreaKey(11, 3, 6);
+            var initial = Member(owner, area, 100);
+            locations.Begin(owner, area, initial.Position, true);
+            var member = locations.StandingOf(owner)!;
+            var data = new TownQuery(Entry(owner, 100));
+            var scope = TestRequired.TransactionScope();
+            var views = new SelectedCharacterCurrentViewDomainService(sessions, data, locations, scope, TimeProvider.System);
+            var original = await views.TryLoadTownAsync(member, default);
+            Assert.NotNull(original);
+            var moved = locations.StepForBroadcast(owner, 444, 555, 2)!.Own;
+            var same = await views.TryLoadTownAsync(moved, default);
+            Assert.Equal(444, same!.Spawn.X);
+            Assert.Equal(555, same.Character.Position.Y);
+            Assert.Equal(1, data.Loads);
+            var slot = locations.DisplayOf(owner)!;
+            await using (var rollback = scope.Begin())
+            {
+                slot.InvalidateOnCommit(rollback.Transaction);
+                data.Mood = 42;
+                Assert.Equal(42, (await views.TryLoadTownAsync(moved, default))!.Public.Condition.MoodValue);
+            }
+            Assert.Equal(0, (await views.TryLoadTownAsync(moved, default))!.Public.Condition.MoodValue);
+            Assert.Equal(2, data.Loads);
+
+            await using (var write = scope.Begin())
+            {
+                slot.InvalidateOnCommit(write.Transaction);
+                await write.CommitAsync(default);
+            }
+            Assert.Equal(42, (await views.TryLoadTownAsync(moved, default))!.Public.Condition.MoodValue);
+            Assert.Equal(3, data.Loads);
+            locations.Depart(owner, TownAreaDepartureReason.DungeonEntry);
+            locations.Arrive(owner, area, moved.Position, true);
+            Assert.Null(await views.TryLoadTownAsync(moved, default));
+            Assert.NotSame(slot, locations.DisplayOf(owner));
+            Assert.NotNull(await views.TryLoadTownAsync(locations.StandingOf(owner)!, default));
+            Assert.Equal(4, data.Loads);
+        });
+    }
+
+    private sealed class TownQuery(SelectCharacterResult view) : ICharacterCurrentStateQueryDomainService
+    {
+        public int Loads { get; private set; }
+        public int Mood { get; set; }
+        public ValueTask<SelectCharacterResult> ReadAsync(SelectedSessionIdentity session, CancellationToken token) =>
+            throw new InvalidOperationException("The public projection must not load a private view.");
+
+        public ValueTask<TownParticipantEntryState> ReadTownAsync(SelectedSessionIdentity session,
+            CharacterPositionState position, CancellationToken token)
+        {
+            Loads++;
+            var state = view.CharacterEntry.Public;
+            return ValueTask.FromResult(TownParticipantEntryState.From(view, position) with
+            {
+                Equipment = [],
+                Public = state with
+                {
+                    Condition = state.Condition with { MoodValue = Mood },
+                    Extras = state.Extras with { NameTagExpireTime = 0 },
+                    HasPrivateStorePermission = false, HasBlackDiamond = false, TownDisguise = null,
+                },
+            });
+        }
+    }
 
     private static SelectCharacterResult Entry(SelectedSessionIdentity session, short x)
     {

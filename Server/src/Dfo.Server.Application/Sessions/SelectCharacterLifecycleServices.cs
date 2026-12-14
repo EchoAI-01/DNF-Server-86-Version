@@ -55,13 +55,13 @@ internal sealed class SelectCharacterSessionEntryService(
         {
             if (!sessions.TryGetInWorld(occupant.CharacterId, out var owner))
                 continue;
-            var otherResult = await currentViews.TryLoadAsync(owner, cancellationToken).ConfigureAwait(false);
+            var otherResult = await currentViews.TryLoadTownAsync(occupant, cancellationToken).ConfigureAwait(false);
             if (occupant.Session != owner || otherResult is null)
             {
                 continue;
             }
 
-            existing.Add(CreateTownParticipant(otherResult, occupant.Position));
+            existing.Add(otherResult);
             audience.Add(owner);
         }
 
@@ -73,7 +73,7 @@ internal sealed class SelectCharacterSessionEntryService(
             new TownPresenceSynchronizationState(
                 position.TownId,
                 position.AreaId,
-                CreateTownParticipant(result, position),
+                TownParticipantEntryState.From(result, position),
                 existing));
     }
 
@@ -153,29 +153,5 @@ internal sealed class SelectCharacterSessionEntryService(
             result.CharacterEntry.Public,
             equipment,
             result.CharacterEntry.Features.Pets);
-    }
-
-    private static TownParticipantEntryState CreateTownParticipant(
-        SelectCharacterResult result,
-        CharacterPositionState position)
-    {
-        var equipment = result.CharacterInventory.Containers
-            .SingleOrDefault(value =>
-                value.ContainerType == Dfo.Server.Data.Inventory.InventoryContainerType.Equipment)
-            ?.Items ?? [];
-        var spawn = result.World.Channel.Spawn with
-        {
-            TownId = position.TownId,
-            AreaId = position.AreaId,
-            X = position.X,
-            Y = position.Y,
-            Direction = position.Direction,
-        };
-        return new TownParticipantEntryState(
-            result.Character,
-            result.CharacterEntry.Public,
-            equipment,
-            result.CharacterEntry.Features.Pets,
-            spawn);
     }
 }

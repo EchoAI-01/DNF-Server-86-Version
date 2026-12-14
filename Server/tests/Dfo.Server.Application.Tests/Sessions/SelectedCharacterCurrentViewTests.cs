@@ -23,7 +23,8 @@ public sealed class SelectedCharacterCurrentViewTests
         {
             var sessions = Dfo.Server.Testing.TestSessions.Directory(out var state);
             var query = new FixedQuery();
-            var views = new SelectedCharacterCurrentViewDomainService(sessions, query);
+            var views = new SelectedCharacterCurrentViewDomainService(sessions, query,
+                new OnlineCharacterLocationDomainService(), TestRequired.TransactionScope(), TimeProvider.System);
             var old = sessions.InWorld(state, new AccountId(7), new CharacterId(70), "old");
 
             Assert.NotNull(await views.TryLoadAsync(old, CancellationToken.None));
@@ -44,7 +45,8 @@ public sealed class SelectedCharacterCurrentViewTests
         {
             var sessions = Dfo.Server.Testing.TestSessions.Directory(out var state);
             var query = new FixedQuery { HoldNextRead = true };
-            var views = new SelectedCharacterCurrentViewDomainService(sessions, query);
+            var views = new SelectedCharacterCurrentViewDomainService(sessions, query,
+                new OnlineCharacterLocationDomainService(), TestRequired.TransactionScope(), TimeProvider.System);
             var old = sessions.InWorld(state, new AccountId(7), new CharacterId(70), "old");
 
             var delayed = views.TryLoadAsync(old, CancellationToken.None).AsTask();

@@ -209,6 +209,7 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         {
             var memberSession = sessions.TryGetInWorld(participant.CharacterId, out var inWorld) ? inWorld : null;
             var memberRuntime = memberSession is null ? null
+                : memberSession == session ? result
                 : await currentViews.TryLoadAsync(memberSession, cancellationToken).ConfigureAwait(false);
             if (memberSession is null
                 || memberSession.AccountId != participant.AccountId

@@ -25,7 +25,7 @@ namespace Dfo.Server.Application.World;
 /// teardown stores it.
 /// </para>
 /// </remarks>
-internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainService, ISameChannelDomainService
+internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainService, ISameChannelDomainService, ITownDisplayDirectory
 {
     private readonly object sync = new();
     private readonly Dictionary<TownAreaKey, TownArea> areas = [];
@@ -88,7 +88,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             if (Owned(session) is not { Standing: { } standing } current)
                 return null;
             var previous = Unstand(standing);
-            byCharacter[session.CharacterId] = current with { Area = null };
+            byCharacter[session.CharacterId] = current with { Standing = null, Display = null };
             return new TownAreaMembershipChange(
                 TownAreaMembershipChangeKind.Left, session.CharacterId, previous, null, reason);
         }
@@ -157,13 +157,36 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
                 || before.Area.TownId != position.TownId
                 || before.Area.AreaId != position.AreaId
                 || before.Position == position)
-            {
                 return null;
-            }
-
-            byCharacter[session.CharacterId] = current with { Position = position };
-            return new TownAreaMovement(session.CharacterId, position, Snapshot(AreaRequired(before.Area)));
+            var area = AreaRequired(before.Area);
+            Move(current, position, area);
+            return new TownAreaMovement(session.CharacterId, position, area.Snapshot());
         }
+    }
+
+    // Moving does not change the audience. Capture only its stable session list, even
+    // when the client reports the same coordinates with a different animation.
+    public TownStep? StepForBroadcast(SelectedSessionIdentity session, short x, short y, byte direction)
+    {
+        GameplayWriteAssertion.Writing(nameof(OnlineCharacterLocationDomainService) + "." + nameof(StepForBroadcast));
+        lock (sync)
+        {
+            if (Owned(session) is not { Standing: { } own } current) return null;
+            var area = AreaRequired(own.Area);
+            if (own.Position.X != x || own.Position.Y != y || own.Position.Direction != direction)
+                own = Move(current, own.Position with { X = x, Y = y, Direction = direction }, area);
+            return new(own, own.SharesTownPresence ? area.Audience : []);
+        }
+    }
+
+    private TownAreaMember Move(Location current, CharacterPositionState position, TownArea area)
+    {
+        var before = current.Standing!;
+        var member = new TownAreaMember(current.Session, before.Area, position, before.SharesTownPresence)
+            { VisitId = before.VisitId };
+        byCharacter[current.Session.CharacterId] = current with { Position = position, Standing = member };
+        area.Replace(member, movement: true);
+        return member;
     }
 
     /// <summary>Where this session's character is, in town or away, or null when it owns no record.</summary>
@@ -206,7 +229,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
     public TownAreaSnapshot? Find(TownAreaKey key)
     {
         lock (sync)
-            return areas.TryGetValue(key, out var area) ? Snapshot(area) : null;
+            return areas.TryGetValue(key, out var area) ? area.Snapshot() : null;
     }
 
     public IReadOnlyList<TownAreaSnapshot> Query(TownAreaFilter filter)
@@ -221,7 +244,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
                 .OrderBy(pair => pair.Key.ChannelId)
                 .ThenBy(pair => pair.Key.TownId)
                 .ThenBy(pair => pair.Key.AreaId)
-                .Select(pair => Snapshot(pair.Value))];
+                .Select(pair => pair.Value.Snapshot())];
         }
     }
 
@@ -229,6 +252,13 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
     {
         if (CoupleRoomTown.Is(area.TownId) && area.Instance == 0)
             throw new InvalidOperationException("A couple room requires a private instance.");
+    }
+
+    // The slot belongs to this exact stay in town. A departure or replacement
+    // detaches it, so an outstanding read cannot publish into a successor.
+    public TownDisplaySlot? DisplayOf(SelectedSessionIdentity session)
+    {
+        lock (sync) return Owned(session)?.Display;
     }
 
     private Location? Owned(SelectedSessionIdentity session) =>
@@ -250,21 +280,23 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         TownAreaMembershipChange change;
         if (before == (member with { VisitId = before?.VisitId ?? 0 }))
         {
-            var unchanged = Snapshot(AreaRequired(member.Area));
+            var unchanged = AreaRequired(member.Area).Snapshot();
             return new(TownAreaMembershipChangeKind.Unchanged, member.CharacterId, unchanged, unchanged);
         }
 
         var visitId = before is not null && before.Session == member.Session && before.Area == member.Area
             && before.SharesTownPresence == member.SharesTownPresence ? before.VisitId : ++nextVisitId;
-        var next = new Location(member.Session, member.Position, member.Area, member.SharesTownPresence, visitId,
-            channelId);
+        var next = new Location(member.Session, member.Position, member with { VisitId = visitId },
+            channelId, member.SharesTownPresence
+                ? (before?.Session == member.Session ? previous?.Display : null) ?? new TownDisplaySlot()
+                : null);
 
         if (before is not null && before.Area == member.Area)
         {
             var area = AreaRequired(member.Area);
             byCharacter[member.CharacterId] = next;
-            area.Replace();
-            var current = Snapshot(area);
+            area.Replace(next.Standing!, movement: false);
+            var current = area.Snapshot();
             change = new(kind, member.CharacterId, current, current,
                 crossingOnly ? null : TownAreaDepartureReason.AreaTransfer);
         }
@@ -272,7 +304,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         {
             var left = before is null ? null : Unstand(before);
             byCharacter[member.CharacterId] = next;
-            change = new(kind, member.CharacterId, left, StandIn(member),
+            change = new(kind, member.CharacterId, left, StandIn(next.Standing!),
                 before is null ? null : TownAreaDepartureReason.AreaTransfer);
         }
 
@@ -287,8 +319,8 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             areas.Add(member.Area, area);
         }
 
-        area.Add(member.CharacterId);
-        return Snapshot(area);
+        area.Add(member);
+        return area.Snapshot();
     }
 
     /// <summary>Takes the member out of its area and answers the area as it is left.</summary>
@@ -296,7 +328,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
     {
         var area = AreaRequired(member.Area);
         area.Remove(member.CharacterId);
-        var snapshot = Snapshot(area);
+        var snapshot = area.Snapshot();
         if (area.Count == 0)
             areas.Remove(member.Area);
         return snapshot;
@@ -307,11 +339,6 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             ? area
             : throw new InvalidDataException("The character index points to a missing town area.");
 
-    private TownAreaSnapshot Snapshot(TownArea area) => new(
-        area.Key,
-        area.MembershipRevision,
-        [.. area.Members.OrderBy(id => id.Value).Select(id => byCharacter[id].Standing!)]);
-
     /// <summary>
     /// One played character's position; it stands in <see cref="Area"/>, or in none while away.
     /// <see cref="ChannelId"/> is the channel the session entered on and outlives <see cref="Area"/>.
@@ -319,38 +346,65 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
     private sealed record Location(
         SelectedSessionIdentity Session,
         CharacterPositionState Position,
-        TownAreaKey? Area,
-        bool SharesTownPresence,
-        long VisitId,
-        int ChannelId)
-    {
-        public TownAreaMember? Standing =>
-            Area is { } area ? new TownAreaMember(Session, area, Position, SharesTownPresence) { VisitId = VisitId } : null;
-    }
+        TownAreaMember? Standing,
+        int ChannelId,
+        TownDisplaySlot? Display);
 
-    /// <summary>Which characters stand in one area; their positions stay on their records.</summary>
+    // The list is a sorted, growable array of references to immutable positions.
+    // Membership changes pay for ordering once. A step replaces just one slot.
     private sealed class TownArea(TownAreaKey key)
     {
-        private readonly HashSet<CharacterId> members = [];
+        private readonly List<TownAreaMember> members = new(16);
+        private TownAreaSnapshot? snapshot;
+        private IReadOnlyList<SelectedSessionIdentity>? audience;
+        private long revision;
 
-        public TownAreaKey Key { get; } = key;
-        public long MembershipRevision { get; private set; }
         public int Count => members.Count;
-        public IEnumerable<CharacterId> Members => members;
+        public IReadOnlyList<SelectedSessionIdentity> Audience => audience ??=
+            Array.AsReadOnly(members.Where(m => m.SharesTownPresence).Select(m => m.Session).ToArray());
+        public TownAreaSnapshot Snapshot() => snapshot ??=
+            new(key, revision, Array.AsReadOnly(members.ToArray()));
 
-        public void Add(CharacterId characterId)
+        private int Index(CharacterId id)
         {
-            members.Add(characterId);
-            MembershipRevision++;
+            int first = 0, last = Count - 1;
+            while (first <= last)
+            {
+                int mid = first + (last - first) / 2;
+                int comparison = members[mid].CharacterId.Value.CompareTo(id.Value);
+                if (comparison == 0) return mid;
+                if (comparison < 0) first = mid + 1;
+                else last = mid - 1;
+            }
+            return ~first;
         }
 
-        public void Replace() => MembershipRevision++;
-
-        public void Remove(CharacterId characterId)
+        private void MembershipChanged()
         {
-            if (!members.Remove(characterId))
-                throw new InvalidDataException("The character index points to a missing area member.");
-            MembershipRevision++;
+            snapshot = null;
+            audience = null;
+            revision++;
+        }
+
+        public void Add(TownAreaMember member)
+        {
+            int index = Index(member.CharacterId);
+            if (index >= 0) throw new InvalidDataException("Duplicate character in town area.");
+            members.Insert(~index, member);
+            MembershipChanged();
+        }
+
+        public void Replace(TownAreaMember member, bool movement)
+        {
+            members[Index(member.CharacterId)] = member;
+            if (movement) snapshot = null;
+            else MembershipChanged();
+        }
+
+        public void Remove(CharacterId id)
+        {
+            members.RemoveAt(Index(id));
+            MembershipChanged();
         }
     }
 }

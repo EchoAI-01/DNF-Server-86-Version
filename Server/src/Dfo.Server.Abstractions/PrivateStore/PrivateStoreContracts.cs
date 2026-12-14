@@ -116,6 +116,10 @@ public interface IPrivateStoreQueryDomainService
     /// <summary>Whether the account may put up a stall without a shop doll; the one place this is decided.</summary>
     ValueTask<bool> IsPermittedAsync(AccountId account, CancellationToken ct);
 
+    /// <summary>Earliest expiry that could change the public display. Zero means no reusable grant.</summary>
+    async ValueTask<(bool Permitted, long RecheckAt)> ReadPermissionAsync(AccountId account, CancellationToken ct) =>
+        (await IsPermittedAsync(account, ct).ConfigureAwait(false), 0);
+
     PrivateStoreView? Find(CharacterId owner);
 
     /// <summary>The displayed stalls standing in the town area.</summary>

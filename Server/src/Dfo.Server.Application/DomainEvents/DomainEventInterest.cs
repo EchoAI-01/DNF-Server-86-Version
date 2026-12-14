@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Dfo.Server.Abstractions.DomainEvents;
 
 namespace Dfo.Server.Application.DomainEvents;
@@ -18,7 +19,7 @@ public sealed class DomainEventKey<TEvent, TKey> where TEvent : class, IDomainEv
         ArgumentNullException.ThrowIfNull(keys);
         if (keys.Length == 0 || keys.Any(key => key is null))
             throw new ArgumentException("An interest needs at least one key and cannot contain null.", nameof(keys));
-        return new(new(read, keys.Distinct().Cast<object>().ToArray()));
+        return new(new(read, keys.Distinct().Cast<object>().ToImmutableArray()));
     }
 }
 
@@ -28,7 +29,7 @@ public sealed class DomainEventInterest<TEvent> where TEvent : class, IDomainEve
     internal IndexedInterest Index { get; }
 }
 
-internal sealed record IndexedInterest(Func<object, object> Read, object[] Keys);
+internal sealed record IndexedInterest(Func<object, object> Read, ImmutableArray<object> Keys);
 
 /// <summary>Indexes apply only when recording new deliveries. Retries always use their stored subscriber ID.</summary>
 internal sealed class DomainEventRoutes

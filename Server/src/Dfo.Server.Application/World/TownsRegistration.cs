@@ -1,3 +1,4 @@
+using Dfo.Server.Application.Transactions;
 using Dfo.Server.Application.Administration;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Content;
@@ -29,6 +30,9 @@ internal static class TownsRegistration
         services.TryAddSingleton<ITownTransitDomainService, TownTransitDomainService>();
         services.TryAddSingleton<ITutorialRewardDomainService, TutorialRewardDomainService>();
         services.TryAddSingleton<OnlineCharacterLocationDomainService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommandWriteObserver, TownDisplayInvalidation>());
+        services.TryAddSingleton<ITownDisplayDirectory>(provider =>
+            provider.GetRequiredService<OnlineCharacterLocationDomainService>());
         services.TryAddSingleton<ITownAreaDomainService>(provider =>
             provider.GetRequiredService<OnlineCharacterLocationDomainService>());
         services.TryAddSingleton<ISameChannelDomainService>(provider =>

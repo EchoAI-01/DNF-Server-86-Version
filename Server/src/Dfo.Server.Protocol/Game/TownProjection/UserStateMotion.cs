@@ -79,16 +79,12 @@ internal sealed class GameUserStateMotionCommandHandler(ISelectedSessionDomainSe
             || input.ActionParameter != 0 || input.Reserved != 0 || input.ReservedWord != 0)
             return false;
         var session = sessions.FindByConnection(command.Dispatch.Connection.ConnectionId);
-        if (session is null || !sessions.IsInWorld(session) || characters.StandingOf(session) is not { } before
-            || disguises.ActiveDisguiseOf(session, clock.GetUtcNow()) is not { Kind: TownDisguiseModelKind.Monster })
+        if (session is null || !sessions.IsInWorld(session)
+            || disguises.ActiveDisguiseOf(session, clock.GetUtcNow()) is not { Kind: TownDisguiseModelKind.Monster }
+            || characters.StepForBroadcast(session, input.X, input.Y, input.Direction, areas) is not { } step)
             return false;
 
-        // StepTo returns null for unchanged coordinates. The animation can still change in place.
-        characters.StepTo(session, input.X, input.Y, input.Direction);
-        var current = areas.Find(before.Area);
-        var own = current?.Members.SingleOrDefault(member => member.Session == session);
-        if (own is null) return false;
-        await TownMovementProjection.ProjectStepToObserversAsync(sessions, projections, current!, own,
+        await TownMovementProjection.ProjectStepToObserversAsync(sessions, projections, step,
             input.Motion, input.Action, token).ConfigureAwait(false);
         return true;
     }

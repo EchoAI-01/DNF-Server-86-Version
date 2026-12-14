@@ -40,11 +40,9 @@ internal sealed class CharacterCurrentStateQueryDomainService(
     IAccountStrikerSelectionDomainService strikerSelections,
     ITownDisguiseDomainService disguises) : ICharacterCurrentStateQueryDomainService
 {
-    public async ValueTask<SelectCharacterResult> ReadAsync(
-        SelectedSessionIdentity session, CancellationToken cancellationToken)
+    private async ValueTask<(AccountCharacterRoster, ActiveCharacterState)> SelectedAsync(
+        SelectedSessionIdentity session, CharacterPositionState position, CancellationToken cancellationToken)
     {
-        var position = onlineCharacters.PositionOf(session)
-            ?? throw new InvalidDataException("The selected character has no live position.");
         var roster = await rosters.GetAccountRosterAsync(session.AccountId, cancellationToken)
             .ConfigureAwait(false);
         if (roster.AccountId != session.AccountId)
@@ -56,6 +54,40 @@ internal sealed class CharacterCurrentStateQueryDomainService(
         if (character.Identity.CharacterId != session.CharacterId)
             throw new InvalidDataException("The selected character no longer occupies its roster slot.");
         character = character with { Position = position };
+        return (roster, character);
+    }
+
+    public async ValueTask<TownParticipantEntryState> ReadTownAsync(SelectedSessionIdentity session,
+        CharacterPositionState position, CancellationToken token)
+    {
+        // Non-PvE channels also overlay skill builds. Keep their existing full projection.
+        var channel = await channels.ResolveAsync(session.ListenerPort, token).ConfigureAwait(false);
+        if (channel.CharacterSkillGroup != SkillGroup.Pve)
+            return TownParticipantEntryState.From(await ReadAsync(session, token).ConfigureAwait(false), position);
+
+        var (_, character) = await SelectedAsync(session, position, token).ConfigureAwait(false);
+        var equipment = await inventories.ReadEquipmentAsync(session.AccountId, session.CharacterId, token)
+            .ConfigureAwait(false);
+        var entry = await entries.LoadAsync(session.AccountId, session.CharacterId, token).ConfigureAwait(false);
+        var now = timeProvider.GetUtcNow();
+        equipment = await SupportCreatureMarkerProjection.CompleteEquipmentAsync(equipment, rules, now, token)
+            .ConfigureAwait(false);
+        entry = CharacterStateProjection.CompleteRuntimeIdentityProjection(entry,
+            dungeonParticipation.Find(session.CharacterId) is not null);
+        entry = CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, character, entry, equipment);
+        var state = entry.Public with { TownDisguise = disguises.ActiveDisguiseOf(session, now) };
+        var spawn = new EntrySpawnState(position.TownId, position.AreaId, position.X, position.Y,
+            position.Direction, 3, channel.IsTransient,
+            await towns.SharesTownPresenceAsync(position.TownId, position.AreaId, token).ConfigureAwait(false));
+        return new(character, state, equipment, entry.Features.Pets, spawn);
+    }
+
+    public async ValueTask<SelectCharacterResult> ReadAsync(
+        SelectedSessionIdentity session, CancellationToken cancellationToken)
+    {
+        var position = onlineCharacters.PositionOf(session)
+            ?? throw new InvalidDataException("The selected character has no live position.");
+        var (roster, character) = await SelectedAsync(session, position, cancellationToken).ConfigureAwait(false);
         var channel = await channels.ResolveAsync(session.ListenerPort, cancellationToken).ConfigureAwait(false);
         var characterInventory = await inventories.ReadCurrentAsync(
             session.AccountId, session.CharacterId, cancellationToken).ConfigureAwait(false);

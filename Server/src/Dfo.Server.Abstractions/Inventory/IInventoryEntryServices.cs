@@ -65,6 +65,12 @@ public sealed record AccountInventoryEntryStorageRecord(
 
 public interface ICharacterInventoryEntryRepository
 {
+    async ValueTask<IReadOnlyList<ItemReference>> LoadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken ct) =>
+        (await LoadCharacterAsync(accountId, characterId, ct).ConfigureAwait(false)).CharacterItems
+            .Where(item => item.ContainerId == ContainerId.ForCharacter(characterId, InventoryContainerType.Equipment))
+            .ToArray();
+
     ValueTask<CharacterInventoryEntryStorageRecord> LoadCharacterAsync(
         AccountId accountId,
         CharacterId characterId,
@@ -81,6 +87,11 @@ public interface IAccountInventoryEntryRepository
 
 public interface ICharacterInventoryEntryDomainService
 {
+    async ValueTask<IReadOnlyList<InventoryItemState>> ReadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken ct) =>
+        (await ReadCurrentAsync(accountId, characterId, ct).ConfigureAwait(false)).Containers
+            .SingleOrDefault(c => c.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
+
     /// <summary>Reads current rows without selection-time maintenance or normalization.</summary>
     ValueTask<CharacterInventoryEntryState> ReadCurrentAsync(
         AccountId accountId, CharacterId characterId, CancellationToken cancellationToken);

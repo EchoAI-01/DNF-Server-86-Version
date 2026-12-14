@@ -115,6 +115,9 @@ public sealed record TownAreaMovement(
     CharacterPositionState Position,
     TownAreaSnapshot Area);
 
+/// <summary>Position and shared sessions at the step, including self when shared.</summary>
+public sealed record TownStep(TownAreaMember Own, IReadOnlyList<SelectedSessionIdentity> Audience);
+
 /// <summary>Optional filters over the currently materialized area entities.</summary>
 public sealed record TownAreaFilter(
     int? ChannelId = null,

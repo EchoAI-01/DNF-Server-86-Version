@@ -132,7 +132,7 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
             method.Name == nameof(IAntonRaidDomainService.Disconnected)
                 && raidDepartures.Remove((SelectedSessionIdentity)args![0]!, out var change) ? change : null);
         Units = new CommandWorkUnits(Scope, new SelectedSessionSafety(Users, Sessions, Creatures, Xo.Closer,
-            NullLogger<SelectedSessionSafety>.Instance));
+            NullLogger<SelectedSessionSafety>.Instance), []);
     }
 
     public XoDelivery Xo { get; }

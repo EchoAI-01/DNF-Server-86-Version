@@ -33,6 +33,12 @@ internal static class CharacterStateProjection
         ActiveCharacterState character, CharacterEntryState entry, CharacterInventoryEntryState inventory)
     {
         var equipment = inventory.Containers.SingleOrDefault(x => x.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
+        return CompleteAppearanceProjection(appearance, character, entry, equipment);
+    }
+
+    internal static CharacterEntryState CompleteAppearanceProjection(ICharacterAppearanceRuleService appearance,
+        ActiveCharacterState character, CharacterEntryState entry, IReadOnlyList<InventoryItemState> equipment)
+    {
         var display = appearance.Resolve(
             new(CharacterCareer.FromPacked(character.Identity.Job, character.Identity.GrowType)), equipment,
             new(null, checked((byte)entry.Public.VisibilityBits)));
