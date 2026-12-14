@@ -1,0 +1,365 @@
+using Dfo.Server.Application.Dispatching;
+using System.Buffers.Binary;
+using System.Text;
+using Dfo.Server.Abstractions.Characters;
+using Dfo.Server.Abstractions.Networking;
+using Dfo.Server.Abstractions.OnlineUsers;
+using Dfo.Server.Abstractions.Parties;
+using Dfo.Server.Abstractions.Sessions;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Application.Commands;
+using Dfo.Server.Data.Characters;
+using Dfo.Server.Data.Game;
+using Dfo.Server.Data.Networking;
+using Dfo.Server.Protocol.Game.AntonRaid;
+using Dfo.Server.Data.OnlineUsers;
+using Dfo.Server.Data.Parties;
+using Dfo.Server.Data.World;
+using Dfo.Server.Protocol.Game.TownProjection;
+using Microsoft.Extensions.Logging;
+
+namespace Dfo.Server.Protocol.Game.Party;
+
+public sealed record SetUdpIpPortRequest(
+    GameMessageMetadata Metadata,
+    SessionEndpoint Endpoint,
+    byte[] IdentityTail) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameSetUdpIpPort;
+}
+
+public sealed record RequestPeerRequest(
+    GameMessageMetadata Metadata,
+    ushort TargetWireUserId,
+    byte RequestType,
+    int PeerValue,
+    byte[] Tail) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameRequestPeer;
+}
+
+public sealed record ResponsePeerRequest(
+    GameMessageMetadata Metadata,
+    ushort InviterWireUserId,
+    byte RequestType,
+    int PeerValue,
+    byte[] Tail) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameResponsePeer;
+}
+
+public sealed record LeavePartyRequest(GameMessageMetadata Metadata) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameLeaveParty;
+}
+
+public sealed record RemovePartyMemberRequest(
+    GameMessageMetadata Metadata,
+    byte TargetSlot) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameRemovePartyMember;
+}
+
+public sealed record ChangePartyLeaderRequest(
+    GameMessageMetadata Metadata,
+    byte TargetSlot) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameChangePartyLeader;
+}
+
+public sealed record CallPartyMemberRealtimeInfoRequest(GameMessageMetadata Metadata)
+    : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameCallPartyMemberRealtimeInfo;
+}
+
+public sealed record SetPartyInfoRequest(
+    GameMessageMetadata Metadata,
+    PartySettings Settings,
+    PartyTitle Title) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameSetPartyInfo;
+}
+
+internal static class PartyCommandBody
+{
+    public static void RequireLength(string name, ReadOnlySpan<byte> body, params int[] allowed)
+    {
+        if (!allowed.Contains(body.Length))
+        {
+            throw new InvalidDataException(
+                $"{name} requires body length {string.Join(" or ", allowed)}; received '{body.Length}'.");
+        }
+    }
+}
+
+/// <remarks>
+/// Only the shape is enforced here. A decoder that throws drops the whole connection, and the
+/// values in this report are not worth a session: the handler replaces both addresses, the NAT
+/// type and the MTU with what the TCP connection shows, and a relay-fallback report carries the
+/// local adapter address and an uninitialised port by design. Whether the result is usable is the
+/// handler's call, through <see cref="SessionEndpoint.IsValid"/>; it declines and logs instead.
+/// </remarks>
+internal sealed class SetUdpIpPortDecoder : IGameMessageDecoder
+{
+    private const int PrefixLength = 15;
+
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        if (body.Length < PrefixLength)
+        {
+            throw new InvalidDataException(
+                $"SET_UDP_IP_PORT requires at least {PrefixLength} body bytes; received '{body.Length}'.");
+        }
+
+        var endpoint = new SessionEndpoint(
+            body[0],
+            new SessionIpv4Address(body[1], body[2], body[3], body[4]),
+            new SessionIpv4Address(body[5], body[6], body[7], body[8]),
+            BinaryPrimitives.ReadUInt16BigEndian(body[9..]),
+            BinaryPrimitives.ReadUInt32LittleEndian(body[11..]));
+        return new SetUdpIpPortRequest(metadata, endpoint, body[PrefixLength..].ToArray());
+    }
+}
+
+internal sealed class RequestPeerDecoder : IGameMessageDecoder
+{
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        if (body.Length < 3 || body[2] != 1)
+            PartyCommandBody.RequireLength("REQUEST_PEER", body, 7, 9);
+        else if (body.Length is not (7 or 8 or 16))
+            return null;
+        if (body[2] == 10)
+            return body.Length == 9 ? new AntonRaidRequest(metadata, ClientMessageType.GameRequestAntonRaidPeer,
+                BinaryPrimitives.ReadUInt32LittleEndian(body[3..]), BinaryPrimitives.ReadUInt16LittleEndian(body)) : null;
+        return new RequestPeerRequest(
+            metadata,
+            BinaryPrimitives.ReadUInt16LittleEndian(body),
+            body[2],
+            BinaryPrimitives.ReadInt32LittleEndian(body[3..]),
+            body[7..].ToArray());
+    }
+}
+
+internal sealed class ResponsePeerDecoder : IGameMessageDecoder
+{
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        if (body.Length < 3 || body[2] != 1)
+            PartyCommandBody.RequireLength("RESPONSE_PEER", body, 7, 16);
+        else if (body.Length is not (7 or 8 or 9 or 16))
+            return null;
+        if (body[2] == 10)
+            return body.Length == 7 ? new AntonRaidRequest(metadata, ClientMessageType.GameRespondAntonRaidPeer,
+                BinaryPrimitives.ReadUInt32LittleEndian(body[3..]), BinaryPrimitives.ReadUInt16LittleEndian(body)) : null;
+        return new ResponsePeerRequest(
+            metadata,
+            BinaryPrimitives.ReadUInt16LittleEndian(body),
+            body[2],
+            BinaryPrimitives.ReadInt32LittleEndian(body[3..]),
+            body[7..].ToArray());
+    }
+}
+
+internal sealed class LeavePartyDecoder : IGameMessageDecoder
+{
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        PartyCommandBody.RequireLength("LEAVE_PARTY", body, 0);
+        return new LeavePartyRequest(metadata);
+    }
+}
+
+internal sealed class RemovePartyMemberDecoder : IGameMessageDecoder
+{
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        PartyCommandBody.RequireLength("WALKOUT_PARTY_MEMBER", body, 1);
+        return new RemovePartyMemberRequest(metadata, body[0]);
+    }
+}
+
+internal sealed class ChangePartyLeaderDecoder : IGameMessageDecoder
+{
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        PartyCommandBody.RequireLength("CHANGE_HOST", body, 1);
+        return new ChangePartyLeaderRequest(metadata, body[0]);
+    }
+}
+
+internal sealed class CallPartyMemberRealtimeInfoDecoder : IGameMessageDecoder
+{
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        PartyCommandBody.RequireLength("CALL_PARTY_MEMBER_REALTIME_INFO", body, 0);
+        return new CallPartyMemberRealtimeInfoRequest(metadata);
+    }
+}
+
+/// <remarks>
+/// Only the byte shape is judged here. Whether the settings are allowed is the party service's
+/// business ruling: 70's SET_PARTY_INFO answers a refused change and keeps the connection
+/// (DisPatcher_SetPartyInfo::process 0x81c4562), so a rule failure must never close it as a
+/// malformed frame (#275).
+/// </remarks>
+internal sealed class SetPartyInfoDecoder : IGameMessageDecoder
+{
+    /// <remarks>
+    /// A server policy, not a measured client limit: only 1 B and 12 B titles have been observed
+    /// (protocol/game/client-to-server/0x000C.md, section of 2026-10-23). The title is fanned out
+    /// to every observer and newcomer in the area, so an unbounded one could fill a third party's
+    /// send queue. A longer title is refused rather than cut: a cut title is not what the leader wrote.
+    /// </remarks>
+    internal const int MaximumTitleBytes = 256;
+
+    private static readonly UTF8Encoding StrictUtf8 = new(
+        encoderShouldEmitUTF8Identifier: false,
+        throwOnInvalidBytes: true);
+
+    public IClientNetworkMessage? Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        byte[] canonical;
+        PartyTitle title;
+        if (body.Length == PartySettings.WireLength)
+        {
+            canonical = new byte[PartySettings.WireLength];
+            canonical[0] = body[1];
+            canonical[1] = body[0];
+            body[2..].CopyTo(canonical.AsSpan(2));
+            title = PartyTitle.Empty;
+        }
+        else
+        {
+            if (body.Length < 16)
+                throw new InvalidDataException(
+                    $"SET_PARTY_INFO requires 12 or at least 16 body bytes; received '{body.Length}'.");
+            if (body[0] > 2 || body[1] != 0)
+                throw new InvalidDataException("SET_PARTY_INFO edit shape contains invalid leading gates.");
+
+            var titleLength = BinaryPrimitives.ReadInt32LittleEndian(body[2..]);
+            if (titleLength < 0)
+                throw new InvalidDataException("SET_PARTY_INFO title length cannot be negative.");
+            if (titleLength > MaximumTitleBytes)
+            {
+                throw new InvalidDataException(
+                    $"SET_PARTY_INFO title length '{titleLength}' exceeds '{MaximumTitleBytes}' bytes.");
+            }
+            var expectedLength = 16L + titleLength;
+            if (expectedLength != body.Length)
+            {
+                throw new InvalidDataException(
+                    $"SET_PARTY_INFO edit length requires '{expectedLength}' bytes; received '{body.Length}'.");
+            }
+
+            var titleBytes = body.Slice(6, titleLength);
+            try
+            {
+                _ = StrictUtf8.GetCharCount(titleBytes);
+            }
+            catch (DecoderFallbackException exception)
+            {
+                throw new InvalidDataException("SET_PARTY_INFO title is not valid UTF-8.", exception);
+            }
+
+            canonical = new byte[PartySettings.WireLength];
+            canonical[0] = body[1];
+            canonical[1] = body[0];
+            body.Slice(6 + titleLength, 10).CopyTo(canonical.AsSpan(2));
+            title = new PartyTitle(titleBytes);
+        }
+
+        return new SetPartyInfoRequest(metadata, new PartySettings(canonical), title);
+    }
+}
+
+internal static class PartyCharacterProjection
+{
+    public static bool TryCapture(
+        SelectedSessionIdentity session,
+        ITownAreaDomainService townAreas,
+        out PartyCharacterSnapshot character)
+    {
+        var current = townAreas.Find(session.CharacterId);
+        if (current is null || current.Session != session)
+        {
+            character = null!;
+            return false;
+        }
+
+        var scope = current.SharesTownPresence
+                ? new PartyDirectoryScope(
+                    current.Area.ChannelId,
+                    current.Area.TownId,
+                    current.Area.AreaId, current.Area.Instance)
+                : null;
+        character = new PartyCharacterSnapshot(
+            session.AccountId,
+            session.CharacterId,
+            session.WireUserId,
+            scope);
+        return true;
+    }
+}
+
+internal sealed class SetUdpIpPortHandler(ICommandBus commands)
+    : ClientMessageHandler<SetUdpIpPortRequest>, IProtocolCommandMessageHandler<GameSetUdpIpPortCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context,
+        SetUdpIpPortRequest message, CancellationToken cancellationToken) =>
+        _ = await commands.SendAsync(new GameSetUdpIpPortCommand(context, message), cancellationToken);
+}
+
+internal sealed class RequestPeerHandler(ICommandBus commands)
+    : ClientMessageHandler<RequestPeerRequest>, IProtocolCommandMessageHandler<GameRequestPeerCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context,
+        RequestPeerRequest message, CancellationToken cancellationToken) =>
+        _ = await commands.SendAsync(new GameRequestPeerCommand(context, message), cancellationToken);
+}
+
+internal sealed class ResponsePeerHandler(ICommandBus commands)
+    : ClientMessageHandler<ResponsePeerRequest>, IProtocolCommandMessageHandler<GameResponsePeerCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context,
+        ResponsePeerRequest message, CancellationToken cancellationToken) =>
+        _ = await commands.SendAsync(new GameResponsePeerCommand(context, message), cancellationToken);
+}
+
+public sealed class LeavePartyHandler(ICommandBus commands)
+    : ClientMessageHandler<LeavePartyRequest>, IProtocolCommandMessageHandler<GameLeavePartyCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, LeavePartyRequest message,
+        CancellationToken cancellationToken) => _ = await commands.SendAsync(new GameLeavePartyCommand(context, message), cancellationToken);
+}
+
+public sealed class ChangePartyLeaderHandler(ICommandBus commands)
+    : ClientMessageHandler<ChangePartyLeaderRequest>, IProtocolCommandMessageHandler<GameChangePartyLeaderCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, ChangePartyLeaderRequest message,
+        CancellationToken cancellationToken) => _ = await commands.SendAsync(new GameChangePartyLeaderCommand(context, message), cancellationToken);
+}
+
+public sealed class RemovePartyMemberHandler(ICommandBus commands)
+    : ClientMessageHandler<RemovePartyMemberRequest>, IProtocolCommandMessageHandler<GameRemovePartyMemberCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, RemovePartyMemberRequest message,
+        CancellationToken cancellationToken) => _ = await commands.SendAsync(new GameRemovePartyMemberCommand(context, message), cancellationToken);
+}
+
+internal sealed class CallPartyMemberRealtimeInfoHandler(ICommandBus commands)
+    : ClientMessageHandler<CallPartyMemberRealtimeInfoRequest>, IProtocolCommandMessageHandler<GameCallPartyMemberRealtimeInfoCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context,
+        CallPartyMemberRealtimeInfoRequest message, CancellationToken cancellationToken) =>
+        _ = await commands.SendAsync(new GameCallPartyMemberRealtimeInfoCommand(context, message), cancellationToken);
+}
+
+internal sealed class SetPartyInfoHandler(ICommandBus commands)
+    : ClientMessageHandler<SetPartyInfoRequest>, IProtocolCommandMessageHandler<GameSetPartyInfoCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context,
+        SetPartyInfoRequest message, CancellationToken cancellationToken) =>
+        _ = await commands.SendAsync(new GameSetPartyInfoCommand(context, message), cancellationToken);
+}

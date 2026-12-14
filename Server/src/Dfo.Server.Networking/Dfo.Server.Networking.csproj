@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="TouchSocket.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dfo.Server.Abstractions\Dfo.Server.Abstractions.csproj" />
+    <ProjectReference Include="..\Dfo.Server.Data\Dfo.Server.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dfo.Server.Networking.Tests" />
+    <InternalsVisibleTo Include="Dfo.Server.Application.Tests" />
+    <InternalsVisibleTo Include="Dfo.Server.Protocol.Tests" />
+    <InternalsVisibleTo Include="Dfo.Server.Telemetry.Tests" />
+  </ItemGroup>
+</Project>

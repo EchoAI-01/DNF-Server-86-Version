@@ -1,0 +1,36 @@
+using Dfo.Server.Abstractions.Effects;
+using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Abstractions.Persistence;
+using Dfo.Server.Data.Inventory;
+using Dfo.Server.Data.World;
+
+namespace Dfo.Server.Application.Inventory;
+
+internal sealed class AuraSkinSlotDomainService(IOpeningInventoryDomainService inventory, ICharacterEntryTable characters,
+    IAuraSkinSlotRuleService rules) : IAuraSkinSlotDomainService
+{
+    public ValueTask<AuraSkinSlotResult> OpenAsync(SelectedSessionIdentity session, BusinessSlot source,
+        DateTimeOffset at, IEffectFootprintRecorder footprint, CancellationToken ct) =>
+        OpenAsync(session, source, at, footprint, actionTicket: false, ct);
+
+    public ValueTask<AuraSkinSlotResult> OpenWithActionTicketAsync(SelectedSessionIdentity session, BusinessSlot source,
+        DateTimeOffset at, IEffectFootprintRecorder footprint, CancellationToken ct) =>
+        OpenAsync(session, source, at, footprint, actionTicket: true, ct);
+
+    private async ValueTask<AuraSkinSlotResult> OpenAsync(SelectedSessionIdentity session, BusinessSlot source,
+        DateTimeOffset at, IEffectFootprintRecorder footprint, bool actionTicket, CancellationToken ct)
+    {
+        footprint.DemandEffects(new(session.AccountId, session.CharacterId, session));
+        var row = await characters.FindEntryAsync(session.CharacterId, ct).ConfigureAwait(false)
+            ?? throw new OpeningRejectedException(OpeningRejection.ItemUnusable, "Character state unavailable.");
+        // The client skips the request once the slot is open; a repeat that still arrives (a double
+        // click before the first answer) gets the open slot back without a second ticket spent.
+        if (row.AuraSkinSlot != 0) return new(null);
+        var item = await inventory.SourceAsync(session, source, at, ct).ConfigureAwait(false);
+        var plan = actionTicket
+            ? await rules.PlanActionOpeningAsync(source, item, ct).ConfigureAwait(false)
+            : rules.PlanOpening(source, item);
+        var applied = await inventory.ApplyAsync(session, plan, at, footprint, ct).ConfigureAwait(false);
+        return new(applied.Inventory);
+    }
+}

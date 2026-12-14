@@ -1,0 +1,103 @@
+using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.Quests;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Data.Accounts;
+using Dfo.Server.Data.Characters;
+
+namespace Dfo.Server.Application.Quests;
+
+/// <summary>
+/// Applies client-counted progress and binds passive-object hunt reports to the exact quest-bound run
+/// that made them possible.
+/// </summary>
+internal sealed class QuestTriggerDomainService(
+    ICharacterQuestLogDomainService logs,
+    IDungeonRunQueryDomainService runs,
+    IDungeonStructureRuleService structures, IDailyChallengeDomainService dailyChallenges,
+    QuestRuleParticipants questRules) : IQuestTriggerDomainService
+{
+    public async ValueTask<QuestAdvance> ApplyClientReportAsync(
+        AccountId accountId,
+        CharacterId characterId,
+        QuestDefinition definition,
+        byte selector,
+        bool increment,
+        bool isFresh,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition.IsStoryBookChapter && definition.ObjectiveTypeCode == "play only" && increment)
+            return QuestAdvance.Refused;
+        if (definition.Grade == QuestGrade.Challenge)
+        {
+            var remaining = await dailyChallenges.RemainingAsync(characterId, definition.QuestId, cancellationToken).ConfigureAwait(false);
+            if (remaining is not { } value) return QuestAdvance.NotCarried;
+            if (value > 0 && isFresh && selector == 0 && !increment && DailyChallengeRuleService.IsClientReportedClear(definition)
+                && runs.Find(characterId) is { } run
+                && await dailyChallenges.AdvanceReportedClearAsync(accountId, characterId, definition.QuestId, run, cancellationToken).ConfigureAwait(false))
+                return new QuestAdvance(QuestAdvanceVerdict.Advanced, new QuestTrigger(checked((uint)(value - 1))));
+            return new QuestAdvance(QuestAdvanceVerdict.Unchanged, new QuestTrigger(checked((uint)value)));
+        }
+        var log = logs.LogOf(accountId, characterId);
+        if (questRules.Find(definition.QuestId) is { } rule)
+            return await rule.ApplyClientReportAsync(accountId, log, selector, increment, isFresh, cancellationToken)
+                    .ConfigureAwait(false)
+                ?? await ServerCountedAnswerAsync(log, definition.QuestId, selector, cancellationToken).ConfigureAwait(false);
+
+        var authority = QuestObjectives.AuthorityOver(definition, selector);
+        if (authority == QuestObjectiveAuthority.Client
+            && IsHuntEnemy(definition)
+            && !await MatchesCurrentQuestRunAsync(characterId, definition, selector, cancellationToken).ConfigureAwait(false))
+        {
+            return QuestAdvance.Refused;
+        }
+
+        return await log
+            .AdvanceAsync(definition, selector, increment, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A server-counted quest answers a reportable client report with the value it already stores.</summary>
+    private static async ValueTask<QuestAdvance> ServerCountedAnswerAsync(
+        IQuestLog log, int questId, byte selector, CancellationToken cancellationToken) =>
+        !QuestTrigger.IsReportable(selector) ? QuestAdvance.Refused
+        : await log.FindCarriedAsync(questId, cancellationToken).ConfigureAwait(false) is { } carried
+            ? new QuestAdvance(QuestAdvanceVerdict.Unchanged, new QuestTrigger(unchecked((uint)carried.TriggerValue)))
+            : QuestAdvance.NotCarried;
+
+    /// <remarks>
+    /// The run that makes a passive-object report possible is the quest's own maze when the dungeon
+    /// connects one to the quest -- quest 1776's object exists only in its story maze of 144, so an
+    /// ordinary 144 run reporting it is refused. A dungeon connecting no maze to the quest holds the
+    /// objects in its ordinary play (13503 rescues its residents in 2010's only maze), so standing in
+    /// that named dungeon is the binding there.
+    /// </remarks>
+    private async ValueTask<bool> MatchesCurrentQuestRunAsync(
+        CharacterId characterId,
+        QuestDefinition definition,
+        byte selector,
+        CancellationToken cancellationToken)
+    {
+        var run = runs.Find(characterId);
+        if (run is null)
+            return false;
+        var questBound = run.Layout.Purpose.QuestId == definition.QuestId
+            && run.Layout.Purpose.QuestState == DungeonQuestConnectionState.Active;
+        if (!questBound)
+        {
+            var dungeon = await structures.GetDefinitionAsync(run.Layout.DungeonId, cancellationToken).ConfigureAwait(false);
+            if (dungeon is null || dungeon.QuestConnection?.QuestId == definition.QuestId
+                || dungeon.Mazes.Any(maze => maze.QuestConnection?.QuestId == definition.QuestId))
+                return false;
+        }
+
+        var targets = QuestKillObjectiveRules.Select(definition.KillObjectives, selector);
+        return targets is not null && targets.All(target =>
+            QuestKillObjectiveRules.MatchesPassiveObjectReport(definition.QuestId, target, run, questBound));
+    }
+
+    private static bool IsHuntEnemy(QuestDefinition definition) =>
+        string.Equals(
+            definition.ObjectiveTypeCode.Trim(),
+            "hunt enemy",
+            StringComparison.OrdinalIgnoreCase);
+}

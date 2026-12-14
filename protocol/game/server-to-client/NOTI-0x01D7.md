@@ -1,0 +1,48 @@
+# NOTI `0x01D7` `ENTER_RACING_DUNGEON_FAIL`
+
+<!-- rks:machine:begin -->
+
+> **本区由静态分析自动生成，重新运行会整体覆盖；请勿手工编辑。**
+> 需要修正字段含义时改 `patterns/data/meanings/*.tsv`，需要修正布局请改提取器。
+> 本区之外的一切内容属于人工区，重新生成不会触碰。
+
+## 身份
+
+| 项 | 值 | 来源 |
+|---|---|---|
+| Endpoint | Game | 帧协议基线 |
+| Direction | Server → Client | 接收注册表普查 |
+| Command 族 | `0x00`（NOTI） | 客户端两张注册表的分表证据 |
+| Type | `0x01D7` | 同上 |
+| 名称 | `ENTER_RACING_DUNGEON_FAIL` | upstream NotiPacketType |
+| 身份说明 | notification (server push only) | 普查 |
+
+## Body
+
+**状态：结构未知** — 静态分析无法得出字段边界。
+
+原因：handler 的取字段调用进入了被打包/混淆的代码区，静态跟不下去。
+
+本协议**没有可用的字段表**。上面的原因即其不可知的成因；
+要取得布局，需要运行时手段（断点、真实样本）而非更多静态分析。
+
+静态跟不下去的调用目标：`0x0539F153`、`0x0581A3BD`、`0x0585D2F7`
+
+## 定位
+
+| 项 | 值 |
+|---|---|
+| handler 入口 | `0x00D47F80` |
+| handler 所在区 | text |
+| 注册路径 | batch:batch |
+
+
+支持客户端 SHA-256：`1F8244D3F7309BBE2FDE4299E1863A894F6B28D5707BF01732980585B20B00DD`
+
+<!-- rks:machine:end -->
+
+<!-- 人工区：重新生成不会触碰本节及其之后的一切内容。 -->
+
+## A21 入场失败提示
+
+**ClientStatic / Confirmed**。20260922 A21 RVA dump 的 `0x00D47F80–0x00D47FA0` 取 DSTR `0x570A` 后将其投递给提示窗 `0x209`。该处理器读取正文 0 字节。线上的实际正文长度及发送时点待实帧确认。相邻 [NOTI `0x01D6`](NOTI-0x01D6.md) 对应空处理器，无法据两者推出成功进房序列。

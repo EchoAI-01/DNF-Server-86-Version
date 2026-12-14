@@ -1,0 +1,422 @@
+source_group	source_path	kind	suggested_domain	suggested_action	status	target_path	notes
+server-docs	Docs/Agent/ArchitecturePhilosophy.md	file	architecture	migrate	migrated	knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/Agent/RefactorPreferences.md	file	architecture	migrate	migrated	knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/CharacterDomainCut.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/CharacterEntryFacesInventory.md	file	inventory	migrate	migrated	knowledge/architecture/inventory-and-asset-core.md; knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/ClockService.md	file	architecture	migrate	migrated	knowledge/architecture/runtime-and-clock.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/CreatureDomainDesign.md	file	creature	migrate	migrated	knowledge/domains/creature/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/DropRates.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/DungeonEntryNotes.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md; knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/ExperienceNoticeSlots.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md; knowledge/domains/character/experience-and-leveling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/GM工具_新背包表结构与ItemCore语义.md	file	inventory	migrate	migrated	knowledge/architecture/inventory-and-asset-core.md; knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/HostStartup.md	file	architecture	migrate	migrated	knowledge/architecture/runtime-and-clock.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/InventoryCoordinateDissonances.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/ItemWorldModel.md	file	inventory	migrate	migrated	knowledge/architecture/inventory-and-asset-core.md; knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/NetworkingFrameProtocol.md	file	architecture	migrate	migrated	knowledge/architecture/networking-and-protocol-slices.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/Protocol00AB-ReverseEngineering.md	file	architecture	migrate	retired	knowledge/architecture/networking-and-protocol-slices.md	早期 00AB/S4A21 移植状态历史文档，已由 protocol/ 与 knowledge/ 替代
+server-docs	Docs/ProtocolScaffoldDissonances.md	file	architecture	migrate	migrated	knowledge/architecture/networking-and-protocol-slices.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/ProtocolSliceArchitectureNotes.md	file	architecture	migrate	migrated	knowledge/architecture/networking-and-protocol-slices.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/Refactor/CharacterEntryStateCoverage.md	file	architecture	migrate	retired	knowledge/architecture/layering-and-feature-guide.md	历史 SelectCharacter 代码推导迁移矩阵，已由新架构规范与 protocol/ 替代
+server-docs	Docs/Refactor/DomainInstanceDesign.md	file	architecture	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/Refactor/SelectCharacterAccountEntryCoverage.md	file	architecture	migrate	retired	knowledge/architecture/layering-and-feature-guide.md	历史 SelectCharacter 代码推导迁移矩阵，已由新架构规范与 protocol/ 替代
+server-docs	Docs/Refactor/SelectCharacterG6Coverage.md	file	architecture	migrate	retired	knowledge/architecture/layering-and-feature-guide.md	历史 SelectCharacter 代码推导迁移矩阵，已由新架构规范与 protocol/ 替代
+server-docs	Docs/Refactor/SelectCharacterG7Coverage.md	file	architecture	migrate	retired	knowledge/architecture/layering-and-feature-guide.md	历史 SelectCharacter 代码推导迁移矩阵，已由新架构规范与 protocol/ 替代
+server-docs	Docs/Refactor/SelectCharacterMigrationMatrix.md	file	architecture	migrate	retired	knowledge/architecture/layering-and-feature-guide.md	历史 SelectCharacter 代码推导迁移矩阵，已由新架构规范与 protocol/ 替代
+server-docs	Docs/Refactor/SelectCharacterStateSynchronizationRefactor.md	file	architecture	migrate	retired	knowledge/architecture/layering-and-feature-guide.md	历史 SelectCharacter 代码推导迁移矩阵，已由新架构规范与 protocol/ 替代
+server-docs	Docs/Refactor/SelectCharacterWorldEntryCoverage.md	file	architecture	migrate	retired	knowledge/architecture/layering-and-feature-guide.md	历史 SelectCharacter 代码推导迁移矩阵，已由新架构规范与 protocol/ 替代
+server-docs	Docs/Refactor/TableOwnershipRuling.md	file	architecture	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/s4a21-port-status.md	file	unclassified	migrate	retired	knowledge/architecture/networking-and-protocol-slices.md	早期 00AB/S4A21 移植状态历史文档，已由 protocol/ 与 knowledge/ 替代
+server-docs	Docs/副职业架构业务接入规范.md	file	architecture	migrate	migrated	knowledge/architecture/inventory-and-asset-core.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/新功能接入规范.md	file	architecture	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/新版背包架构业务接入规范.md	file	inventory	migrate	migrated	knowledge/architecture/inventory-and-asset-core.md; knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-docs	Docs/领域结构重构设计.md	file	architecture	migrate	migrated	knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/abyss-research-20261007/	dir	dungeon	retire-after-distill	retired	knowledge/domains/dungeon/special-modes.md	dir summary: 76 files (9 .md)；核心子文档已蒸馏入新库，目录整体退役备份
+server-document-root	Document/cargo-stack-repair-20261113/	dir	inventory	retire-after-distill	retired	knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	dir summary: 1 files (0 .md)；核心子文档已蒸馏入新库，目录整体退役备份
+server-document-root	Document/deployments/	dir	architecture	retire-after-distill	retired		dir summary: 3 files (3 .md)；历史过程/调研/归档目录，核心结论已蒸馏入 knowledge/，目录整体退役备份
+server-document-root	Document/evidence/	dir	unclassified	retire-after-distill	retired		dir summary: 2 files (0 .md)；历史过程/调研/归档目录，核心结论已蒸馏入 knowledge/，目录整体退役备份
+server-document-root	Document/GoldSilverHorn-Research-20261019/	dir	drops	retire-after-distill	retired	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	dir summary: 2 files (2 .md)；核心子文档已蒸馏入新库，目录整体退役备份
+server-document-root	Document/investigations/	dir	unclassified	retire-after-distill	retired		dir summary: 1 files (1 .md)；历史过程/调研/归档目录，核心结论已蒸馏入 knowledge/，目录整体退役备份
+server-document-root	Document/outputs/	dir	unclassified	retire-after-distill	retired	knowledge/domains/mail/README.md	dir summary: 669 files (138 .md)；核心子文档已蒸馏入新库，目录整体退役备份
+server-document-root	Document/plan/	dir	unclassified	migrate	retired		dir summary: 4 files (4 .md)；历史过程/调研/归档目录，核心结论已蒸馏入 knowledge/，目录整体退役备份
+server-document-root	Document/releases/	dir	unclassified	retire-after-distill	retired		dir summary: 3 files (3 .md)；历史过程/调研/归档目录，核心结论已蒸馏入 knowledge/，目录整体退役备份
+server-document-root	Document/repository-split-verification/	dir	unclassified	retire-after-distill	retired		dir summary: 1 files (0 .md)；历史过程/调研/归档目录，核心结论已蒸馏入 knowledge/，目录整体退役备份
+server-document-root	Document/SealedTreasure-Research-20261019/	dir	drops	retire-after-distill	retired	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	dir summary: 10 files (5 .md)；核心子文档已蒸馏入新库，目录整体退役备份
+server-document-root	Document/tasks/	dir	unclassified	retire-after-distill	retired	knowledge/domains/auction/README.md; knowledge/domains/creature/README.md; knowledge/domains/dungeon/fatigue-weakness-revive.md; knowledge/domains/guild-social/README.md; knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md; knowledge/domains/mail/README.md; knowledge/domains/party-p2p/README.md; knowledge/domains/pvp/README.md; knowledge/domains/quest/README.md; knowledge/domains/shop/README.md; knowledge/domains/contracts/README.md	目录汇总 2209 份，其中 1174 份 Markdown。含 premium-contract-plugins/README.md，原件按迁移前提交读取。
+server-document-root	Document/Verification/	dir	unclassified	retire-after-distill	retired	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md; knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md; knowledge/domains/mail/README.md; knowledge/domains/party-p2p/README.md	dir summary: 108 files (15 .md)；核心子文档已蒸馏入新库，目录整体退役备份
+server-document-root	Document/掉落重构与任务助手后续计划/	dir	drops	migrate	retired	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md; knowledge/domains/mail/README.md	dir summary: 6 files (6 .md)；核心子文档已蒸馏入新库，目录整体退役备份
+server-document-root	Document/0353购买提示异常-issue.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md; knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/A21玩法与系统全集第一轮普查.md	file	unclassified	retire-after-distill	retired	protocol/catalog.md	阶段性协议/玩法普查台账，权威进度以 protocol/catalog.md 与 knowledge/INDEX.md 为准
+server-document-root	Document/A21经验加成字段映射-20260928.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md; knowledge/domains/character/experience-and-leveling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/AccountMaterialBag.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/achievement-state-unlock.md	file	quest	migrate	migrated	knowledge/domains/character/achievements-and-adventure.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/AchievementTitleBookFlow-20261009.md	file	quest	retire-after-distill	migrated	knowledge/domains/character/achievements-and-adventure.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/AntonRaidDesign.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Architecture.md	file	architecture	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/layering-and-feature-guide.md; knowledge/architecture/networking-and-protocol-slices.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ArchitectureBaseline.md	file	architecture	migrate	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+server-document-root	Document/ArchitectureReview.md	file	architecture	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/AssetGrantServices.md	file	unclassified	migrate	migrated	knowledge/architecture/inventory-and-asset-core.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/avatar-container-entry-shape.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Avatar-Permanent-20260909.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/AvatarAppearance-20261009.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/AvatarCompound-20261009.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/BlackDragonAndSecondAwakening-20261013.md	file	quest	retire-after-distill	migrated	knowledge/domains/character/README.md; knowledge/domains/character/skills-and-progression.md; knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/BuildAndTest.md	file	architecture	migrate	migrated	knowledge/architecture/ops-and-release-pointers.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CareerAppearanceVisibility-20261014.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CeraShop-AbilityCase-20260909.md	file	shop	retire-after-distill	migrated	knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CeraShop-FeedbackFix-20260909.md	file	shop	retire-after-distill	migrated	knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CeraShop-Hammer-20260909.md	file	shop	retire-after-distill	retired	knowledge/domains/shop/README.md	商城/商店阶段性记录，结论已并入 shop/README.md
+server-document-root	Document/CeraShop-PhysicalPurchase-20260909.md	file	shop	retire-after-distill	migrated	knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ch100-sainthorn-20261007.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md; knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ChannelCatalog-20261010.md	file	unclassified	retire-after-distill	migrated	knowledge/architecture/runtime-and-clock.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CharacterAppearance-20261014.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CharacterBaseStatRules.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CharacterExperience.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md; knowledge/domains/character/experience-and-leveling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CharacterSkillRules.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md; knowledge/domains/character/skills-and-progression.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/closeout-0.2.2-20261006.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/Closeout-0.2.3-20261009.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/CollectionBox-20261019.md	file	inventory	retire-after-distill	retired	knowledge/domains/inventory/README.md	收集箱阶段性实现与部署记录，结论已并入 inventory/README.md
+server-document-root	Document/CollectionBox-Deployment-20261019.md	file	inventory	retire-after-distill	retired	knowledge/domains/inventory/README.md	收集箱阶段性实现与部署记录，结论已并入 inventory/README.md
+server-document-root	Document/CollectionBox-Design-20261019.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CollectionBox-Implementation-20261019.md	file	inventory	retire-after-distill	retired	knowledge/domains/inventory/README.md	收集箱阶段性实现与部署记录，结论已并入 inventory/README.md
+server-document-root	Document/CollectionBox-PVF-20261019.md	file	inventory	retire-after-distill	retired	knowledge/domains/inventory/README.md	收集箱阶段性实现与部署记录，结论已并入 inventory/README.md
+server-document-root	Document/CrapMeasurement.md	file	architecture	migrate	migrated	knowledge/architecture/pvf-and-gm-tooling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CurrentCharacterFacts.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md; knowledge/domains/character/skills-and-progression.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CycleDungeon-20261009.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CycleDungeonCloseout-20261010.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CycleDungeonEntryContentFix-20261020.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CycleQuestAutoResolution-20261020.md	file	quest	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/CycleQuestNativeSubmit-20261020.md	file	quest	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DailyRefillSettings.md	file	unclassified	migrate	migrated	knowledge/architecture/runtime-and-clock.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DatabaseSchemaMigration.md	file	architecture	migrate	migrated	knowledge/architecture/layering-and-feature-guide.md; knowledge/architecture/ops-and-release-pointers.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/DeathTowerImplementation-20261004.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DespairTower.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DimensionDungeon-20261010.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DimensionDungeonCloseout-20261010.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DimensionDungeonDropPolicy-20261010.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DocumentationGuidelines.md	file	architecture	migrate	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+server-document-root	Document/dungeon-admission-rejections-20261007.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/dungeon-room-mechanisms-20261010.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DungeonAdmission.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DungeonDiagnostics.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DungeonDifficultyUnlock.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DungeonRoomTransitionDiagnosis.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DungeonRunKinds.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/DungeonStructureRules.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/E2E-协议覆盖对照-20261027.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/E2E-验收全测试集-20261027.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/epic-craft-request-20261009.md	file	quest	retire-after-distill	migrated	knowledge/domains/inventory/expert-jobs-and-crafting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/equipment-amplification-and-crystal-notifications.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/equipment-mirrors-and-title-book.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/equipment-upgrade-coupon-acceptance.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/EquipmentQuality-20261009.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/EquipmentReseal-20261013.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/EquipmentSockets-20261011.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/EventsAndNotifications.md	file	unclassified	migrate	migrated	knowledge/architecture/runtime-and-clock.md; knowledge/domains/activities/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/experience-premium-closeout-20260928.md	file	contracts	retire-after-distill	migrated	knowledge/domains/character/experience-and-leveling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Extra掉落机制.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/FeatureDevelopment.md	file	unclassified	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/GameplayExecution.md	file	unclassified	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/runtime-and-clock.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/GateApi.md	file	architecture	migrate	migrated	knowledge/architecture/ops-and-release-pointers.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/gm-acceptance-list.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/gm-cera-grants.md	file	shop	migrate	migrated	knowledge/architecture/pvf-and-gm-tooling.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/gm-item-icons.md	file	inventory	migrate	migrated	knowledge/architecture/pvf-and-gm-tooling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/gm-official-mail.md	file	mail	migrate	migrated	knowledge/domains/mail/README.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/gm-web-admin.md	file	architecture	migrate	migrated	knowledge/architecture/ops-and-release-pointers.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/GoldSilverHorn-20261019.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/growth-contract-boss-equipment.md	file	contracts	migrate	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Gt9600CycleTriggerFix-20261020.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Heras3x3Implementation-20261016.md	file	activities	retire-after-distill	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Heras3x3Predesign-20261016.md	file	activities	retire-after-distill	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/HerasResearch-20261016.md	file	activities	retire-after-distill	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/host-component-composition.md	file	architecture	migrate	migrated	knowledge/architecture/runtime-and-clock.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/HousingInteractionFix-20261018.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/illusion-tower-entry-crash-20261003.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/IllusionTowerResearch-20261003.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/InitializationSettings.md	file	unclassified	migrate	migrated	knowledge/architecture/runtime-and-clock.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/inventory-slot-coordinate-boundaries.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/issue-calibration-20261009.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/Issue119-ServerSequence-20261020.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/ItemAdmissionRules.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ItemCatalog.md	file	inventory	migrate	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ItemContainers.md	file	inventory	migrate	migrated	knowledge/architecture/inventory-and-asset-core.md; knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ItemExpiration-20261014.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ItemSale-20260909.md	file	shop	retire-after-distill	retired	knowledge/domains/shop/README.md	商城/商店阶段性记录，结论已并入 shop/README.md
+server-document-root	Document/JoustCoinShop.md	file	shop	migrate	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/JoustEvents.md	file	activities	migrate	migrated	knowledge/domains/activities/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/JoustOdds.md	file	activities	migrate	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/JoustSettings.md	file	activities	migrate	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/level-up-ticket-20261007.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md; knowledge/domains/character/experience-and-leveling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/login-session-lifecycle.md	file	architecture	migrate	migrated	knowledge/architecture/runtime-and-clock.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/LordTower-Acceptance-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/LordTower-Closeout-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/LordTower-Deployment-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/LordTower-Design-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/LordTower-Implementation-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/LordTower-MoveFix-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/LordTower-Research-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/LuckyStarRental.md	file	activities	migrate	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MailboxCore.md	file	mail	migrate	migrated	knowledge/domains/mail/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ManagedEvents.md	file	unclassified	migrate	migrated	knowledge/domains/activities/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ManagedEventsArchitectureBaseline.md	file	architecture	migrate	retired	knowledge/domains/activities/README.md	活动阶段性调研/部署记录，结论已并入 activities 域
+server-document-root	Document/ManagedEventsArchitectureDeviations.md	file	architecture	migrate	retired	knowledge/domains/activities/README.md	活动阶段性调研/部署记录，结论已并入 activities 域
+server-document-root	Document/ManagedEventsRefactoringPlan.md	file	architecture	migrate	retired	knowledge/domains/activities/README.md	活动阶段性调研/部署记录，结论已并入 activities 域
+server-document-root	Document/MarriageAggregateDesign-20261017.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageAggregateRegression-20261017.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageAggregateReview-And-DI-Refactor-20261017.md	file	architecture	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageCapsules-LoveMagatha-20261018.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageChurchEntry-20261016.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageChurchEntryEvidence-20261016.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageEngagement-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageEngagementCrashFix-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageHousing-A21Research-20261018.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageHousing-FinalDesign-20261018.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageHousing-Implementation-20261018.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageHousing-PVFResearch-20261018.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageHousing-ReferenceAndSeams-20261018.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageHousing-ResearchSummary-20261018.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageHousing-TestProcedure-20261018.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageHousingResearch-20261018.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriagePhase1PreDesign-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriagePhase1Research-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageProposalImplementation-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageReservation-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageTimeoutProtocolEvidence-20261016.md	file	architecture	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageWeddingFlow-20261016.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageWeddingFollowupInvestigation-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageWeddingForcedPosition-20261017.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageWeddingRepair-20261017.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageWeddingSixFixVerification-20261017.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/MarriageWeddingSixIssues-20261017.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MirrorAradCloseout-20261010.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/MonsterDeathTransaction.md	file	unclassified	migrate	migrated	knowledge/architecture/pvf-and-gm-tooling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MonsterDeclarations-20261009.md	file	unclassified	retire-after-distill	retired		阶段性调查/修复/规则记录，结论已吸收或归档留底
+server-document-root	Document/NameTagShop-20261020.md	file	shop	retire-after-distill	migrated	knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/NextRoundIntegration-20261020.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/NpcShop-20260909.md	file	shop	retire-after-distill	migrated	knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/NpcShopGainAnnouncementInvestigation-20261017.md	file	shop	retire-after-distill	retired	knowledge/domains/shop/README.md	商城/商店阶段性记录，结论已并入 shop/README.md
+server-document-root	Document/NpcShopSampling-20260908.md	file	shop	retire-after-distill	retired	knowledge/domains/shop/README.md	商城/商店阶段性记录，结论已并入 shop/README.md
+server-document-root	Document/OnlineExpiredItemCleanup-20261014.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/OpeningSync-DevilContract-20261015.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Opus-WeddingInvestigation-Prompt-20261016.md	file	unclassified	retire-after-distill	retired	knowledge/domains/guild-social/marriage-and-housing.md	结婚/婚房阶段性调研与修复记录，结论已并入 marriage-and-housing.md
+server-document-root	Document/OrdinaryDungeonRechallenge-20261020.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Package-Opening-20260909.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Party-Worktree-Closeout-20260913.md	file	party-p2p	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/PartyCardReveal-20260918.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md; knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/PartyCycleEntryFix-20261018.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/PartyKey-Dungeon-Membership-A21-Acceptance.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/PartyMode-Story-Cycle-Archive-20260918.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/PartyStateAudit-20261016.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md; knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ProtocolCommands.md	file	architecture	migrate	migrated	knowledge/architecture/README.md; knowledge/architecture/networking-and-protocol-slices.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ProtocolDocumentationSyncAudit.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+server-document-root	Document/ProtocolEvidenceAudit-20260918.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+server-document-root	Document/pvf-content-indexes.md	file	unclassified	migrate	migrated	knowledge/architecture/pvf-and-gm-tooling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/pvf-mirror-difficulty-cleanup-20261010.md	file	unclassified	retire-after-distill	retired		历史文档，经清点归入退役留底
+server-document-root	Document/PvpDuel.md	file	unclassified	migrate	migrated	knowledge/domains/pvp/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/QuestHelperPuppetDailyPeriod.md	file	quest	migrate	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/QuestKillObjectiveParser-20261010.md	file	quest	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/QuestProgressEventModel.md	file	quest	migrate	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ReactiveDungeonCellRuntime.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/RefactorPreferences.md	file	architecture	migrate	migrated	knowledge/architecture/layering-and-feature-guide.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/Release-0.2.4-20261011.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/Release-0.2.5-20261013.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/Release-0.2.6-20261018.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/remembered-inn-town.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/repository-split-20260926.md	file	unclassified	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+server-document-root	Document/research-baseline-20260925.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+server-document-root	Document/ReturnToSelection-20260908.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ReviveCoins-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SaoPotOpening-20261015.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SaoTowerContent-20261015.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SaoTowerCore-20261015.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SaoTowerEntrance-20261014.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SaoTowerStrings-20261015.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ScheduledDungeonNotice-PvfFix-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/ScheduledTasks-20261014.md	file	unclassified	retire-after-distill	migrated	knowledge/architecture/pvf-and-gm-tooling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SealedTreasure-20261019.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SealedTreasure-CenterExit-Fix-20261019.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SealedTreasure-Deployment-20261019.md	file	drops	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/SelectedSessionCurrentView.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/server-ci-release.md	file	unclassified	migrate	migrated	knowledge/architecture/ops-and-release-pointers.md	保留原路径供发布包分发，现行操作说明在原文件维护
+server-document-root	Document/SharedMaterialHumanTest-20261003.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/SouthernDale-20261019.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/SouthernDale-Deployment-20261019.md	file	architecture	retire-after-distill	retired	knowledge/domains/activities/README.md	活动阶段性调研/部署记录，结论已并入 activities 域
+server-document-root	Document/SpecialSoloDungeonsExploration-20261011.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/StoryPartyDungeon-20260914.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md; knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/TauKingdom-20261015.md	file	activities	retire-after-distill	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/TournamentApcAndQuotaFix-20261014.md	file	unclassified	retire-after-distill	retired		阶段性调查/修复/规则记录，结论已吸收或归档留底
+server-document-root	Document/TowerQuickSlots-20261005.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/TownEventNpcVisibility.md	file	unclassified	migrate	migrated	knowledge/domains/activities/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/TownVisibility-20260911.md	file	unclassified	retire-after-distill	retired		阶段性调查/修复/规则记录，结论已吸收或归档留底
+server-document-root	Document/TutorialCompletionHumanTest-20261003.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/WarehouseStorageDesign-20261002.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/WarehouseStorageHumanTest-20261002.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+server-document-root	Document/weakness-dungeon-entry-followup.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/weakness-recovery-price-rule.md	file	unclassified	migrate	migrated	knowledge/domains/dungeon/extended-dungeons.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/WeddingTicket-PvfFix-20261018.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/marriage-and-housing.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/WeeklyAttendanceEvents.md	file	unclassified	migrate	migrated	knowledge/domains/activities/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/下一个地下城按钮待实现-20260922.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/世界掉落规则.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/任务助手掉落加成.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md; knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/任务助手每日人偶.md	file	quest	migrate	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/任务完成券实施与验收.md	file	quest	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/任务敌人掉落规则.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md; knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/免费解除虚弱实施与验收.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/免费解除虚弱次数用尽提示-issue.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/功能全集与里程碑开发管理规范.md	file	architecture	migrate	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+server-document-root	Document/单人体验近期目标-20260929.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+server-document-root	Document/双倍开罐续购累计上限-20260923.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/双倍开罐验收-issue.md	file	unclassified	retire-after-distill	retired	knowledge/domains/drops/README.md	掉落/开罐/魔盒阶段性记录，结论已并入 drops 域
+server-document-root	Document/双倍袖珍罐实施与验收-20260922.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/地下城死亡第一阶段.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/地下城虚弱与自然恢复.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/场景物件掉落规则.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/复活币初始赠送.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/复活币实现与实测-20260921.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/宠物装备入包分区错误-20260922.md	file	creature	retire-after-distill	migrated	knowledge/domains/creature/README.md; knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/宠物装扮分区测试准备-20260929.md	file	creature	retire-after-distill	migrated	knowledge/domains/creature/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/开罐子基础功能任务-20260922.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/开罐计数0353临时实验-20260922.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/怪物声明掉落规则.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/成长契约与精灵秘药经验.md	file	contracts	migrate	migrated	knowledge/domains/character/experience-and-leveling.md; knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/技能材料消费分流-20260926.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md; knowledge/domains/character/skills-and-progression.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/技能配置与重置实施.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md; knowledge/domains/character/skills-and-progression.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/按最后城镇选择赛丽亚旅店-20260922.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/掉落内部切分与证据清单.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/掉落抽取倍率.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/掉落来源实施方案.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/掉落生成边界.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/普通地下城70风格经验与分类结算-20260928.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/character/experience-and-leveling.md; knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/普通地下城准入规则取证-101.md	file	dungeon	migrate	migrated	knowledge/domains/dungeon/README.md; knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/普通开罐A21回包越界修复-20260922.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/普通袖珍罐打开与奖励投递-20260922.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/晶之契约最终验收-20260926.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/晶之契约购买与期限.md	file	contracts	migrate	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/每日重置时间与周期计数.md	file	unclassified	migrate	migrated	knowledge/architecture/runtime-and-clock.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/独立掉落规则.md	file	drops	migrate	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/loot-and-rates.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/组队通关回城与翻牌修复-20260921.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md; knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/经验明细与统一计算入口-20260928.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/README.md; knowledge/domains/character/experience-and-leveling.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/罐子定义启动缓存-20260922.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/罐子随机抽取-20260922.md	file	drops	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/自动修理实施与验收.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/自动整理实现与70端证据-20260929.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/storage-and-sorting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/虚弱恢复后金币异常-20260922.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/虚弱投影临时实验-20260921.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/角色重新登录城镇旅店错误.md	file	unclassified	migrate	migrated	knowledge/domains/character/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/调查报告-兵书邮箱忙碌与逐暗者礼盒-20261015.md	file	mail	retire-after-distill	migrated	knowledge/domains/mail/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/跨栏位存取合并与70端证据-20261113.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/inventory/expert-jobs-and-crafting.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/转职任务验收.md	file	quest	retire-after-distill	migrated	knowledge/domains/character/README.md; knowledge/domains/character/skills-and-progression.md; knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/达人与霸王商城购买闭环.md	file	shop	migrate	migrated	knowledge/domains/shop/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/达人与霸王契约验收.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/邮箱系统-70流程与A21核对.md	file	mail	retire-after-distill	migrated	knowledge/domains/mail/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/魔王契约BUFF用量闭环-20260922.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/魔王契约最终验收-20260926.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/魔王契约购买验收.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/黄金卡牌免费翻实施与验收.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/黑钻最终验收-20260929.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md; knowledge/domains/contracts/black-diamond.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/黑钻经验加成.md	file	contracts	migrate	migrated	knowledge/domains/contracts/black-diamond.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/黑钻翻牌.md	file	contracts	migrate	migrated	knowledge/domains/contracts/black-diamond.md; knowledge/domains/drops/README.md; knowledge/domains/drops/jars-and-cards.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/黑钻默认权益.md	file	contracts	migrate	migrated	knowledge/domains/contracts/README.md; knowledge/domains/contracts/black-diamond.md	已蒸馏迁移至新资料库并在 evidence 回链
+server-document-root	Document/MarriageAggregateDesign-20261017.html	file	unclassified	retire-after-distill	retired		非 Markdown 原件见 git show "eacd6d279731:Document/MarriageAggregateDesign-20261017.html"
+server-document-root	Document/repository-split-paths.json	file	unclassified	retire-after-distill	retired		非 Markdown 原件见 git show "eacd6d279731:Document/repository-split-paths.json"
+server-document-root	Document/卡恩礼盒开盒协议与业务流程.txt	file	unclassified	retire-after-distill	retired		非 Markdown 原件见 git show "eacd6d279731:Document/卡恩礼盒开盒协议与业务流程.txt"
+server-document-root	Document/城镇人物同步与赛丽亚旅馆私有空间协议流程.txt	file	unclassified	retire-after-distill	retired		非 Markdown 原件见 git show "eacd6d279731:Document/城镇人物同步与赛丽亚旅馆私有空间协议流程.txt"
+server-document-root	Document/PremiumContracts.md	file	contracts	migrate	migrated	knowledge/domains/contracts/README.md	契约插件开发全文并入第 6 节
+workspace-document-root	Document/A21-0x0184-room-members-p2p-static-investigation.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-activity-dispatch-20261203.md	file	activities	retire-after-distill	retired	knowledge/domains/activities/README.md	历史文档，经清点归入退役留底
+workspace-document-root	Document/A21-disjoint-contextValue-client-investigation.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/inventory/README.md; knowledge/domains/inventory/equipment-and-disjoint.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-Game协议覆盖与基础功能缺口-20261128.md	file	unclassified	retire-after-distill	retired	protocol/catalog.md	阶段性协议/玩法普查台账，权威进度以 protocol/catalog.md 与 knowledge/INDEX.md 为准
+workspace-document-root	Document/A21-party-directory-and-quick-match-static-contract.md	file	contracts	migrate	migrated	knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-party-directory-matching-info-followup.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/A21-party-directory-server-integration-audit.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-party-directory-wire-sources-followup.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/A21-party-main-directory-data-source-followup.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-pickup-action-p2p-static-investigation.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-protocol-followup-20261130.md	file	architecture	retire-after-distill	retired	protocol/catalog.md	阶段性协议/玩法普查台账，权威进度以 protocol/catalog.md 与 knowledge/INDEX.md 为准
+workspace-document-root	Document/A21-假人单进程驱动-可行性原型.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-假人拔刀斩实测-20261130.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/A21-假人插件-双人真人基线-20261130.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/A21-假人插件事前可行性测试方案.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/A21-假人普攻实测-20261130.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/A21-加百利秘密商店-初步调查.md	file	shop	retire-after-distill	retired	knowledge/domains/shop/README.md	历史文档，经清点归入退役留底
+workspace-document-root	Document/A21-新协议功能缺口与核验台账-20261130.md	file	unclassified	retire-after-distill	retired	protocol/catalog.md	阶段性协议/玩法普查台账，权威进度以 protocol/catalog.md 与 knowledge/INDEX.md 为准
+workspace-document-root	Document/A21-服务端托管NPC志愿兵-联机验证.md	file	party-p2p	migrate	migrated	knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-组队与P2P职责审计-20261130.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md; knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/A21-陪练原生技能驱动参照.md	file	party-p2p	migrate	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/contract-architecture-note-20261213.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/contract-refactoring-plan-20261213.md	file	contracts	retire-after-distill	retired	knowledge/domains/contracts/README.md	契约阶段性计划/修复方案，结论已并入 contracts 域
+workspace-document-root	Document/contract-refactoring-signals-20261213.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/contract-target-architecture-20261213.md	file	contracts	retire-after-distill	migrated	knowledge/domains/contracts/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/CycleDungeonDiagnosis-20261020.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/CycleQuestBoardState-20261020.md	file	quest	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/CycleQuestCompletionCrash-20261020.md	file	quest	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/CycleQuestNativeSubmitDeployment-20261020.md	file	quest	retire-after-distill	migrated	knowledge/domains/quest/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/dev-velocity-20261114.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/docker-linux-deployment-20260927.md	file	architecture	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/E2E-协议覆盖对照-20261027.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/E2E-验收全测试集-20261027.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/expert-jobs-architecture-review.md	file	architecture	migrate	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+workspace-document-root	Document/gm-cera-workflow-deployment-20261005.md	file	shop	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/gm-mail-default-body-deployment-20261005.md	file	mail	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/gm-mail-workflow-deployment-20261005.md	file	mail	retire-after-distill	migrated	knowledge/domains/mail/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/gm-notibar-deployment-20261005.md	file	architecture	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/handoff-01a10a42-20261015.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/issue-277-掉落抽取倍率-实现方案.md	file	drops	retire-after-distill	retired	knowledge/domains/drops/README.md	掉落/开罐/魔盒阶段性记录，结论已并入 drops 域
+workspace-document-root	Document/Issue119-Deployment-20261020.md	file	architecture	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/Issue119-ServerSequenceImplementationPlan-20261020.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/Issue119-StoryContinuationDiagnosis-20261020.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/Issue119-StoryContinuationFeasibility-20261020.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/Issue119-UpstreamComparison-20261020.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/Issue247-事务机制去业务分支-方案.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+workspace-document-root	Document/JP86-Issue清理-20261130.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/JP86-Issue逐条复核-20261130.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/JP86-公会系统设计方案-20261124.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/JP86-公会系统设计评审与重构方案-20261128.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/JP86-公会领域服务设计-20261124.md	file	architecture	retire-after-distill	migrated	knowledge/domains/guild-social/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/JP86-冷却归属与契约人偶修复方案-20261128.md	file	contracts	retire-after-distill	retired	knowledge/domains/contracts/README.md	契约阶段性计划/修复方案，结论已并入 contracts 域
+workspace-document-root	Document/JP86-消耗品CD全链路分析与重构方案-20261128.md	file	inventory	retire-after-distill	migrated	knowledge/domains/inventory/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/JP86-纯WPF联网登录器设计-20261126.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/JP86-角色交易前期资料-20261128.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/JP86拟真玩法与并行瓶颈Benchmark设计-20261011.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+workspace-document-root	Document/NameTagShop-Deployment-20261020.md	file	shop	retire-after-distill	retired	knowledge/domains/shop/README.md	商城/商店阶段性记录，结论已并入 shop/README.md
+workspace-document-root	Document/NextRoundDeployment-20261020.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/OrdinaryDungeonRechallenge-Deployment-20261020.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/Other-0.2.6-Server.md	file	unclassified	migrate	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/PR207-Closeout-20261020.md	file	unclassified	retire-after-distill	retired		一次性发版/部署/验收/Issue 排查记录，退役留底
+workspace-document-root	Document/PVF真紫假紫权重修改-20261022.md	file	drops	retire-after-distill	retired	knowledge/domains/drops/README.md	掉落/开罐/魔盒阶段性记录，结论已并入 drops 域
+workspace-document-root	Document/PVF真紫假紫权重及关闭随机属性-20261022.md	file	drops	retire-after-distill	retired	knowledge/domains/drops/README.md	掉落/开罐/魔盒阶段性记录，结论已并入 drops 域
+workspace-document-root	Document/Refactor-Group2-Plan-20261030.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+workspace-document-root	Document/Refactor-Group4-Plan.md	file	architecture	migrate	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+workspace-document-root	Document/ReviveCoins-Deployment-20261019.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/fatigue-weakness-revive.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/S4A21与JP86高流量吞吐对比-20260924.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/self-registering-activities-20261203-cleanup.md	file	activities	retire-after-distill	retired	knowledge/domains/activities/README.md	活动阶段性调研/部署记录，结论已并入 activities 域
+workspace-document-root	Document/ServerRefactorScan-20261020.md	file	architecture	retire-after-distill	retired	knowledge/architecture/README.md	历史架构/重构/规范阶段文档，结论已收敛入 knowledge/architecture/
+workspace-document-root	Document/skill-358-a21-test-20261118.md	file	unclassified	retire-after-distill	retired		阶段性调查/修复/规则记录，结论已吸收或归档留底
+workspace-document-root	Document/tau-kingdom-restart-tests-20261015.md	file	activities	retire-after-distill	retired	knowledge/domains/activities/README.md	历史文档，经清点归入退役留底
+workspace-document-root	Document/TauKingdom-Event69-75-Investigation-20261015.md	file	activities	retire-after-distill	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/TauKingdom-Hidden69-Deployment-20261015.md	file	activities	retire-after-distill	retired	knowledge/domains/activities/README.md	活动阶段性调研/部署记录，结论已并入 activities 域
+workspace-document-root	Document/TauKingdom-Schedule-Followup-20261015.md	file	activities	retire-after-distill	retired	knowledge/domains/activities/README.md	活动阶段性调研/部署记录，结论已并入 activities 域
+workspace-document-root	Document/tower-quickslots-deployment-20261005.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/个人商店实现方案-20261113.md	file	shop	retire-after-distill	migrated	knowledge/domains/shop/trade-and-private-store.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/全区广播接入方案-20261114.md	file	architecture	retire-after-distill	migrated	knowledge/domains/guild-social/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/公网测试VPS规格评估-20261107.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/冒险团实现提案-20261112.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/character/achievements-and-adventure.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/副职业上游与70对照及实现方案-20261123.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/inventory/expert-jobs-and-crafting.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/多实例端口隔离方案.md	file	architecture	migrate	retired	knowledge/architecture/README.md	历史文档，经清点归入退役留底
+workspace-document-root	Document/好友系统可行性方案-20261112.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/安图恩团本实现与A21证据-20261119.md	file	dungeon	retire-after-distill	migrated	knowledge/domains/dungeon/special-modes.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/左右槽开启任务-调查与方案-20261111.md	file	quest	retire-after-distill	retired	knowledge/domains/quest/README.md	阶段性调查/修复/规则记录，结论已吸收或归档留底
+workspace-document-root	Document/幸运角色-服务端设计.md	file	activities	migrate	migrated	knowledge/domains/activities/featured-events.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/拍卖行官方补货与物品估值方案-20261113.md	file	auction	retire-after-distill	migrated	knowledge/domains/auction/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/拍卖行实现方案-20261113.md	file	auction	retire-after-distill	migrated	knowledge/domains/auction/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/掉落活动实现方案-231.md	file	drops	migrate	retired	knowledge/domains/drops/README.md	掉落/开罐/魔盒阶段性记录，结论已并入 drops 域
+workspace-document-root	Document/玩家自助后台设计方案-20261113.md	file	unclassified	retire-after-distill	migrated	knowledge/architecture/pvf-and-gm-tooling.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/真紫正常掉落核对-20261022.md	file	drops	retire-after-distill	retired	knowledge/domains/drops/README.md	掉落/开罐/魔盒阶段性记录，结论已并入 drops 域
+workspace-document-root	Document/第三方客户端补丁盘点-20261112.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/组队290实测步骤-20261108.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/组队70差距修正方案-20261108.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/party-p2p/README.md; knowledge/domains/party-p2p/p2p-and-companions.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/组队与社交功能盘点-20261107.md	file	party-p2p	retire-after-distill	migrated	knowledge/domains/guild-social/README.md; knowledge/domains/party-p2p/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/组队修复实测步骤-20261107.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/组队隐患清单-20261107.md	file	party-p2p	retire-after-distill	retired	knowledge/domains/party-p2p/p2p-and-companions.md	组队/假人陪练阶段性实测与排查记录，结论已并入 party-p2p 域
+workspace-document-root	Document/聊天通信与服务器广播-A21方案-20261111.md	file	unclassified	retire-after-distill	migrated	knowledge/domains/guild-social/README.md	已蒸馏迁移至新资料库并在 evidence 回链
+workspace-document-root	Document/贴吧开源帖-86JP-0.2.4-20261011.md	file	unclassified	retire-after-distill	retired		历史提案/评估/外部宣发或阶段性记录，退役留底
+workspace-document-root	Document/金币寄售实现方案-20261113.md	file	auction	retire-after-distill	migrated	knowledge/domains/auction/README.md	已蒸馏迁移至新资料库并在 evidence 回链

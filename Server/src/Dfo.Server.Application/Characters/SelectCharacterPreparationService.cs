@@ -1,0 +1,202 @@
+using Dfo.Server.Abstractions.Accounts;
+using Dfo.Server.Abstractions.Channel;
+using Dfo.Server.Abstractions.Characters;
+using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Abstractions.Quests;
+using Dfo.Server.Abstractions.Sessions;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Data.Accounts;
+using Dfo.Server.Data.Channel;
+using Dfo.Server.Data.Characters;
+using Dfo.Server.Data.Game;
+using Dfo.Server.Data.Inventory;
+using Dfo.Server.Data.World;
+using Dfo.Server.Application.Inventory;
+
+namespace Dfo.Server.Application.Characters;
+
+public sealed class SelectCharacterPreparationService(
+    ICharacterRosterDomainService rosters,
+    ICharacterInventoryEntryDomainService characterInventoryEntries,
+    IAccountInventoryEntryDomainService accountInventoryEntries,
+    ICharacterEntryStateDomainService characterEntries,
+    IAccountEntryStateDomainService accountEntries,
+    ICharacterAppearanceRuleService appearanceRules,
+    IEquippedCreatureQuery equippedCreature,
+    IWorldContentEntryDomainService worldContent,
+    ICharacterEntryPreparationRuleService preparationRules,
+    IEnumerable<ICharacterSkillGroupReader> skillGroupReaders,
+    IChannelEntryDomainService channels,
+    IEntryPlacementRuleService placement,
+    ISessionAdjacentEntryDomainService sessionAdjacent,
+    TimeProvider timeProvider,
+    Dfo.Server.Abstractions.Events.IEventPlayerProjectionDomainService events,
+    IEpicBookDomainService epicBook,
+    Dfo.Server.Abstractions.Achievements.IAchievementDomainService achievements,
+    Dfo.Server.Abstractions.Achievements.ITitleBookDomainService titles,
+    Dfo.Server.Abstractions.Marriage.IMarriageQueryDomainService marriage,
+    Dfo.Server.Abstractions.Marriage.IMarriageQuestDomainService weddingQuests,
+    Dfo.Server.Abstractions.Marriage.IMarriageHousingQueryDomainService housing, Dfo.Server.Abstractions.Marriage.IMarriageCapsuleQueryDomainService capsules, ICollectionBoxDomainService collections, ISouthernDaleQuestDomainService southern,
+    Dfo.Server.Abstractions.Quests.IGiantDragonCrystalExchangeDomainService crystalExchange,
+    INpcFavorDomainService npcFavor,
+    IAccountStrikerSelectionDomainService strikerSelections,
+    IMercenaryExpeditionDomainService mercenaries,
+    IStoryBookDomainService storyBooks,
+    ICeraShopPurchaseRestrictionDomainService purchaseRestrictions) : ISelectCharacterPreparationDomainService
+{
+    public async ValueTask<ActiveCharacterState> PreflightAsync(
+        AccountId accountId, ushort rosterIndex, ChannelEntryIdentity channel,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+
+        // The wire index is a position in the roster the client was sent, not a slot.
+        var character = await rosters.LoadByRosterPositionAsync(
+            accountId,
+            rosterIndex,
+            cancellationToken).ConfigureAwait(false);
+
+        // Admission depends only on minimum character facts. Refuse before loading any
+        // entry state so the rejected selection leaves the current online state untouched.
+        var refusal = await channels.RefuseAsync(
+            channel, accountId, character.Identity.CharacterId, character.Progression.Level, cancellationToken)
+            .ConfigureAwait(false);
+        if (refusal is not null)
+            throw new ChannelAdmissionRefusedException(channel, refusal);
+
+        return character;
+    }
+
+    /// <remarks>
+    /// Everything the entry writes before its snapshot has run by now, in its own participant: the dungeon effects
+    /// (which may hand over a character read again), the equipment locks, achievements, titles, daily challenges,
+    /// the expert skill reconciliation and the skill group seeding. What follows only reads what they left, so the
+    /// inventory, the achievements, the title books, the skills and the skill group pages below are theirs.
+    /// </remarks>
+    public async ValueTask<SelectCharacterResult> ReadSnapshotAsync(
+        ActiveCharacterState character, AccountId accountId, ChannelEntryIdentity channel,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+
+        var roster = await rosters.GetAccountRosterAsync(
+            accountId,
+            cancellationToken).ConfigureAwait(false);
+        if (roster.AccountId != accountId
+            || roster.Characters.All(value => value.CharacterId != character.Identity.CharacterId))
+        {
+            throw new InvalidDataException("Selected character is absent from the account roster.");
+        }
+
+        var characterInventory = await characterInventoryEntries.LoadAsync(accountId, character.Identity.CharacterId, cancellationToken)
+            .ConfigureAwait(false);
+        var accountInventory = await accountInventoryEntries.LoadAsync(
+            accountId,
+            character.Identity.CharacterId,
+            cancellationToken).ConfigureAwait(false);
+        // Premium expiry and daily counters form one client snapshot across both repositories.
+        var premiumAt = timeProvider.GetUtcNow();
+        var characterEntry = await characterEntries.LoadAsync(
+            accountId,
+            character.Identity.CharacterId,
+            cancellationToken, premiumAt).ConfigureAwait(false);
+        var accountEntry = await accountEntries.LoadAsync(
+            accountId,
+            cancellationToken, premiumAt).ConfigureAwait(false);
+        var preparedAt = timeProvider.GetUtcNow();
+        characterInventory = await SupportCreatureMarkerProjection.CompleteAsync(
+            characterInventory, preparationRules, preparedAt, cancellationToken).ConfigureAwait(false);
+        accountEntry = await strikerSelections.CompleteEntryAsync(
+            roster, character.Identity.CharacterId, accountEntry, preparedAt, cancellationToken).ConfigureAwait(false);
+
+        characterEntry = CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, character, characterEntry, characterInventory);
+        characterEntry = characterEntry with { Features = characterEntry.Features with
+            { Collections = characterEntry.Features.Collections with
+            { Achievements = await achievements.GetAsync(character.Identity.CharacterId, cancellationToken).ConfigureAwait(false) } } };
+        characterEntry = characterEntry with { Features = characterEntry.Features with
+            { Collections = characterEntry.Features.Collections with
+            { TitleBooks = await titles.GetAsync(character.Identity.CharacterId, cancellationToken).ConfigureAwait(false) } } };
+        var contentSubject = CharacterStateProjection.BuildContentSubject(equippedCreature, character, characterEntry, characterInventory);
+        contentSubject = contentSubject with { EligibleWeddingQuestIds = await weddingQuests.EligibleQuestIdsAsync(accountId, character.Identity.CharacterId, cancellationToken).ConfigureAwait(false) };
+        contentSubject = contentSubject with { SouthernDaleQuestAvailable = await southern.CanAcceptAsync(character.Identity.CharacterId, cancellationToken).ConfigureAwait(false) };
+        contentSubject = contentSubject with { GiantDragonCrystalExchangeAvailable =
+            await crystalExchange.CanAcceptAsync(character.Identity.CharacterId, cancellationToken).ConfigureAwait(false) };
+        var content = await worldContent.LoadAsync(contentSubject, cancellationToken)
+            .ConfigureAwait(false);
+        var channelPolicy = await placement.ResolveAsync(
+            channel,
+            character.LastInnTownId != 0 ? character.LastInnTownId : character.Position.TownId,
+            cancellationToken).ConfigureAwait(false);
+        if (channelPolicy.SkillGroup != SkillGroup.Pve)
+        {
+            var reader = skillGroupReaders.SingleOrDefault(value => value.Group == channelPolicy.SkillGroup)
+                ?? throw new InvalidOperationException($"Skill group {channelPolicy.SkillGroup} has no entry reader.");
+            var (pages, skillTreeIndex) = await reader.ReadAsync(accountId, character, cancellationToken)
+                .ConfigureAwait(false);
+            characterEntry = characterEntry with
+            {
+                Public = characterEntry.Public with
+                {
+                    Extras = characterEntry.Public.Extras with { SkillTreeIndex = skillTreeIndex },
+                },
+                Skills = characterEntry.Skills with { Pages = pages },
+            };
+        }
+        characterEntry = await CharacterStateProjection.CompleteSkillProjectionAsync(
+            character, characterEntry, preparationRules, cancellationToken).ConfigureAwait(false);
+        var adjacent = await sessionAdjacent.LoadAsync(
+            new SessionAdjacentSubject(
+                character.Identity.CharacterId,
+                accountId,
+                channel,
+                channelPolicy.Spawn.TownId,
+                channelPolicy.Spawn.AreaId),
+            cancellationToken).ConfigureAwait(false);
+
+        characterEntry = CharacterStateProjection.CompleteCollectionBoxProjection(characterEntry, content, preparedAt);
+
+        // The roster read above answers whether the selected character is on the account, and that
+        // question does not need anyone's clothes -- it stays on the listing that works nothing out,
+        // which is one of the four call sites that listing was split off for. The frame below does
+        // need them, so it takes the listing that has them. Two reads of the same summaries is the
+        // price of not putting an equipment read behind a membership check.
+        var drawnRoster = await rosters.GetAccountRosterWithAppearanceAsync(
+            accountId, cancellationToken).ConfigureAwait(false);
+        var rosterEntry = await CharacterStateProjection.BuildRosterEntryAsync(
+            accountId, drawnRoster, character.Identity.CharacterId, characterEntry,
+            characterEntries, cancellationToken).ConfigureAwait(false);
+
+        var result = new SelectCharacterResult(
+            character,
+            characterEntry,
+            characterInventory,
+            accountInventory,
+            accountEntry,
+            new GameWorldEntryState(preparedAt, content, channelPolicy, contentSubject) { PremiumPreparedAt = premiumAt },
+            new CharacterSessionEntryState(
+                accountId,
+                character.Identity.CharacterId,
+                adjacent),
+            roster,
+            rosterEntry,
+            await events.ReadAtAsync(accountId, preparedAt, cancellationToken).ConfigureAwait(false),
+            await epicBook.GetBalancesAsync(accountId, cancellationToken).ConfigureAwait(false),
+            await marriage.SnapshotAsync(accountId, character.Identity.CharacterId, cancellationToken).ConfigureAwait(false));
+
+        return result with
+        {
+            StoryBook = channelPolicy.SkillGroup == SkillGroup.Pve
+                ? await storyBooks.ReadAsync(accountId, cancellationToken).ConfigureAwait(false) : null,
+            CollectionBoxes = await collections.ReadAsync(character.Identity.CharacterId, cancellationToken).ConfigureAwait(false),
+            Capsules = await capsules.ReadAsync(accountId, character.Identity.CharacterId, cancellationToken).ConfigureAwait(false),
+            Housing = await housing.ReadAsync(accountId, character.Identity.CharacterId, cancellationToken).ConfigureAwait(false),
+            Mercenaries = await mercenaries.ReadAsync(accountId, cancellationToken).ConfigureAwait(false),
+            NpcFavor = channelPolicy.SkillGroup == SkillGroup.Pve
+                ? await npcFavor.GetSnapshotAsync(character.Identity.CharacterId, preparedAt, cancellationToken).ConfigureAwait(false)
+                : [],
+            PurchaseRestrictions = (await purchaseRestrictions.ReadAsync(
+                character.Identity.CharacterId, preparedAt, cancellationToken).ConfigureAwait(false)).Entries,
+        };
+    }
+}

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Dfo.Server.Application\Dfo.Server.Application.csproj" />
+    <ProjectReference Include="..\..\src\Dfo.Server.Infrastructure\Dfo.Server.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Dfo.Server.Persistence\Dfo.Server.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\Dfo.Server.Networking\Dfo.Server.Networking.csproj" />
+    <ProjectReference Include="..\..\src\Dfo.Server.Protocol\Dfo.Server.Protocol.csproj" />
+    <!-- Characterization tests compose the server as Dfo.Server.Host does, launcher HTTP included. -->
+    <ProjectReference Include="..\..\src\Dfo.Server.GameServer\Dfo.Server.GameServer.csproj" />
+    <ProjectReference Include="..\..\src\Dfo.Server.HttpApi\Dfo.Server.HttpApi.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Dfo.Server.Application.Tests\Support\DungeonRunTestEntryExtensions.cs"
+             Link="Support\DungeonRunTestEntryExtensions.cs" />
+    <Compile Include="..\Support\TestParties.cs" Link="Support\TestParties.cs" />
+    <Compile Include="..\Support\DungeonRunTestComposition.cs" Link="Support\DungeonRunTestComposition.cs" />
+    <Compile Include="..\Dfo.Server.Application.Tests\Support\StubPartyMemberStatusDomainService.cs"
+             Link="Support\StubPartyMemberStatusDomainService.cs" />
+    <Compile Include="..\Dfo.Server.Application.Tests\Support\EmptyPartyMemberSessionEndpointSource.cs"
+             Link="Support\EmptyPartyMemberSessionEndpointSource.cs" />
+    <Compile Include="..\Support\PvfAttributes.cs" Link="Support\PvfAttributes.cs" />
+    <Compile Include="../Support/DomainCommandFixture.cs" Link="Support/DomainCommandFixture.cs" />
+    <Compile Include="..\Support\TestGameplay.cs" Link="Support\TestGameplay.cs" />
+    <Compile Include="..\Support\TestUseCase.cs" Link="Support\TestUseCase.cs" />
+    <Compile Include="..\Support\GameplayAssertionRecorder.cs" Link="Support\GameplayAssertionRecorder.cs" />
+    <Compile Include="..\Support\GameplayAssertionRecorderControlTests.cs" Link="Support\GameplayAssertionRecorderControlTests.cs" />
+    <Compile Include="..\Support\TestCredentials.cs" Link="Support\TestCredentials.cs" />
+    <Compile Include="..\Support\GateTestToken.cs" Link="Support\GateTestToken.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Characterization\Golden\*.hex" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../Support/TestRequired.cs" Link="Support/TestRequired.cs" /></ItemGroup>
+</Project>

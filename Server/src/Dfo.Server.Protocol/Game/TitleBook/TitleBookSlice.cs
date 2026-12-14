@@ -1,0 +1,144 @@
+using System.Buffers.Binary;
+using Dfo.Server.Abstractions.Achievements;
+using Dfo.Server.Abstractions.DomainEvents;
+using Dfo.Server.Abstractions.Execution;
+using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Abstractions.Networking;
+using Dfo.Server.Abstractions.Notifications;
+using Dfo.Server.Abstractions.OnlineUsers;
+using Dfo.Server.Abstractions.Sessions;
+using Dfo.Server.Abstractions.Transactions;
+using Dfo.Server.Application.Commands;
+using Dfo.Server.Application.Dispatching;
+using Dfo.Server.Data.Accounts;
+using Dfo.Server.Data.Characters;
+using Dfo.Server.Data.Inventory;
+using Dfo.Server.Data.Networking;
+using Dfo.Server.Data.OnlineUsers;
+using Dfo.Server.Data.World;
+using Dfo.Server.Protocol.Game.StateSynchronization;
+using Microsoft.Extensions.Logging;
+
+namespace Dfo.Server.Protocol.Game.TitleBook;
+
+public sealed record TitleBookMutationRequest(GameMessageMetadata Metadata, bool Store, int Space,
+    int Slot, int ItemId, int Category, int Index, bool Complete) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => Store ? ClientMessageType.GameStoreTitle : ClientMessageType.GameWithdrawTitle;
+}
+internal abstract class TitleBookMutationDecoder(bool store) : IGameMessageDecoder
+{
+    public IClientNetworkMessage Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body) => body.Length == 20
+        ? new TitleBookMutationRequest(metadata, store, Read(body), Read(body[4..]), Read(body[8..]), Read(body[12..]), Read(body[16..]), true)
+        : new TitleBookMutationRequest(metadata, store, 0, -1, 0, 0, -1, false);
+    private static int Read(ReadOnlySpan<byte> body) => BinaryPrimitives.ReadInt32LittleEndian(body);
+}
+internal sealed class StoreTitleDecoder() : TitleBookMutationDecoder(true);
+internal sealed class WithdrawTitleDecoder() : TitleBookMutationDecoder(false);
+public sealed record TitleBookMutationResponse(bool Store, int Space, int Slot, int Category, int Index, byte? Error = null) : IGameCmdMessage
+{
+    public ServerMessageType MessageType => Store ? ServerMessageType.GameStoreTitle : ServerMessageType.GameWithdrawTitle;
+    internal byte[] Body()
+    {
+        using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream);
+        writer.Write(Error is null ? (byte)1 : (byte)0);
+        if (Error is { } error) writer.Write(error);
+        writer.Write(Space);
+        if (Error is null) writer.Write(Slot);
+        writer.Write(Category);
+        if (Error is null) writer.Write(Index);
+        return stream.ToArray();
+    }
+}
+internal sealed class TitleBookMutationEncoder : GameCmdMessageEncoder<TitleBookMutationResponse>
+{
+    protected override IReadOnlyList<GameMessagePayload> EncodePayloads(TitleBookMutationResponse message) =>
+        OnePayload(message, message.Body());
+}
+internal sealed class TitleBookMutationHandler(ICommandBus commands) : ClientMessageHandler<TitleBookMutationRequest>, IProtocolCommandMessageHandler<GameTitleBookMutationCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, TitleBookMutationRequest message, CancellationToken ct) =>
+        _ = await commands.SendAsync(new GameTitleBookMutationCommand(context, message), ct).ConfigureAwait(false);
+}
+
+public sealed record QueryTitleBookRequest(GameMessageMetadata Metadata, ushort Owner, bool Complete) : IClientNetworkMessage
+{
+    public ClientMessageType MessageType => ClientMessageType.GameQueryTitleBook;
+}
+internal sealed class QueryTitleBookDecoder : IGameMessageDecoder
+{
+    public IClientNetworkMessage Decode(GameMessageMetadata metadata, ReadOnlySpan<byte> body) =>
+        new QueryTitleBookRequest(metadata, body.Length == 2 ? BinaryPrimitives.ReadUInt16LittleEndian(body) : ushort.MaxValue, body.Length == 2);
+}
+public sealed class QueryTitleBookHandler(ICommandBus commands) : ClientMessageHandler<QueryTitleBookRequest>, IProtocolCommandMessageHandler<GameQueryTitleBookCommand>
+{
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, QueryTitleBookRequest message, CancellationToken ct) =>
+        _ = await commands.SendAsync(new GameQueryTitleBookCommand(context, message), ct).ConfigureAwait(false);
+}
+
+internal sealed record TitleBookChanged(CharacterId Character, int? Category = null, TitleUnlocked? Unlock = null,
+    BusinessSlot? ChangedSlot = null, InventoryContainerType? ChangedContainer = null, bool RefreshCarriedInventory = false,
+    int? ChangedIndex = null, bool RefreshBook = false) : INotification<TitleBookChanged>;
+internal sealed class TitleBookEventSubscriber(IEventService events)
+    : IDomainEventSubscriber<TitleUnlocked>, IDomainEventSubscriber<TitleStored>, IDomainEventSubscriber<TitleWithdrawn>, IDomainEventSubscriber<ItemMirrorRemoved>, IDomainEventSubscriber<TitleAppearanceChanged>
+{
+    private async ValueTask ProjectAsync(TitleBookChanged notice, CancellationToken ct) =>
+        await events.ProjectAsync(new NotificationAudience.TheseCharacters([notice.Character]), notice, ct).ConfigureAwait(false);
+    public ValueTask HandleAsync(DomainEventEnvelope<TitleUnlocked> message, CancellationToken ct) =>
+        ProjectAsync(new(message.Payload.CharacterId, message.Payload.Category, message.Payload, ChangedIndex: message.Payload.Index), ct);
+    public ValueTask HandleAsync(DomainEventEnvelope<TitleStored> message, CancellationToken ct) =>
+        ProjectAsync(new(message.Payload.CharacterId, message.Payload.Category, ChangedSlot: message.Payload.Slot, ChangedIndex: message.Payload.Index, RefreshBook: message.Payload.Slot.Space == BusinessInventorySpace.WornEquipment), ct);
+    public ValueTask HandleAsync(DomainEventEnvelope<TitleWithdrawn> message, CancellationToken ct) =>
+        ProjectAsync(new(message.Payload.CharacterId, message.Payload.Category, ChangedIndex: message.Payload.Index, ChangedSlot: message.Payload.Slot, RefreshCarriedInventory: message.Payload.Slot.Space == BusinessInventorySpace.CarriedEquipment || message.Payload.CarriedInventoryChanged, RefreshBook: message.Payload.Slot.Space == BusinessInventorySpace.WornEquipment), ct);
+    public ValueTask HandleAsync(DomainEventEnvelope<TitleAppearanceChanged> message, CancellationToken ct) =>
+        ProjectAsync(new(message.Payload.CharacterId, ChangedContainer: InventoryContainerType.Equipment), ct);
+    public ValueTask HandleAsync(DomainEventEnvelope<ItemMirrorRemoved> message, CancellationToken ct) =>
+        // Dedicated book operations publish their own committed title event.
+        message.Payload.RefreshCarriedInventory ? ProjectAsync(new(message.Payload.CharacterId, null, ChangedContainer: message.Payload.ContainerType,
+            RefreshCarriedInventory: message.Payload.RefreshCarriedInventory, RefreshBook: message.Payload.RefreshCarriedInventory), ct)
+            : ValueTask.CompletedTask;
+}
+internal sealed class TitleBookChangedHandler(ITitleBookDomainService titles, ISelectedSessionDomainService sessions,
+    ISelectedCharacterCurrentViewDomainService views)
+    : INotificationHandler<TitleBookChanged>
+{
+    public async ValueTask<IReadOnlyList<IServerNetworkMessage>> ComposeAsync(NotificationRecipient recipient, TitleBookChanged notification, CancellationToken ct)
+    {
+        if (recipient.CharacterId != notification.Character) return [];
+        var messages = new List<IServerNetworkMessage>();
+        if (notification.Unlock is { } unlock) messages.Add(new TitleUnlockedMessage(unlock));
+        // ACK completes before committed equipment and silent book snapshots are delivered.
+        var changedType = notification.ChangedContainer ?? (notification.ChangedSlot is { } changed ? A21InventoryLayout.ToGameSlot(changed).Space : (InventoryContainerType?)null);
+        if (changedType is { } type && sessions.TryGetInWorld(recipient.ConnectionId, out var session)
+            && await views.TryLoadAsync(session, ct).ConfigureAwait(false) is { } current)
+        {
+            var types = notification.RefreshCarriedInventory ? new[] { type, InventoryContainerType.Main } : new[] { type };
+            foreach (var containerType in types.Distinct())
+            {
+                var container = current.CharacterInventory.Containers.Single(x => x.ContainerType == containerType);
+                if (containerType == InventoryContainerType.Equipment)
+                    messages.InsertRange(0, CharacterUserStateProjection.Compose(current));
+                else
+                    messages.Add(new InventoryFullSnapshotMessage(container, current.CharacterInventory, current.AccountInventory, current.World.PreparedAt));
+            }
+        }
+        if (notification.RefreshBook || changedType == InventoryContainerType.Equipment || notification.Category is not null)
+        {
+            var categories = await titles.GetAsync(notification.Character, ct).ConfigureAwait(false);
+            foreach (var category in categories.Where(x => notification.RefreshBook || changedType == InventoryContainerType.Equipment
+                || x.Category == notification.Category))
+                messages.Add(new TitleBookStateMessage(category));
+        }
+        return messages;
+    }
+}
+internal sealed record TitleUnlockedMessage(TitleUnlocked Unlock) : GameStateSynchronizationMessage, IGameNotiMessage
+{
+    internal override ushort Type => 0x0168;
+    internal override byte[] EncodeBody()
+    {
+        using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream);
+        writer.Write(Unlock.AchievementId); writer.Write(Unlock.Category); writer.Write(Unlock.Index); writer.Write(Unlock.ItemId); writer.Write(checked((ushort)Unlock.Index));
+        return stream.ToArray();
+    }
+}

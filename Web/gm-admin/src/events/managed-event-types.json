@@ -1,0 +1,238 @@
+[
+  {
+    "typeKey": "adventurer-training",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "battleship-gracia",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "beanstalk",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "bingo",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "boss-tower-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "capture-antonie",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "card-game",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "card-game-compound",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "daily-attendance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "daily-boss-tower",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "dice-board",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "drop-rate",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "epic-road",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "fatigue-reward",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "fishing",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "four-day-challenge",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "friendship-hell",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "gold-silver-horn-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "gothic-party-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "growth-equipment",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "growth-support",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "guardian-altar-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "guess-number",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "guild-red-packet-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "halloween-train",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "heras-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "hot-deal",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "hot-time",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "huge-pumpkin",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "jewelry-battle",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "joust",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "kronos-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "lucky-balloon",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "lucky-character",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "lucky-pick",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "mahjong",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "moro-laboratory",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "new-year-gift-box",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "pair-puzzle",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "pcroom-time-point",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "phantom-anvil",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "phoenix-weapon",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "recommended-clear",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "round-table-dungeons",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "sao-tower-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "sealed-treasure-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "seria-commission",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "seria-decoration",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "sheep-farm",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "slot-machine",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "snorkeling",
+    "hasParameters": true
+  },
+  {
+    "typeKey": "southern-dale-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "tau-kingdom-entrance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "terra-race",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "three-kingdoms-dungeons",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "treasure-city-exchange",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "unlimited-fatigue",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "weekly-attendance",
+    "hasParameters": false
+  },
+  {
+    "typeKey": "yundy-run",
+    "hasParameters": false
+  }
+]

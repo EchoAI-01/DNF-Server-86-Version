@@ -1,0 +1,147 @@
+family	symbol	type	source	reason
+CMD	SeriaCommissionCheckResponse	0x016C	Game/SeriaCommission/SeriaCommissionSlice.cs	wire type uses ServerMessageType.GameSeriaCommissionCheck
+NOTI	SeriaCommissionStateMessage	0x0139	Game/SeriaCommission/SeriaCommissionSlice.cs	wire type uses ServerMessageType.GameSeriaCommissionState
+NOTI	SeriaCommissionWelcomeMessage	0x0114	Game/SeriaCommission/SeriaCommissionSlice.cs	wire type uses ServerMessageType.GameSeriaCommissionWelcome
+CMD	HalloweenTrainResultAck	0x04EB	Game/HalloweenTrain/HalloweenTrainSlice.cs	wire type uses ServerMessageType.GameHalloweenTrainResultAck
+CMD	MahjongResponse	0x0456	Game/Mahjong/MahjongMessages.cs	response uses the request type for the start action
+CMD	MahjongResponse	0x0457	Game/Mahjong/MahjongMessages.cs	response uses the request type for the draw action
+CMD	MahjongResponse	0x0458	Game/Mahjong/MahjongMessages.cs	response uses the request type for the discard action
+CMD	SlotMachineResponse	0x02A9	Game/SlotMachine/SlotMachineSlice.cs	paired response selects the start identity by action
+CMD	SlotMachineResponse	0x02AA	Game/SlotMachine/SlotMachineSlice.cs	paired response selects the execute identity by action
+NOTI	SlotMachineStateMessage	0x03F6	Game/SlotMachine/SlotMachineSlice.cs	state synchronization projects the slot machine snapshot
+CMD	DailyAttendanceClaimResponse	0x04E9	Game/DailyAttendance/DailyAttendanceSlice.cs	wire type uses ServerMessageType.GameDailyAttendance
+NOTI	DailyAttendanceStateMessage	0x049D	Game/DailyAttendance/DailyAttendanceSlice.cs	wire type uses ServerMessageType.GameIntegratedEventData
+CMD	MainHudInfoResponse	0x034E	Game/MainHudInfoResponse.cs	wire type uses ServerMessageType.GameMainHudInfo
+CMD	EquipmentSynthesizerResponse	0x0145	Game/EquipmentSynthesizer/EquipmentSynthesizerSlice.cs	wire type uses ServerMessageType.GameEquipmentSynthesizer
+CMD	GrowthCapsuleResponse	0x025B	Game/GrowthCapsule/GrowthCapsuleSlice.cs	wire type uses ServerMessageType.GameGrowthCapsuleClaim
+CMD	GrowthEquipmentAcknowledgement	0x03E1	Game/GrowthEquipment/GrowthEquipmentSlice.cs	wire type is returned by the acknowledgement record and encoded by the shared CMD state encoder
+CMD	ClaimFatigueRewardResponse	0x0281	Game/FatigueReward/FatigueRewardSlice.cs	wire type uses ServerMessageType.GameClaimFatigueReward
+NOTI	FatigueRewardProgressMessage	0x0239	Game/FatigueReward/FatigueRewardSlice.cs	fatigue reward participant supplies the generic synchronization encoder identity
+CMD	SpouseLocationReply	0x03FB	Game/MarriageTravel/MarriageTravelSlice.cs	wire type uses ServerMessageType.GameCheckMoveToPartner
+CMD	SeriaDecorationResponse	0x0201	Game/SeriaDecoration/SeriaDecorationSlice.cs	wire type uses ServerMessageType.GameSeriaDecoration
+CMD	CraneStartResponse	0x01E6	Game/CraneStart/CraneStartSlice.cs	wire type uses ServerMessageType.GameCraneStart
+CMD	CranePickupResponse	0x01E7	Game/CranePickup/CranePickupSlice.cs	wire type uses ServerMessageType.GameCranePickup
+NOTI	AccountCharacterRosterResponse	0x0002	Game/AccountRoster/AccountCharacterRosterResponseEncoder.cs	encoder constructs payloads directly
+NOTI	OtherCharacterDetailResponse	0x0002	Game/AccountRoster/OtherCharacterDetailSlice.cs	encoder constructs payloads directly
+NOTI	GameServerNoticeMessage	0x01F7	Game/InformNotice/InformNoticeSlice.cs	wire type is owned by a shared static payload helper
+NOTI	UserVisibilityMessage	0x0165	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+CMD	CloneTitleStateMessage	0x0239	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	AccountRosterStateMessage	0x0002	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	HonorProgressStateMessage	0x0289	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	GrowthCapsuleStateMessage	0x0025	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+CMD	EntryAdmissionRejectedCommandMessage	0x0004	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	EntryAdmissionNoticeMessage	0x01F7	Game/InformNotice/InformNoticeSlice.cs	codec delegates to the shared server-notice payload helper
+NOTI	PvpLobbySnapshotMessage	0x0002	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	one registered message emits a multi-payload batch
+NOTI	PvpLobbySnapshotMessage	0x0029	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	one registered message emits a multi-payload batch
+NOTI	PvpParticipantPublicationMessage	0x0002	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	TrailingEquipmentLockSnapshotMessage	0x00FB	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	AcceptedQuestProgressMessage	0x023F	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	PetRevivalStateMessage	0x006B	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	one registered message emits two payloads
+NOTI	PetRevivalStateMessage	0x0067	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	one registered message emits two payloads
+NOTI	ExpertStoreClosedMessage	0x021C	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+NOTI	TownDepartureMessage	0x0006	Game/StateSynchronization/SupplementalSynchronizationCodec.cs	type is returned by a supplemental codec method
+CMD	SortLockResponse	0x02CA	Game/InventorySort/SortLockMessages.cs	Locked conditional emits SortLockType when true
+CMD	SortLockResponse	0x02CB	Game/InventorySort/SortLockMessages.cs	Locked conditional emits SortUnlockType when false
+CMD	MailboxSendResponse	0x005E	Game/Mailbox/MailboxSendWire.cs	Multi false branch emits single-mail response
+CMD	MailboxSendResponse	0x013B	Game/Mailbox/MailboxSendWire.cs	Multi true branch emits multi-mail response
+CMD	WarehouseResponse	0x0131	Game/Warehouse/WarehouseMessages.cs	EncodeBody admits this dynamic response type
+CMD	WarehouseResponse	0x0132	Game/Warehouse/WarehouseMessages.cs	EncodeBody admits this dynamic response type
+CMD	WarehouseResponse	0x0133	Game/Warehouse/WarehouseMessages.cs	EncodeBody admits this dynamic response type
+CMD	WarehouseResponse	0x0134	Game/Warehouse/WarehouseMessages.cs	EncodeBody admits this dynamic response type
+CMD	WarehouseResponse	0x0198	Game/Warehouse/WarehouseMessages.cs	EncodeBody admits this dynamic response type
+CMD	CargoCapacityUpgradeMessage	0x0198	Game/GameInventorySnapshotDelivery.cs	WireType selects PersonalCargo capacity-upgrade acknowledgement
+CMD	CargoCapacityUpgradeMessage	0x0132	Game/GameInventorySnapshotDelivery.cs	WireType selects AccountCargo capacity-upgrade acknowledgement
+CMD	JoustResponse	0x04E6	Game/Joust/JoustSlice.cs	JoustQueryHandler passes info response type to dynamic encoder
+CMD	JoustResponse	0x04E7	Game/Joust/JoustSlice.cs	JoustBetHandler passes bet response type to dynamic encoder
+CMD	JoustResponse	0x04E8	Game/Joust/JoustSlice.cs	JoustQueryHandler passes history response type to dynamic encoder
+CMD	TitleBookMutationResponse	0x019C	Game/TitleBook/TitleBookSlice.cs	Store true emits title-book store confirmation
+CMD	TitleBookMutationResponse	0x019D	Game/TitleBook/TitleBookSlice.cs	Store false emits title-book withdraw confirmation
+CMD	MonsterCardCompoundResponse	0x019E	Game/MonsterCardCompound/MonsterCardCompoundSlice.cs	reply wire type is carried by the registered ServerMessageType
+CMD	ItemSocketResponse	0x00C9	Game/ItemSockets/ItemSocketsSlice.cs	ItemSocketResponse.MessageType admits this request type; ItemSocketEncoder echoes message.Type
+CMD	ItemSocketResponse	0x00CE	Game/ItemSockets/ItemSocketsSlice.cs	ItemSocketResponse.MessageType admits this request type; ItemSocketEncoder echoes message.Type
+CMD	ItemSocketResponse	0x0379	Game/ItemSockets/ItemSocketsSlice.cs	ItemSocketResponse.MessageType admits this request type; ItemSocketEncoder echoes message.Type
+CMD	ItemSocketResponse	0x037A	Game/ItemSockets/ItemSocketsSlice.cs	ItemSocketResponse.MessageType admits this request type; ItemSocketEncoder echoes message.Type
+CMD	SelectDungeonRefusal	0x0010	Game/DungeonEntry/DungeonEntrySlice.cs	Mirror false emits GameProtocol.SelectDungeonType in SelectDungeonRefusalEncoder
+CMD	SelectDungeonRefusal	0x02B6	Game/DungeonEntry/DungeonEntrySlice.cs	Mirror true emits mirror-entry refusal type in SelectDungeonRefusalEncoder
+CMD	CapsuleAck	0x0404	Game/MarriageHousing/CapsuleSlice.cs	type is 0x0404 plus the MarriageCapsuleAction (Make, Give, Take)
+CMD	CapsuleAck	0x0405	Game/MarriageHousing/CapsuleSlice.cs	type is 0x0404 plus the MarriageCapsuleAction (Make, Give, Take)
+CMD	CapsuleAck	0x0406	Game/MarriageHousing/CapsuleSlice.cs	type is 0x0404 plus the MarriageCapsuleAction (Make, Give, Take)
+CMD	HousingAck	0x03F4	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	HousingAck	0x03FD	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	HousingAck	0x03FE	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	HousingAck	0x03FF	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	HousingAck	0x0400	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	HousingAck	0x0401	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	HousingAck	0x0402	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	HousingAck	0x0403	Game/MarriageHousing/HousingSlice.cs	encoder echoes the request opcode registered by the housing decoders
+CMD	AltarDifficultyResponse	0x013D	Game/Altar/AltarMessages.cs	state synchronization message overrides Type
+CMD	GuardianAltarActionResponse	0x0393	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarActionResponse	0x0394	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarActionResponse	0x0395	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarActionResponse	0x0396	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarActionResponse	0x0397	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarActionResponse	0x0398	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarActionResponse	0x0399	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarActionResponse	0x039A	Game/GuardianAltar/GuardianAltarMessages.cs	Request.Operation selects the registered guardian altar response identity
+CMD	GuardianAltarOpenResponse	0x0392	Game/GuardianAltar/GuardianAltarMessages.cs	Fixed Type property is owned by the packed guardian open response
+
+NOTI	RuinsByteNotification	0x02F8	Game/DarkElfRuins/DarkElfRuinsSlice.cs	selection projects the daily index
+NOTI	RuinsByteNotification	0x02FA	Game/DarkElfRuins/DarkElfRuinsSlice.cs	selection projects the opaque boolean as zero
+NOTI	RuinsByteNotification	0x02FB	Game/DarkElfRuins/DarkElfRuinsSlice.cs	selection projects remaining entries
+CMD	RuinsAcknowledgement	0x032C	Game/DarkElfRuins/DarkElfRuinsSlice.cs	acknowledges the specialized result request
+CMD	RuinsAcknowledgement	0x032D	Game/DarkElfRuins/DarkElfRuinsSlice.cs	acknowledges the specialized reward request
+CMD	RuinsAcknowledgement	0x002E	Game/DarkElfRuins/DarkElfRuinsSlice.cs	legacy result route preserves the request type
+CMD	CollectionBoxAck	0x03E5	Game/CollectionBox/CollectionBoxSlice.cs	CollectionBoxAction.Select = 0; encoder emits 0x03E5 + Action
+CMD	CollectionBoxAck	0x03E6	Game/CollectionBox/CollectionBoxSlice.cs	CollectionBoxAction.Put = 1; encoder emits 0x03E5 + Action
+CMD	CollectionBoxAck	0x03E7	Game/CollectionBox/CollectionBoxSlice.cs	CollectionBoxAction.Withdraw = 2; encoder emits 0x03E5 + Action
+CMD	CollectionBoxAck	0x03E8	Game/CollectionBox/CollectionBoxSlice.cs	CollectionBoxAction.Extend = 3; refusal preserves the request type
+CMD	AntonRaidReply	0x0294	Game/AntonRaid/AntonRaidRewardCommands.cs	cutscene branch emits GameFinishAntonRaidMovieReply
+CMD	AntonRaidReply	0x0295	Game/AntonRaid/AntonRaidRewardCommands.cs	reward card branch emits GameSelectAntonRaidRewardReply
+CMD	AntonRaidReply	0x0299	Game/AntonRaid/AntonRaidCommand.cs	create branch emits GameCreateAntonRaidReply
+CMD	AntonRaidReply	0x029A	Game/AntonRaid/AntonRaidCommand.cs	leave branch emits GameLeaveAntonRaidReply
+CMD	AntonRaidReply	0x029B	Game/AntonRaid/AntonRaidCommand.cs	start branch emits GameStartAntonRaidReply
+CMD	AntonRaidReply	0x029D	Game/AntonRaid/AntonRaidCommand.cs	rejoin branch emits GameRejoinAntonRaidReply
+CMD	AntonRaidReply	0x0364	Game/AntonRaid/AntonRaidCommand.cs	precheck branch emits GameCheckAntonRaidUserReply
+NOTI	AntonRaidApprovalNotice	0x0007	Game/AntonRaid/AntonRaidFrames.cs	message identity is GamePartyInviteRequest with raid subtype 10
+NOTI	AntonRaidDirectoryNotice	0x024F	Game/AntonRaid/AntonRaidFrames.cs	message identity is GameAntonRaidDirectory
+NOTI	AntonRaidChangedNotice	0x0250	Game/AntonRaid/AntonRaidFrames.cs	message identity is GameAntonRaidChanged
+NOTI	AntonRaidTownLoaded	0x04BD	Game/AntonRaid/AntonRaidFrames.cs	message identity is GameAntonRaidTownLoaded
+CMD	DisjointMachineReply	0x00EB	Game/ExpertJobs/DisjointMachineSlice.cs	reply identity follows the specific expert job request
+CMD	DisjointMachineReply	0x00EC	Game/ExpertJobs/DisjointMachineSlice.cs	reply identity follows the specific expert job request
+CMD	ExpertJobProductionReply	0x00EE	Game/ExpertJobs/ExpertJobProductionSlice.cs	reply identity follows the specific expert job request
+CMD	DisjointMachineReply	0x00F0	Game/ExpertJobs/DisjointMachineSlice.cs	reply identity follows the specific expert job request
+CMD	ExpertJobProductionReply	0x01A0	Game/ExpertJobs/ExpertJobProductionSlice.cs	reply identity follows the specific expert job request
+CMD	ExpertStoreReply	0x0257	Game/ExpertJobs/ExpertStoreSlice.cs	reply identity follows the specific expert job request
+CMD	ExpertStoreReply	0x0258	Game/ExpertJobs/ExpertStoreSlice.cs	reply identity follows the specific expert job request
+CMD	ExpertStoreReply	0x0259	Game/ExpertJobs/ExpertStoreSlice.cs	reply identity follows the specific expert job request
+CMD	EnchanterStoreReply	0x025A	Game/ExpertJobs/EnchanterStoreSlice.cs	reply identity follows the specific expert job request
+CMD	EnchanterStoreReply	0x0264	Game/ExpertJobs/EnchanterStoreSlice.cs	reply identity follows the specific expert job request
+CMD	ExpertJobGiveUpAcknowledgement	0x00EF	Game/ExpertJobs/ExpertJobGiveUpSlice.cs	message identity is GameExpertJobGiveUp
+NOTI	DisjointMachineOwnerChanged	0x00CB	Game/ExpertJobs/DisjointMachineSlice.cs	message identity is GameDisjointMachineOwnerChanged
+NOTI	EnchanterStoreOwnerChanged	0x0216	Game/ExpertJobs/EnchanterStoreSlice.cs	message identity is GameEnchanterStoreOwnerChanged
+NOTI	ExpertStoreOpenedMessage	0x021B	Game/ExpertJobs/ExpertStoreSlice.cs	message identity is GameExpertStoreOpened
+CMD	AvatarTreatmentResponse	0x01CC	Game/AvatarTreatment/AvatarTreatmentSlice.cs	option result selects GameAvatarOptionChange
+CMD	AvatarTreatmentResponse	0x01F3	Game/AvatarTreatment/AvatarTreatmentSlice.cs	dye result selects GameUseDye
+CMD	EmblemOperationReply	0x0100	Game/EmblemOperations/GameEmblemOperationCommand.cs	compound reply uses GameCompoundEmblem
+CMD	EmblemOperationReply	0x03B8	Game/EmblemOperations/GameEmblemOperationCommand.cs	collection reply and window reset use GameCollectEmblem
+CMD	EquipmentLockReply	0x010B	Game/EquipmentLocks/EquipmentLockSlice.cs	shared encoder selects type from the equipment lock action
+CMD	EquipmentLockReply	0x010C	Game/EquipmentLocks/EquipmentLockSlice.cs	shared encoder selects type from the equipment lock action
+CMD	EquipmentLockReply	0x010D	Game/EquipmentLocks/EquipmentLockSlice.cs	shared encoder selects type from the equipment lock action
+CMD	StreetAssaultInvitationClosedMessage	0x000A	Game/Party/StreetAssaultInvitationSlice.cs	street assault closure uses GameRequestPeerRefusal
+CMD	ResponsePeerRefusal	0x000B	Game/Party/PartyRefusals.cs	message identity is GameResponsePeerRefusal, also used for street assault invitee closure
+NOTI	StreetAssaultOpened	0x0080	Game/StreetAssault/StreetAssaultBattleMessages.cs	message identity is GameStreetAssaultOpened
+NOTI	StreetAssaultLoaded	0x0081	Game/StreetAssault/StreetAssaultBattleMessages.cs	message identity is GameStreetAssaultLoaded
+NOTI	StreetAssaultStarted	0x0082	Game/StreetAssault/StreetAssaultBattleMessages.cs	message identity is GameStreetAssaultStarted
+NOTI	StreetAssaultFallen	0x0083	Game/StreetAssault/StreetAssaultBattleMessages.cs	message identity is GameStreetAssaultFallen
+NOTI	StreetAssaultEnded	0x0084	Game/StreetAssault/StreetAssaultBattleMessages.cs	message identity is GameStreetAssaultEnded
+NOTI	StreetAssaultTownFlag	0x0086	Game/StreetAssault/StreetAssaultTownFlags.cs	message identity is GameStreetAssaultTownFlag
+NOTI	StreetAssaultTownHealth	0x0088	Game/StreetAssault/StreetAssaultTownFlags.cs	message identity is GameStreetAssaultTownHealth
+NOTI	StreetAssaultClosed	0x0089	Game/StreetAssault/StreetAssaultBattleMessages.cs	message identity is GameStreetAssaultClosed
+NOTI	StreetAssaultInvitationMessage	0x01BC	Game/Party/StreetAssaultInvitationSlice.cs	message identity is GameStreetAssaultInvitation
+NOTI	StreetAssaultWaitingMessage	0x01BD	Game/Party/StreetAssaultInvitationSlice.cs	message identity is GameStreetAssaultWaiting
+NOTI	SequentialDungeonInfoMessage	0x025B	Game/SequentialDungeonInfo/SequentialDungeonInfoSlice.cs	message identity is GameSequentialDungeonInfo
+CMD	CardGameReply	0x04BC	Game/CardGame/CardGameMessages.cs	message identity is GameCardGame
+CMD	CardGameCompoundReply	0x04BD	Game/CardGame/CardGameMessages.cs	message identity is GameCardGameCompound
+CMD	PairPuzzleReply	0x0436	Game/PairPuzzle/PairPuzzleSlice.cs	choice reply uses ServerMessageType.GamePairPuzzleChoiceReply
+CMD	PairPuzzleReply	0x0437	Game/PairPuzzle/PairPuzzleSlice.cs	redeem reply uses ServerMessageType.GamePairPuzzleRedeemReply
+NOTI	UserStateMotionNotification	0x0230	Game/TownProjection/UserStateMotion.cs	wire type uses ServerMessageType.GameUserStateMotion

@@ -1,0 +1,200 @@
+using System.Buffers.Binary;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Data.Networking;
+
+namespace Dfo.Server.Protocol.Game.CardReward;
+
+/// <summary>
+/// The bytes of the two card-panel exchanges: the layout that puts the cards down, and the answer
+/// that turns them over.
+/// </summary>
+/// <remarks>
+/// Both shapes are recorded in <c>protocol/game/client-to-server/0x0046.md</c> and
+/// <c>protocol/game/client-to-server/0x0047.md</c>, which is where the evidence for each field
+/// lives. Free contents arrive in settlement; paid contents arrive in the flip response.
+/// </remarks>
+internal static class CardRewardPayloadCodec
+{
+    /// <summary>
+    /// How many positions the layout declares, and how many records the answer carries.
+    /// </summary>
+    /// <remarks>
+    /// Eight in both, and the same eight: the layout writes one 16-bit word per position and the
+    /// answer writes one record per position. A face has fewer than that -- see
+    /// <c>ClearRewardRules.CardSlotCount</c> -- and this does not read that number, because
+    /// how wide the frame is, is a fact about the frame.
+    /// </remarks>
+    public const int WirePositionCount = 8;
+
+    /// <summary>The layout frame's whole body, envelope included.</summary>
+    public const int LayoutBodyLength = 1 + (WirePositionCount * 2);
+
+    /// <summary>What the reference server writes at an eligible party seat.</summary>
+    /// <remarks>
+    /// Transcribed, not understood. The captured frame is
+    /// <c>01 01 00 FF FF FF FF FF FF FF FF FF FF FF FF FF FF</c> and the reference builder writes
+    /// exactly that: an accepted envelope, then <c>0x0001</c>, then seven <c>0xFFFF</c>. The
+    /// client's handler for this frame reads 16-bit words and nothing wider, so whatever these
+    /// eight words select, none of them is an item.
+    /// </remarks>
+    private const ushort LayoutFirstPosition = 0x0001;
+
+    /// <summary>What the reference server writes at an unoccupied party seat.</summary>
+    private const ushort LayoutOtherPosition = 0xFFFF;
+
+    /// <summary>The two bytes the client writes when a card is clicked.</summary>
+    public const int SelectCardRequestLength = 2;
+
+    /// <summary>The face byte's free value.</summary>
+    public const byte FreeFaceByte = 0x00;
+
+    /// <summary>The face byte's paid value.</summary>
+    public const byte PaidFaceByte = 0x01;
+    private const byte SaoLowerFaceByte = 0x02;
+
+    /// <summary>
+    /// The highest position number a request may name.
+    /// </summary>
+    /// <remarks>
+    /// The wire's bound rather than the face's. The reference server drops any request whose second
+    /// byte is above three before it looks at a run at all, so a request naming a fifth card is not
+    /// a request for a position this server happens not to have -- it is outside what this type can
+    /// say. Keeping the number here rather than reading the face's slot count is what stops a
+    /// protocol reading from depending on a rule input.
+    /// </remarks>
+    public const int HighestRequestablePosition = 3;
+
+    /// <summary>The width of one record when it declares no entries, which is all of them here.</summary>
+    private const int EmptyRecordLength = 4;
+
+    /// <summary>What a record's seat bytes carry when nobody has turned that card over.</summary>
+    /// <remarks>
+    /// <c>0xFF</c>, and it is the one value whose effect is fully read: the client's handler for
+    /// each of the two seat bytes returns immediately on it, touching neither row. Every other
+    /// value is compared against a number the client fetches at run time.
+    /// </remarks>
+    private const byte NoSeat = 0xFF;
+
+    /// <summary>
+    /// The card panel's layout: which positions exist, and nothing else.
+    /// </summary>
+    /// <remarks>
+    /// <b>No item reaches this frame, and none can.</b> It carries only the eligible party seats.
+    /// The captured single-player body is reproduced when seat zero is the only member; see
+    /// <c>protocol/game/client-to-server/0x0046.md</c>.
+    /// </remarks>
+    public static byte[] EncodeLayout(IReadOnlyList<byte>? eligibleSeats = null)
+    {
+        eligibleSeats ??= [0];
+        var positions = new byte[WirePositionCount * 2];
+        for (var position = 0; position < WirePositionCount; position++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(
+                positions.AsSpan(position * 2), LayoutOtherPosition);
+        }
+        foreach (var seat in eligibleSeats)
+        {
+            if (seat >= WirePositionCount)
+                throw new ArgumentOutOfRangeException(nameof(eligibleSeats));
+            BinaryPrimitives.WriteUInt16LittleEndian(
+                positions.AsSpan(seat * 2), LayoutFirstPosition);
+        }
+
+        return GameCmdEnvelope.Accept(positions);
+    }
+
+    /// <summary>
+    /// Reads a flip request, or declines it.
+    /// </summary>
+    /// <remarks>
+    /// Declining rather than throwing, for the reason the boss confirmation declines: a frame that
+    /// arrives at settlement must not be able to take the connection down with it, and the player
+    /// who would lose it has just cleared a dungeon. The decoder accepts the free and ordinary
+    /// paid forms with a valid position, and the captured two-byte SAO lower-card form.
+    /// </remarks>
+    public static SelectCardRequest? ReadSelectCardRequest(
+        GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        if (body.Length < SelectCardRequestLength)
+            return null;
+
+        return body[0] switch
+        {
+            FreeFaceByte => ReadFreeRequest(metadata, body),
+            PaidFaceByte => ReadPaidRequest(metadata, body),
+            SaoLowerFaceByte when body.Length == SelectCardRequestLength && body[1] == 0 =>
+                new SelectCardRequest(metadata, ClearRewardCardKind.Paid, 0) { SaoLower = true },
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The free flip: two bytes, the face and the position.
+    /// </summary>
+    /// <remarks>
+    /// The proven one. The client's click packer writes the face byte as a literal zero and the
+    /// position after it, and the reference server reads the same two bytes back.
+    /// </remarks>
+    private static SelectCardRequest? ReadFreeRequest(
+        GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        int position = body[1];
+        return position > HighestRequestablePosition
+            ? null
+            : new SelectCardRequest(metadata, ClearRewardCardKind.Free, position);
+    }
+
+    /// <summary>
+    /// The paid flip, read the way the free one is.
+    /// </summary>
+    /// <remarks>
+    /// <b>Not proven.</b> The client has a second packer for this type which writes a single byte,
+    /// and the protocol census marks the type divergent because of it. No capture of a paid flip
+    /// exists, so what that one byte is has not been read. What is done here is what the reference
+    /// server does: require the same two bytes the free flip has, and take the second as the
+    /// position. A one-byte body is declined rather than guessed at.
+    /// <para>
+    /// This function is the whole of that guess. Overturning it changes nothing about
+    /// <see cref="ReadFreeRequest"/>, which is why the two are not one function with a parameter.
+    /// </para>
+    /// </remarks>
+    private static SelectCardRequest? ReadPaidRequest(
+        GameMessageMetadata metadata, ReadOnlySpan<byte> body)
+    {
+        int position = body[1];
+        return position > HighestRequestablePosition
+            ? null
+            : new SelectCardRequest(metadata, ClearRewardCardKind.Paid, position);
+    }
+
+    /// <summary>Complete revealed-card snapshot; paid contents are supplied at flip time.</summary>
+    public static byte[] EncodeSelectCardResponse(SelectCardResponse message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        using var stream = new MemoryStream(WirePositionCount * EmptyRecordLength);
+        using var writer = new BinaryWriter(stream);
+        for (var column = 0; column < WirePositionCount; column++)
+        {
+            var free = message.Selections.FirstOrDefault(selection =>
+                selection.Kind is ClearRewardCardKind.Free && selection.Index == column);
+            var paid = message.Selections.FirstOrDefault(selection =>
+                selection.Kind is ClearRewardCardKind.Paid && selection.Index == column);
+            writer.Write(free?.Seat ?? NoSeat);
+            writer.Write(paid?.Seat ?? NoSeat);
+            var showContents = paid is not null && !message.FacesAlreadyProjected;
+            writer.Write((byte)(showContents ? 1 + (paid!.Item is not null ? 1 : 0) : 0));
+            if (showContents)
+            {
+                writer.Write(0); // Positional gold placeholder; item rendering starts at entry 1.
+                writer.Write(paid!.Gold);
+                if (paid.Item is { } item)
+                {
+                    writer.Write(item.ItemId);
+                    writer.Write(item.Quantity);
+                }
+            }
+            writer.Write((byte)0);
+        }
+        return GameCmdEnvelope.Accept(stream.ToArray());
+    }
+}

@@ -1,0 +1,11 @@
+using Dfo.Server.Abstractions.World;
+
+namespace Dfo.Server.Application.World;
+
+internal sealed class TauKingdomRuleService(ITauKingdomContentSource source) : ITauKingdomRuleService
+{
+    internal const int DungeonId = 3700;
+    public bool Supports(int dungeonId) => dungeonId == DungeonId;
+    public int TicketItemId => 690001556;
+    public ValueTask<TauKingdomDefinition> DefinitionAsync(CancellationToken ct) => source.ReadAsync(ct);
+}

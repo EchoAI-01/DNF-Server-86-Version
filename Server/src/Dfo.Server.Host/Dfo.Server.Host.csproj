@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dfo.Server.Host.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dfo.Server.Abstractions\Dfo.Server.Abstractions.csproj" />
+    <ProjectReference Include="..\Dfo.Server.Application\Dfo.Server.Application.csproj" />
+    <ProjectReference Include="..\Dfo.Server.Infrastructure\Dfo.Server.Infrastructure.csproj" />
+    <ProjectReference Include="..\Dfo.Server.HttpApi\Dfo.Server.HttpApi.csproj" />
+    <ProjectReference Include="..\Dfo.Server.Persistence\Dfo.Server.Persistence.csproj" />
+    <ProjectReference Include="..\Dfo.Server.Telemetry\Dfo.Server.Telemetry.csproj" />
+    <ProjectReference Include="..\Dfo.Server.GameServer\Dfo.Server.GameServer.csproj" />
+    <ProjectReference Include="..\Dfo.Server.GmWeb\Dfo.Server.GmWeb.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="../../../Web/gm-admin/dist/**/*">
+      <Link>wwwroot/gm/%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <None Update="experience.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="appsettings.json;appsettings.*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <None Update="Resources\Channel\channel_info.etc">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
+</Project>

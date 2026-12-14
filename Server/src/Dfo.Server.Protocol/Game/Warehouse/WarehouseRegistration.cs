@@ -1,0 +1,45 @@
+using Dfo.Server.Protocol.Game.Warehouse;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Application.Commands;
+using Dfo.Server.Application.Dispatching;
+using Dfo.Server.Application.Notifications;
+using Dfo.Server.Data.Networking;
+using Dfo.Server.Protocol.Game;
+using Microsoft.Extensions.DependencyInjection;
+
+using Dfo.Server.Protocol.Game.QuestClearCoupon;
+
+namespace Dfo.Server.Protocol.Game.Warehouse;
+
+/// <summary>What the Warehouse slice registers; called once from <see cref="Dfo.Server.Protocol.ProtocolModule"/>.</summary>
+internal static class WarehouseRegistration
+{
+    internal static IServiceCollection AddWarehouseSlice(this IServiceCollection services)
+    {
+        services.AddQuestClearCouponAction<AccountCargoUpgradeCoupon>();
+        services.AddNotificationHandler<WarehouseChanged, WarehouseChangedHandler>();
+        services.AddGameCmdMessageEncoder<WarehouseResponse, WarehouseResponseEncoder>();
+        services.AddProtocolCommandHandler<GameWarehouseCommand, InventoryExpansionResult, GameWarehouseCommandHandler>(
+            new[] { CommandRegistrationExit.CommittedReplayCurrentStateBatch },
+            new ProtocolCommandMessageBinding(ClientMessageType.GameCreateAccountCargo, typeof(WarehouseRequest)),
+            new ProtocolCommandMessageBinding(ClientMessageType.GameUpgradeAccountCargo, typeof(WarehouseRequest)),
+            new ProtocolCommandMessageBinding(ClientMessageType.GameDepositAccountCargo, typeof(WarehouseRequest)),
+            new ProtocolCommandMessageBinding(ClientMessageType.GameWithdrawAccountCargo, typeof(WarehouseRequest)),
+            new ProtocolCommandMessageBinding(ClientMessageType.GameUpgradeCargo, typeof(WarehouseRequest)),
+            new ProtocolCommandMessageBinding(ClientMessageType.GameUpgradeInventory, typeof(WarehouseRequest)));
+        services.RegisterProtocolMessageHandler<WarehouseHandler, WarehouseRequest, GameWarehouseCommand>(ClientMessageType.GameCreateAccountCargo);
+        services.AddGameCmdMessageDecoder<WarehouseDecoder>(ClientMessageType.GameCreateAccountCargo);
+        services.RegisterProtocolMessageHandler<WarehouseHandler, WarehouseRequest, GameWarehouseCommand>(ClientMessageType.GameUpgradeAccountCargo);
+        services.AddGameCmdMessageDecoder<WarehouseDecoder>(ClientMessageType.GameUpgradeAccountCargo);
+        services.RegisterProtocolMessageHandler<WarehouseHandler, WarehouseRequest, GameWarehouseCommand>(ClientMessageType.GameDepositAccountCargo);
+        services.AddGameCmdMessageDecoder<WarehouseDecoder>(ClientMessageType.GameDepositAccountCargo);
+        services.RegisterProtocolMessageHandler<WarehouseHandler, WarehouseRequest, GameWarehouseCommand>(ClientMessageType.GameWithdrawAccountCargo);
+        services.AddGameCmdMessageDecoder<WarehouseDecoder>(ClientMessageType.GameWithdrawAccountCargo);
+        services.RegisterProtocolMessageHandler<WarehouseHandler, WarehouseRequest, GameWarehouseCommand>(ClientMessageType.GameUpgradeCargo);
+        services.AddGameCmdMessageDecoder<WarehouseDecoder>(ClientMessageType.GameUpgradeCargo);
+        services.RegisterProtocolMessageHandler<WarehouseHandler, WarehouseRequest, GameWarehouseCommand>(ClientMessageType.GameUpgradeInventory);
+        services.AddGameCmdMessageDecoder<WarehouseDecoder>(ClientMessageType.GameUpgradeInventory);
+        return services;
+    }
+}

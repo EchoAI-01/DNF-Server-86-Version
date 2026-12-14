@@ -1,0 +1,34 @@
+using Dfo.Server.Data.Accounts;
+
+namespace Dfo.Server.Abstractions.Accounts;
+
+public enum PremiumServiceType { PrivateStoreLicense = 8, OverEquipmentContract = 22, ExpertSkillContract = 27, AuctionCoupon = 29, LetheContract = 33, BlackDiamond = 56, GrowthContract = 84, CrystalContract = 97,
+    // Legacy storage keys for independent services; never wire premium types.
+    FreeGoldCard = 580, DoublePot = 581, QuestHelper = 582, DungeonBuff = 583,
+    AutoHpMpRecovery = 584, FreeWeaknessRecovery = 585, AutoRepair = 586, FastPot = 587 }
+
+public enum PremiumBenefit { LearnSkillsEarly, EquipItemsEarly, FreeWeaknessRecovery, AutoRepair, FreeGoldCard, DungeonBuff, DoublePot, QuestItemDropBonus }
+
+public interface IPremiumServiceDomainService
+{
+    IAccountPremiumServices For(AccountId accountId);
+}
+
+public interface IAccountPremiumServices
+{
+    ValueTask<IReadOnlyList<AccountPremiumEntryState>> ReadAtAsync(DateTimeOffset at, CancellationToken token) =>
+        ValueTask.FromException<IReadOnlyList<AccountPremiumEntryState>>(new NotSupportedException("Explicit-time premium read is unavailable."));
+    ValueTask<AccountPremiumEntryState> AddDaysAsync(PremiumServiceType type, int days, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(days);
+        return ExtendAsync(type, TimeSpan.FromDays(days), cancellationToken);
+    }
+    ValueTask SetExpiryAsync(PremiumServiceType type, long expectedExpiry, long nextExpiry, CancellationToken cancellationToken);
+    ValueTask<IReadOnlyList<AccountPremiumEntryState>> ReadAsync(CancellationToken cancellationToken);
+    ValueTask<ushort> GetExtraFatigueAsync(CancellationToken cancellationToken);
+    ValueTask<double> GetBlackDiamondExperienceBonusRateAsync(CancellationToken cancellationToken);
+    ValueTask<bool> IsActiveAsync(PremiumServiceType type, CancellationToken cancellationToken);
+    ValueTask<bool> HasBenefitAsync(PremiumBenefit benefit, CancellationToken cancellationToken);
+    ValueTask<AccountPremiumEntryState> ExtendAsync(PremiumServiceType type, TimeSpan duration,
+        CancellationToken cancellationToken);
+}

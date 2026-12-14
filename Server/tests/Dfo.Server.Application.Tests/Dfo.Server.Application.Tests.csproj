@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <!-- A real host, to say when the notification registry is asked for relative to the first
+         hosted service starting. Three sibling test projects already take this dependency. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="Xunit.SkippableFact" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Dfo.Server.Application\Dfo.Server.Application.csproj" />
+    <!-- Older-shape cases reach the current version the way an old database does. -->
+    <ProjectReference Include="..\..\..\Tool\DbMigrate\DbMigrate.csproj" />
+    <ProjectReference Include="..\..\src\Dfo.Server.Protocol\Dfo.Server.Protocol.csproj" />
+    <!--
+      Infrastructure is referenced so the entry rules can run against the real archive
+      rather than only against stub definitions. Stubbing both sides of the content
+      interface would leave the archive-to-rule path unproven, which is the gap that let an
+      earlier attempt at this outcome look complete while being empty. Networking's test
+      project already pairs these two references the same way. Production layering is
+      unaffected: the rule that Application must not depend on Infrastructure is asserted
+      against Server/src, not against test projects.
+    -->
+    <ProjectReference Include="..\..\src\Dfo.Server.Infrastructure\Dfo.Server.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Dfo.Server.Persistence\Dfo.Server.Persistence.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Compiled in rather than copied: three test assemblies reach the inventory seam, and this
+         is the one description of how the server wires it. -->
+    <Compile Include="..\Dfo.Server.Persistence.Tests\Support\BagRewardDelivery.cs" Link="Support\BagRewardDelivery.cs" />
+    <Compile Include="..\Dfo.Server.Persistence.Tests\Support\InventorySide.cs"
+             Link="Support\InventorySide.cs" />
+    <Compile Include="..\Dfo.Server.Persistence.Tests\Support\VolatileItemDomainStore.cs"
+             Link="Support\VolatileItemDomainStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Dfo.Server.Protocol.Tests/Game/CardPanelFrameReader.cs" Link="Support/CardPanelFrameReader.cs" />
+    <Compile Include="../Support/PvfAttributes.cs" Link="Support/PvfAttributes.cs" />
+    <Compile Include="../Support/TestSessions.cs" Link="Support/TestSessions.cs" />
+    <Compile Include="../Support/DomainCommandFixture.cs" Link="Support/DomainCommandFixture.cs" />
+    <Compile Include="../Support/TestGameplay.cs" Link="Support/TestGameplay.cs" />
+    <Compile Include="../Support/TestUseCase.cs" Link="Support/TestUseCase.cs" />
+    <Compile Include="../Support/TestParties.cs" Link="Support/TestParties.cs" />
+    <Compile Include="../Support/DungeonRunTestComposition.cs" Link="Support/DungeonRunTestComposition.cs" />
+    <Compile Include="../Support/TowerAlgorithmDrivers.cs" Link="Support/TowerAlgorithmDrivers.cs" />
+    <Compile Include="../Support/GameplayAssertionRecorder.cs" Link="Support/GameplayAssertionRecorder.cs" />
+    <Compile Include="../Support/GameplayAssertionRecorderControlTests.cs" Link="Support/GameplayAssertionRecorderControlTests.cs" />
+    <Compile Include="../Support/TestCredentials.cs" Link="Support/TestCredentials.cs" />
+    <Compile Include="../Support/ProjectionEventService.cs" Link="Support/ProjectionEventService.cs" />
+    <Compile Include="../Support/CharacterDoubles.cs" Link="Support/CharacterDoubles.cs" />
+    <Compile Include="../Support/SessionSafetyDoubles.cs" Link="Support/SessionSafetyDoubles.cs" />
+    <Compile Include="../Support/XoDelivery.cs" Link="Support/XoDelivery.cs" />
+    <Compile Include="../Support/SessionDepartureDeliveries.cs" Link="Support/SessionDepartureDeliveries.cs" />
+    <Compile Include="../Support/OutboundRegistrationParts.cs" Link="Support/OutboundRegistrationParts.cs" />
+    <Compile Include="../Support/RecordedOutbound.cs" Link="Support/RecordedOutbound.cs" />
+    <Compile Include="../Support/RecordedOutbound.Game.cs" Link="Support/RecordedOutbound.Game.cs" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../Support/ProtocolAlgorithmFixture.cs" Link="Support/ProtocolAlgorithmFixture.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Support/EntryPreparationDriver.cs" Link="Support/EntryPreparationDriver.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Support/DerivedDungeonParticipation.cs" Link="Support/DerivedDungeonParticipation.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Support/DungeonClearProjectionDriver.cs" Link="Support/DungeonClearProjectionDriver.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Support/TestRequired.cs" Link="Support/TestRequired.cs" /></ItemGroup>
+</Project>
