@@ -17,6 +17,25 @@ namespace Dfo.Server.Application.Tests.Inventory;
 public sealed class CharacterMoodProtocolCommandFlowTests
 {
     [Fact]
+    public async Task Return_view_matches_the_full_public_projection_and_refreshes_after_a_write()
+    {
+        using var f = Fixture();
+        var views = f.Services.GetRequiredService<ISelectedCharacterCurrentViewDomainService>();
+        var full = Assert.IsType<Dfo.Server.Data.Game.SelectCharacterResult>(await views.TryLoadAsync(f.Session, default));
+        var expected = TownReturnView.From(full);
+        var actual = Assert.IsType<TownReturnView>(await views.TryLoadReturnAsync(f.Session, default));
+        Assert.Equal(expected.ChannelId, actual.ChannelId);
+        Assert.Equal(expected.SkillGroup, actual.SkillGroup);
+        Assert.Equal(expected.IncludeEvents, actual.IncludeEvents);
+        Assert.Equivalent(expected.Display, actual.Display, strict: true);
+        Assert.Equivalent(expected.Skills, actual.Skills, strict: true);
+        Assert.NotNull(await views.TryReadCardTimeAsync(f.Session, default));
+        await Send(f, 9, 7);
+        Assert.Equal(9, (await views.TryLoadReturnAsync(f.Session, default))!.Display.Public.Condition.MoodValue);
+        Assert.Equal(7, actual.Display.Public.Condition.MoodValue);
+    }
+
+    [Fact]
     public async Task Clear_view_matches_the_honor_fallback_and_takes_a_fresh_reward_timestamp()
     {
         using var f = Fixture();

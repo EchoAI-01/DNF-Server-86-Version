@@ -10,6 +10,12 @@ public interface ISelectedCharacterCurrentViewDomainService
     ValueTask<SelectCharacterResult?> TryLoadAsync(
         SelectedSessionIdentity session, CancellationToken cancellationToken);
 
+    async ValueTask<DateTimeOffset?> TryReadCardTimeAsync(SelectedSessionIdentity session, CancellationToken token) =>
+        (await TryLoadAsync(session, token).ConfigureAwait(false))?.World.PreparedAt;
+
+    async ValueTask<TownReturnView?> TryLoadReturnAsync(SelectedSessionIdentity session, CancellationToken token) =>
+        await TryLoadAsync(session, token).ConfigureAwait(false) is { } current ? TownReturnView.From(current) : null;
+
     async ValueTask<DungeonClearView?> TryLoadClearAsync(SelectedSessionIdentity session, CancellationToken token)
     {
         var view = await TryLoadAsync(session, token).ConfigureAwait(false);

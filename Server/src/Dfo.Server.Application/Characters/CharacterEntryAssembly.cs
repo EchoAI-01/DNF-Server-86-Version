@@ -66,6 +66,24 @@ internal sealed class CharacterEntryAssembly(
 
 
 
+    public async ValueTask<CharacterDisplayStorage> LoadDisplayAsync(AccountId accountId, CharacterId characterId,
+        CancellationToken cancellationToken)
+    {
+        var jobState = await expertJobs.ReadAsync(characterId, cancellationToken).ConfigureAwait(false);
+        return await LoadDisplayAsync(accountId, characterId, jobState, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<CharacterDisplayStorage> LoadDisplayAsync(AccountId accountId, CharacterId characterId,
+        ExpertJobState jobState, CancellationToken cancellationToken)
+    {
+        var profile = await LoadProfileAsync(accountId, characterId, jobState, cancellationToken)
+            .ConfigureAwait(false);
+        var skillState = await LoadSkillsAsync(characterId, profile.Job, cancellationToken)
+            .ConfigureAwait(false);
+        var quests = await LoadQuestsAsync(characterId, cancellationToken).ConfigureAwait(false);
+        return new(profile, skillState, quests);
+    }
+
     public async ValueTask<CharacterEntryStorageRecord> LoadAsync(
         AccountId accountId,
         CharacterId characterId,
@@ -78,11 +96,8 @@ internal sealed class CharacterEntryAssembly(
         }
 
         var jobState = await expertJobs.ReadAsync(characterId, cancellationToken).ConfigureAwait(false);
-        var profile = await LoadProfileAsync(accountId, characterId, jobState, cancellationToken)
+        var (profile, skillState, quests) = await LoadDisplayAsync(accountId, characterId, jobState, cancellationToken)
             .ConfigureAwait(false);
-        var skillState = await LoadSkillsAsync(characterId, profile.Job, cancellationToken)
-            .ConfigureAwait(false);
-        var quests = await LoadQuestsAsync(characterId, cancellationToken).ConfigureAwait(false);
         var progression = await LoadProgressionAsync(characterId, profile.Level, premiumAt, cancellationToken)
             .ConfigureAwait(false);
         var features = await LoadFeaturesAsync(characterId, jobState, cancellationToken).ConfigureAwait(false);

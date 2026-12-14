@@ -1,3 +1,6 @@
+using Dfo.Server.Data.Inventory;
+using Dfo.Server.Abstractions.Transactions;
+using Dfo.Server.Application.World;
 using Dfo.Server.Abstractions.Accounts;
 using Dfo.Server.Abstractions.Channel;
 using Dfo.Server.Abstractions.Characters;
@@ -40,7 +43,7 @@ internal sealed class CharacterCurrentStateQueryDomainService(
     Dfo.Server.Abstractions.Quests.IGiantDragonCrystalExchangeDomainService crystalExchange,
     IDungeonParticipationDomainService dungeonParticipation,
     IAccountStrikerSelectionDomainService strikerSelections,
-    ITownDisguiseDomainService disguises) : ICharacterCurrentStateQueryDomainService
+    ITownDisguiseDomainService disguises, ITownDisplayDirectory displays, IDomainTransactionAccessor transactions) : ICharacterCurrentStateQueryDomainService
 {
     private async ValueTask<(AccountCharacterRoster, ActiveCharacterState)> SelectedAsync(
         SelectedSessionIdentity session, CharacterPositionState position, CancellationToken cancellationToken)
@@ -98,28 +101,65 @@ internal sealed class CharacterCurrentStateQueryDomainService(
     }
 
     public async ValueTask<TownParticipantEntryState> ReadTownAsync(SelectedSessionIdentity session,
-        CharacterPositionState position, CancellationToken token)
+        CharacterPositionState position, CancellationToken token) =>
+        (await DisplayAsync(session, position, returning: false, token).ConfigureAwait(false)).Display;
+
+    public ValueTask<TownReturnView> ReadReturnAsync(SelectedSessionIdentity session, CancellationToken token) =>
+        DisplayAsync(session, onlineCharacters.PositionOf(session)
+            ?? throw new InvalidDataException("The selected character has no live position."), returning: true, token);
+
+    private async ValueTask<TownReturnView> DisplayAsync(SelectedSessionIdentity session,
+        CharacterPositionState position, bool returning, CancellationToken token)
     {
-        // Non-PvE channels also overlay skill builds. Keep their existing full projection.
+        // Non-PvE channels overlay skill builds in the full projection.
         var channel = await channels.ResolveAsync(session.ListenerPort, token).ConfigureAwait(false);
         if (channel.CharacterSkillGroup != SkillGroup.Pve)
-            return TownParticipantEntryState.From(await ReadAsync(session, token).ConfigureAwait(false), position);
+        {
+            var full = TownReturnView.From(await ReadAsync(session, token).ConfigureAwait(false));
+            return full with { Display = full.Display.At(position) };
+        }
 
-        var (_, character) = await SelectedAsync(session, position, token).ConfigureAwait(false);
-        var equipment = await inventories.ReadEquipmentAsync(session.AccountId, session.CharacterId, token)
-            .ConfigureAwait(false);
-        var entry = await entries.LoadAsync(session.AccountId, session.CharacterId, token).ConfigureAwait(false);
+        var slot = transactions.Current is null ? displays.DisplayOf(session) : null;
+        var at = timeProvider.GetUtcNow();
+        var profile = slot is null ? await Profile().ConfigureAwait(false)
+            : await slot.Appearance.ReadAsync(at, Profile, static (value, now) => TownDisplaySlot.Deadline(value.Public, now))
+                .ConfigureAwait(false);
+        var equipment = slot is null ? await Equipment().ConfigureAwait(false)
+            : await slot.Equipment.ReadAsync(at, Equipment, TownDisplaySlot.EquipmentDeadline).ConfigureAwait(false);
+        var pets = slot is null ? await Pets().ConfigureAwait(false)
+            : await slot.Pets.ReadAsync(at, Pets).ConfigureAwait(false);
+
         var now = timeProvider.GetUtcNow();
+        var character = profile.Character with { Position = position };
         equipment = await SupportCreatureMarkerProjection.CompleteEquipmentAsync(equipment, rules, now, token)
             .ConfigureAwait(false);
-        entry = CharacterStateProjection.CompleteRuntimeIdentityProjection(entry,
-            dungeonParticipation.Find(session.CharacterId) is not null);
-        entry = CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, character, entry, equipment);
-        var state = entry.Public with { TownDisguise = disguises.ActiveDisguiseOf(session, now) };
+        var state = CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, character, profile.Public, equipment);
+        if (dungeonParticipation.Find(session.CharacterId) is not null)
+        {
+            var identity = state.Identity ?? throw new InvalidDataException("The selected character has no public identity.");
+            state = state with { Identity = identity with { UserState = 1 } };
+        }
+        state = state with { TownDisguise = disguises.ActiveDisguiseOf(session, now) };
         var spawn = new EntrySpawnState(position.TownId, position.AreaId, position.X, position.Y,
             position.Direction, 3, channel.IsTransient,
             await towns.SharesTownPresenceAsync(position.TownId, position.AreaId, token).ConfigureAwait(false));
-        return new(character, state, equipment, entry.Features.Pets, spawn);
+        var skills = returning
+            ? await CharacterStateProjection.CompleteSkillProjectionAsync(character, profile.Skills, rules, token)
+                .ConfigureAwait(false)
+            : profile.Skills;
+        return new(new(character, state, equipment, pets, spawn), channel.ChannelId, channel.CharacterSkillGroup,
+            skills, now, IncludeEvents: true);
+
+        async ValueTask<TownDisplaySlot.Profile> Profile()
+        {
+            var (_, active) = await SelectedAsync(session, position, token).ConfigureAwait(false);
+            var entry = await entries.LoadDisplayAsync(session.AccountId, session.CharacterId, token).ConfigureAwait(false);
+            return new(active, entry.Public, entry.Skills);
+        }
+        ValueTask<IReadOnlyList<InventoryItemState>> Equipment() =>
+            inventories.ReadEquipmentAsync(session.AccountId, session.CharacterId, token);
+        ValueTask<IReadOnlyList<CharacterPetRuntimeState>> Pets() =>
+            entries.LoadPetsAsync(session.AccountId, session.CharacterId, token);
     }
 
     public async ValueTask<SelectCharacterResult> ReadAsync(

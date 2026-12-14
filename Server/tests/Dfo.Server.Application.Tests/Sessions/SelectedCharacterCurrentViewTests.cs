@@ -17,6 +17,33 @@ namespace Dfo.Server.Application.Tests.Sessions;
 public sealed class SelectedCharacterCurrentViewTests
 {
     [Fact]
+    public async Task Card_timestamp_needs_the_exact_live_position_but_no_character_load()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var sessions = TestSessions.Directory(out var state);
+            var query = new FixedQuery();
+            var locations = new OnlineCharacterLocationDomainService();
+            var views = new SelectedCharacterCurrentViewDomainService(sessions, query,
+                locations, TestRequired.TransactionScope(), TimeProvider.System);
+            var old = sessions.InWorld(state, new AccountId(7), new CharacterId(70), "old");
+            Assert.Null(await views.TryReadCardTimeAsync(old, default));
+            locations.Begin(old, new(1, 0, 0), new(0, 0, 0, 0, 0), true);
+            var slot = locations.DisplayOf(old);
+            locations.Depart(old, TownAreaDepartureReason.DungeonEntry);
+            Assert.NotNull(await views.TryReadCardTimeAsync(old, default));
+            var next = sessions.InWorld(state, old.AccountId, old.CharacterId, "replacement");
+            Assert.Null(await views.TryReadCardTimeAsync(old, default));
+            Assert.Null(await views.TryReadCardTimeAsync(next, default));
+            locations.Begin(next, new(1, 0, 0), new(0, 0, 0, 0, 0), true);
+            Assert.Null(locations.DisplayOf(old));
+            Assert.NotSame(slot, locations.DisplayOf(next));
+            Assert.NotNull(await views.TryReadCardTimeAsync(next, default));
+            Assert.Equal(0, query.Loads);
+        });
+    }
+
+    [Fact]
     public async Task ReplacementCannotReadOrRemoveItsPredecessorsPublication()
     {
         await TestGameplay.RunAsync(async () =>

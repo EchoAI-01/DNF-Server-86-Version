@@ -206,8 +206,18 @@ public sealed record CharacterEntryStorageRecord(
     CharacterProgressionStorageRecord Progression,
     CharacterFeatureStorageRecord Features);
 
+public sealed record CharacterDisplayStorage(CharacterProfileStorageRecord Profile, CharacterSkillStorageRecord Skill,
+    CharacterQuestStorageRecord Quest);
+
 public interface ICharacterEntryStateRepository
 {
+    async ValueTask<CharacterDisplayStorage> LoadDisplayAsync(AccountId accountId, CharacterId characterId,
+        CancellationToken token)
+    {
+        var state = await LoadAsync(accountId, characterId, token).ConfigureAwait(false);
+        return new(state.Profile, state.Skill, state.Quest);
+    }
+
     ValueTask<CharacterEntryStorageRecord> LoadAsync(
         AccountId accountId,
         CharacterId characterId,
@@ -239,6 +249,16 @@ public interface ICharacterFeatureEntryProjection
 
 public interface ICharacterEntryStateDomainService
 {
+    async ValueTask<(CharacterPublicEntryState Public, CharacterSkillsEntryState Skills)> LoadDisplayAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken token)
+    {
+        var state = await LoadAsync(accountId, characterId, token).ConfigureAwait(false);
+        return (state.Public, state.Skills);
+    }
+
+    async ValueTask<IReadOnlyList<CharacterPetRuntimeState>> LoadPetsAsync(AccountId accountId, CharacterId characterId,
+        CancellationToken token) => (await LoadAsync(accountId, characterId, token).ConfigureAwait(false)).Features.Pets;
+
     ValueTask<CharacterEntryState> LoadAsync(
         AccountId accountId,
         CharacterId characterId,

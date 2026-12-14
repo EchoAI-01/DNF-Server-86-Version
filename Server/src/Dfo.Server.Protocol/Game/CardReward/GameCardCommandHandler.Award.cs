@@ -11,7 +11,7 @@ internal sealed partial class GameCardCommandHandler
 {
     private ValueTask<SelectCardResult> AwardAsync(CommandExecutionContext execution, AccountId accountId, CharacterId characterId,
         ClearRewardCardKind kind, int index, DungeonRunId expectedRunId, CancellationToken token) =>
-        units.WriteAsync(execution, new("select-card", []),
+        units.WriteAsync(execution, new("select-card", []) { DisplayChanges = DisplayChanges.Profile | DisplayChanges.Pets },
             (_, ct) => AwardBodyAsync(accountId, characterId, kind, index, expectedRunId, ct), token);
     internal async ValueTask<SelectCardResult> AwardBodyAsync(AccountId accountId, CharacterId characterId,
         ClearRewardCardKind kind, int index, DungeonRunId expectedRunId, CancellationToken cancellationToken)

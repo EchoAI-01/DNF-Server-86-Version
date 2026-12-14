@@ -40,10 +40,11 @@ internal sealed class LuckyCharacterClientParticipant(ILuckyCharacterPlayerDomai
         if (!context.OwnState) return [];
 
         var snapshot = context.Snapshot;
-        var state = await lucky.ReadPlayerStateAsync(context.Session, context.At, Subject(snapshot), cancellationToken)
+        var state = await lucky.ReadPlayerStateAsync(context.Session, context.At,
+            new(snapshot.Display.Character.Identity.Job, snapshot.SkillGroup == SkillGroup.Duel), cancellationToken)
             .ConfigureAwait(false);
         return state.FatigueBurningEnabled is { } accelerated
-            ? [new(ManagedEventClientAnchor.AfterTownReturn, SkillRefresh(state, snapshot.CharacterEntry.Skills, accelerated))]
+            ? [new(ManagedEventClientAnchor.AfterTownReturn, SkillRefresh(state, snapshot.Skills, accelerated))]
             : [];
     }
 

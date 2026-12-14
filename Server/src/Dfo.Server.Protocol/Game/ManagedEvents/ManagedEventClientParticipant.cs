@@ -63,8 +63,8 @@ internal abstract record ManagedEventClientContext(SelectedSessionIdentity Sessi
     internal sealed record Refresh(SelectedSessionIdentity Session, DateTimeOffset At, EventRefreshReason Reason)
         : ManagedEventClientContext(Session, At, ManagedEventClientMoment.Refresh);
 
-    internal sealed record TownReturn(SelectedSessionIdentity Session, SelectCharacterResult Snapshot, bool OwnState)
-        : ManagedEventClientContext(Session, Snapshot.World.PreparedAt, ManagedEventClientMoment.TownReturn);
+    internal sealed record TownReturn(SelectedSessionIdentity Session, TownReturnView Snapshot, bool OwnState)
+        : ManagedEventClientContext(Session, Snapshot.PreparedAt, ManagedEventClientMoment.TownReturn);
 
     internal sealed record TownAreaEntering(SelectedSessionIdentity Session, DateTimeOffset At, byte TownId, byte AreaId)
         : ManagedEventClientContext(Session, At, ManagedEventClientMoment.TownAreaEntering);

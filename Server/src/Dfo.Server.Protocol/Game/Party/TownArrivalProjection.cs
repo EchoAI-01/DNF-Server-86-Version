@@ -56,7 +56,7 @@ internal static class TownArrivalProjection
         return entries.Select(entry =>
         {
             ArgumentNullException.ThrowIfNull(entry);
-            return new TownReturnRequest(entry.Session, entry.Runtime.World.Channel.ChannelId, entry.Position);
+            return new TownReturnRequest(entry.Session, entry.Runtime.ChannelId, entry.Position);
         }).ToArray();
     }
 
@@ -189,7 +189,7 @@ internal static class TownArrivalProjection
             && own.SharesTownPresence
             && peerSessions.Length > 0)
         {
-            var newcomer = TownReturnProjection.Participant(admission.Entry.Runtime, own.Position);
+            var newcomer = admission.Entry.Runtime.Display.At(own.Position);
             // A return can carry a character snapshot captured before dungeon exit.
             if (newcomer.Public.Identity is { } identity)
             {

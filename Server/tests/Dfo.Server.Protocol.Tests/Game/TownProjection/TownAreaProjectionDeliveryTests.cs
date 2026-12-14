@@ -596,6 +596,95 @@ public sealed class TownAreaProjectionDeliveryTests
     }
 
     [Fact]
+    public async Task Display_fragments_invalidate_independently_only_after_commit()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var slot = new TownDisplaySlot();
+            var scope = TestRequired.TransactionScope();
+            var at = DateTimeOffset.FromUnixTimeSeconds(1000);
+            var gearLoads = 0;
+            var petLoads = 0;
+            async Task Read()
+            {
+                await slot.Equipment.ReadAsync(at, () =>
+                {
+                    gearLoads++;
+                    return ValueTask.FromResult<IReadOnlyList<Dfo.Server.Data.Inventory.InventoryItemState>>([]);
+                });
+                await slot.Pets.ReadAsync(at, () =>
+                {
+                    petLoads++;
+                    return ValueTask.FromResult<IReadOnlyList<CharacterPetRuntimeState>>([]);
+                });
+            }
+
+            await Read();
+            await using (var rollback = scope.Begin())
+                slot.InvalidateOnCommit(rollback.Transaction, DisplayChanges.All);
+            await using (var write = scope.Begin())
+            {
+                slot.InvalidateOnCommit(write.Transaction, DisplayChanges.Pets);
+                await Read();
+                Assert.Equal((1, 1), (gearLoads, petLoads));
+                await write.CommitAsync(default);
+            }
+            await Read();
+            Assert.Equal((1, 2), (gearLoads, petLoads));
+            slot.Invalidate(DisplayChanges.Equipment);
+            await Read();
+            Assert.Equal((2, 2), (gearLoads, petLoads));
+            at = at.AddSeconds(5);
+            await Read();
+            Assert.Equal((3, 3), (gearLoads, petLoads));
+        });
+    }
+
+    [Fact]
+    public async Task Rebuilding_a_visit_does_not_extend_an_older_fragments_expiry()
+    {
+        var slot = new TownDisplaySlot();
+        var view = Entry(Session(1, "owner"), 100);
+        var display = TownParticipantEntryState.From(view, view.Character.Position) with
+        {
+            Equipment = [],
+            Public = view.CharacterEntry.Public with
+            {
+                HasPrivateStorePermission = false, TownDisguise = null,
+                Extras = view.CharacterEntry.Public.Extras with { NameTagExpireTime = 0 },
+            },
+        };
+        var at = DateTimeOffset.FromUnixTimeSeconds(1000);
+        await slot.Pets.ReadAsync(at, () => ValueTask.FromResult(display.Pets));
+        slot.LeaveVisit();
+        var reads = 0;
+        ValueTask<TownParticipantEntryState> Read()
+        {
+            reads++;
+            return ValueTask.FromResult(display);
+        }
+        await slot.ReadAsync(at.AddSeconds(3), Read);
+        await slot.ReadAsync(at.AddSeconds(4), Read);
+        Assert.Equal(1, reads);
+        await slot.ReadAsync(at.AddSeconds(5), Read);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public async Task Late_fragment_read_cannot_overwrite_a_newer_generation()
+    {
+        var fragment = new TownDisplaySlot.Fragment<string>();
+        var at = DateTimeOffset.UnixEpoch;
+        var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayed = fragment.ReadAsync(at, () => new(gate.Task));
+        fragment.Invalidate();
+        Assert.Equal("new", await fragment.ReadAsync(at, () => new("new")));
+        gate.SetResult("old");
+        await delayed;
+        Assert.Equal("new", await fragment.ReadAsync(at, () => throw new InvalidOperationException()));
+    }
+
+    [Fact]
     public async Task Display_follows_motion_but_never_a_rollback_or_an_old_visit()
     {
         await TestGameplay.RunAsync(async () =>
@@ -637,7 +726,7 @@ public sealed class TownAreaProjectionDeliveryTests
             locations.Depart(owner, TownAreaDepartureReason.DungeonEntry);
             locations.Arrive(owner, area, moved.Position, true);
             Assert.Null(await views.TryLoadTownAsync(moved, default));
-            Assert.NotSame(slot, locations.DisplayOf(owner));
+            Assert.Same(slot, locations.DisplayOf(owner));
             Assert.NotNull(await views.TryLoadTownAsync(locations.StandingOf(owner)!, default));
             Assert.Equal(4, data.Loads);
         });
