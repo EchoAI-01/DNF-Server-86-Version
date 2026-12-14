@@ -27,6 +27,8 @@ public sealed record CeraShopQuote(ImmutableArray<int> ProductIds, ImmutableArra
     public ImmutableArray<Dfo.Server.Data.Characters.SkillBuildId> SkillBuilds { get; init; } = [];
     public ImmutableArray<int> RequiredClientEvents { get; init; } = [];
     public ImmutableArray<int> PurchaseGroupIds { get; init; } = [];
+    /// <summary>Total revival coins credited directly to virtual resource slot Main/1.</summary>
+    public int ReviveCoins { get; init; }
 }
 public sealed record CeraShopRestrictionPlanningResult(CeraShopRejection Rejection, IReadOnlyList<DomainEffect>? Effects, string? Detail);
 public sealed record CeraShopSubscriptionGrant(PremiumServiceType Service, TimeSpan Duration);

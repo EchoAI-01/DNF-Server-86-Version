@@ -55,6 +55,20 @@ internal sealed class PvfItemPlacementDefinitionSource(
             var archive = provider.Archive;
             Index(archive);
 
+            // stackable/coin.stk declares [etc] 0, which otherwise falls through to Consumable;
+            // revival coins are a virtual resource stored at Main slot 1.
+            if (itemId == 1 && _stackables.ContainsKey(itemId))
+            {
+                var coinPlacement = new ItemPlacement(0, int.MaxValue,
+                    new(BusinessInventorySpace.VirtualResource, 1, 1))
+                {
+                    WorldClass = ItemWorldClass.Interchangeable,
+                    ItemId = itemId,
+                };
+                _cache[itemId] = coinPlacement;
+                return ValueTask.FromResult<ItemPlacement?>(coinPlacement);
+            }
+
             var metadata = PvfEntryLifecycleContentSource.ResolveItemMetadataFor(
                 archive, itemId, _stackables, _equipment);
 

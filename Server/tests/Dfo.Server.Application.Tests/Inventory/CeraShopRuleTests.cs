@@ -177,4 +177,30 @@ public sealed class CeraShopRuleTests
         Assert.Equal(BusinessInventorySpace.QuickSlot, write.Slot.Space);
         Assert.Empty(held[BusinessInventorySpace.Consumable]);
     }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Revive_coin_product_quotes_virtual_coins_instead_of_physical_grants_and_blocks_gifts()
+    {
+        var content = new CeraShopTestContent();
+        content.Products[100003] = new(100003, 1, 100, "[coin]", new(0, 0, 7280, 0, []), false, false, false, [], "fixture");
+        content.Items[1] = new(1, "stackable/coin.stk", CeraShopItemKind.Stackable, 0, false, null, [], [], null, null, []);
+        content.Placements[1] = new(0, int.MaxValue, new(BusinessInventorySpace.VirtualResource, 1, 1))
+            { WorldClass = ItemWorldClass.Interchangeable, ItemId = 1 };
+
+        var rules = content.Rules();
+        var quote = await rules.QuoteAsync(
+            CeraShopTestContent.Input(CeraShopTestContent.Entry(100003), CeraShopTestContent.Entry(100003)),
+            85, CeraShopTestContent.Now, default);
+
+        Assert.Equal(CeraShopRejection.None, quote.Rejection);
+        Assert.NotNull(quote.Quote);
+        Assert.Equal(200, quote.Quote.ReviveCoins);
+        Assert.Empty(quote.Quote.Grants);
+
+        var gift = await rules.QuoteAsync(
+            new(0, 1, 0, [CeraShopTestContent.Entry(100003)]) { GiftRecipientName = "gift3"u8.ToArray() },
+            85, CeraShopTestContent.Now, default);
+        Assert.Equal(CeraShopRejection.UnsupportedProduct, gift.Rejection);
+    }
 }
