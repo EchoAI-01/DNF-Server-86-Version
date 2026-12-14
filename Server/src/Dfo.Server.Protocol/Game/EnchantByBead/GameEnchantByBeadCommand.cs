@@ -67,7 +67,8 @@ public sealed class GameEnchantByBeadCommandHandler(
             (unit, token) => enchant.EnchantAsync(session, bead, target, unit.Footprint, token), ct).ConfigureAwait(false);
         if (result.Receipt is not { } receipt)
         {
-            logger.LogDebug("ENCHANT_BY_BEAD rejected: {Reason}", result.Rejection);
+            logger.LogInformation("ENCHANT_BY_BEAD refused character={Character} bead={Bead} target={Target} reason={Reason}",
+                session.CharacterId.Value, bead, target, result.Rejection);
             await Reject(command.Dispatch, ct, ErrorCode(result.Rejection)).ConfigureAwait(false);
             return result;
         }
