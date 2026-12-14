@@ -690,6 +690,9 @@ public sealed class IllusionTowerProjectionConcurrencyTests
 
     private sealed class SameState : ICharacterStateProjectionDomainService
     {
+        public ValueTask<DungeonEntryView> RefreshDungeonAsync(DungeonEntryView view, CancellationToken token) =>
+            ValueTask.FromResult(view);
+
         public ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult result, CancellationToken cancellationToken) =>
             ValueTask.FromResult(result);
     }

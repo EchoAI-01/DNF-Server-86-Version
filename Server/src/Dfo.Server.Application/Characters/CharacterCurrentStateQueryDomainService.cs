@@ -7,6 +7,7 @@ using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.Inventory;
+using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Events;
 using Dfo.Server.Data.Game;
@@ -55,6 +56,36 @@ internal sealed class CharacterCurrentStateQueryDomainService(
             throw new InvalidDataException("The selected character no longer occupies its roster slot.");
         character = character with { Position = position };
         return (roster, character);
+    }
+
+    public async ValueTask<DungeonEntryView> ReadDungeonAsync(SelectedSessionIdentity session, bool includeSupport,
+        CancellationToken token)
+    {
+        var position = onlineCharacters.PositionOf(session)
+            ?? throw new InvalidDataException("The selected character has no live position.");
+        var (roster, character) = await SelectedAsync(session, position, token).ConfigureAwait(false);
+        var channel = await channels.ResolveAsync(session.ListenerPort, token).ConfigureAwait(false);
+        var equipment = await inventories.ReadEquipmentAsync(session.AccountId, session.CharacterId, token)
+            .ConfigureAwait(false);
+        var entry = await entries.LoadAsync(session.AccountId, session.CharacterId, token).ConfigureAwait(false);
+        entry = CharacterStateProjection.CompleteRuntimeIdentityProjection(entry,
+            dungeonParticipation.Find(session.CharacterId) is not null);
+        var now = timeProvider.GetUtcNow();
+        equipment = await SupportCreatureMarkerProjection.CompleteEquipmentAsync(equipment, rules, now, token)
+            .ConfigureAwait(false);
+        entry = CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, character, entry, equipment);
+        entry = await CompleteSkillsAsync(session, character, entry, channel.CharacterSkillGroup, token).ConfigureAwait(false);
+
+        IReadOnlyList<AccountCharacterRelationEntryState> relations = [];
+        if (includeSupport)
+        {
+            var account = await accounts.LoadAsync(session.AccountId, token).ConfigureAwait(false);
+            account = await strikerSelections.CompleteEntryAsync(roster, session.CharacterId, account, now, token)
+                .ConfigureAwait(false);
+            relations = account.Relations.CharacterRelations.Where(x => x.OwnerCharacterId == session.CharacterId).ToArray();
+        }
+        return new(character, entry.Public with { TownDisguise = disguises.ActiveDisguiseOf(session, now) },
+            entry.Skills, channel.CharacterSkillGroup, equipment, entry.Progression.Dungeons, relations, now);
     }
 
     public async ValueTask<TownParticipantEntryState> ReadTownAsync(SelectedSessionIdentity session,
@@ -128,23 +159,8 @@ internal sealed class CharacterCurrentStateQueryDomainService(
                     .ConfigureAwait(false)),
             PersistsPosition: !channel.IsTransient,
             SkillGroup: channel.CharacterSkillGroup);
-        if (channelPolicy.SkillGroup != SkillGroup.Pve)
-        {
-            var profile = await skillState.ReadAsync(session.CharacterId, cancellationToken, channelPolicy.SkillGroup)
-                .ConfigureAwait(false) ?? throw new InvalidDataException("Character skills are unavailable.");
-            var builds = await skillState.BuildsAsync(session.CharacterId, cancellationToken, channelPolicy.SkillGroup)
-                .ConfigureAwait(false);
-            characterEntry = characterEntry with
-            {
-                Public = characterEntry.Public with
-                {
-                    Extras = characterEntry.Public.Extras with { SkillTreeIndex = builds.SkillTreeIndex },
-                },
-                Skills = characterEntry.Skills with { Pages = profile.Pages },
-            };
-        }
-        characterEntry = await CharacterStateProjection.CompleteSkillProjectionAsync(
-            character, characterEntry, rules, cancellationToken).ConfigureAwait(false);
+        characterEntry = await CompleteSkillsAsync(session, character, characterEntry, channelPolicy.SkillGroup,
+            cancellationToken).ConfigureAwait(false);
         var adjacentState = await adjacent.LoadAsync(
             new SessionAdjacentSubject(session.CharacterId, session.AccountId, channel,
                 position.TownId, position.AreaId), cancellationToken).ConfigureAwait(false);
@@ -163,5 +179,27 @@ internal sealed class CharacterCurrentStateQueryDomainService(
             await events.ReadAtAsync(session.AccountId, readAt, cancellationToken).ConfigureAwait(false),
             await epicBook.GetBalancesAsync(session.AccountId, cancellationToken).ConfigureAwait(false))
         { CollectionBoxes = await collections.ReadAsync(session.CharacterId, cancellationToken).ConfigureAwait(false) };
+    }
+
+    private async ValueTask<CharacterEntryState> CompleteSkillsAsync(SelectedSessionIdentity session,
+        ActiveCharacterState character, CharacterEntryState characterEntry, SkillGroup group, CancellationToken cancellationToken)
+    {
+        if (group != SkillGroup.Pve)
+        {
+            var profile = await skillState.ReadAsync(session.CharacterId, cancellationToken, group)
+                .ConfigureAwait(false) ?? throw new InvalidDataException("Character skills are unavailable.");
+            var builds = await skillState.BuildsAsync(session.CharacterId, cancellationToken, group)
+                .ConfigureAwait(false);
+            characterEntry = characterEntry with
+            {
+                Public = characterEntry.Public with
+                {
+                    Extras = characterEntry.Public.Extras with { SkillTreeIndex = builds.SkillTreeIndex },
+                },
+                Skills = characterEntry.Skills with { Pages = profile.Pages },
+            };
+        }
+        return await CharacterStateProjection.CompleteSkillProjectionAsync(
+            character, characterEntry, rules, cancellationToken).ConfigureAwait(false);
     }
 }

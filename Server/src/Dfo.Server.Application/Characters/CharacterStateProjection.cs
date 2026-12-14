@@ -39,10 +39,16 @@ internal static class CharacterStateProjection
     internal static CharacterEntryState CompleteAppearanceProjection(ICharacterAppearanceRuleService appearance,
         ActiveCharacterState character, CharacterEntryState entry, IReadOnlyList<InventoryItemState> equipment)
     {
+        return entry with { Public = CompleteAppearanceProjection(appearance, character, entry.Public, equipment) };
+    }
+
+    internal static CharacterPublicEntryState CompleteAppearanceProjection(ICharacterAppearanceRuleService appearance,
+        ActiveCharacterState character, CharacterPublicEntryState state, IReadOnlyList<InventoryItemState> equipment)
+    {
         var display = appearance.Resolve(
             new(CharacterCareer.FromPacked(character.Identity.Job, character.Identity.GrowType)), equipment,
-            new(null, checked((byte)entry.Public.VisibilityBits)));
-        return entry with { Public = entry.Public with { Display = display, CloneTitleItemId = display.TitleAppearanceItemId } };
+            new(null, checked((byte)state.VisibilityBits)));
+        return state with { Display = display, CloneTitleItemId = display.TitleAppearanceItemId };
     }
 
     internal static async ValueTask<CharacterRosterEntryState> BuildRosterEntryAsync(

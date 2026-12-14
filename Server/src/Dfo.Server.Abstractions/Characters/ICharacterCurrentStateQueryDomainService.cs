@@ -6,6 +6,10 @@ namespace Dfo.Server.Abstractions.Characters;
 /// <summary>Reads current character facts and live position, without login preparation or placement.</summary>
 public interface ICharacterCurrentStateQueryDomainService
 {
+    async ValueTask<DungeonEntryView> ReadDungeonAsync(SelectedSessionIdentity session, bool includeSupport,
+        CancellationToken token) =>
+        DungeonEntryView.From(await ReadAsync(session, token).ConfigureAwait(false), includeSupport);
+
     async ValueTask<TownParticipantEntryState> ReadTownAsync(SelectedSessionIdentity session,
         Dfo.Server.Data.Characters.CharacterPositionState position, CancellationToken token) =>
         TownParticipantEntryState.From(await ReadAsync(session, token).ConfigureAwait(false), position);

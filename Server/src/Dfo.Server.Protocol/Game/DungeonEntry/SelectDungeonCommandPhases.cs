@@ -32,9 +32,8 @@ internal sealed partial class DungeonEntryCoordinator
         CancellationToken cancellationToken)
     {
         var session = sessions.FindByConnection(context.Connection.ConnectionId);
-        var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (session is null || result is null)
+        // Load the requester with the cohort, after the entry route is known.
+        if (session is null || !sessions.IsInWorld(session))
         {
             logger.LogWarning(
                 "Select dungeon {ConnectionId}: no published session, ignoring dungeon {DungeonId}",
@@ -141,7 +140,7 @@ internal sealed partial class DungeonEntryCoordinator
             return;
         }
 
-        await EnterOrdinaryAsync(execution, context.Connection.ConnectionId, session, result, roster, message, facts, raidChannel,
+        await EnterOrdinaryAsync(execution, context.Connection.ConnectionId, session, roster, message, facts, raidChannel,
             cancellationToken).ConfigureAwait(false);
     }
 

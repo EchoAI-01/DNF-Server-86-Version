@@ -426,6 +426,14 @@ public sealed class DungeonDepartureCommandFinishCharacterizationTests
         private sealed class Refresh(FailingRefresh owner, IServiceProvider provider, ICharacterStateProjectionDomainService inner)
             : ICharacterStateProjectionDomainService
         {
+            public ValueTask<DungeonEntryView> RefreshDungeonAsync(DungeonEntryView view, CancellationToken token)
+            {
+                if (!owner.Armed) return inner.RefreshDungeonAsync(view, token);
+                owner.Armed = false;
+                owner.BeforeFailure?.Invoke(provider);
+                throw new InvalidOperationException("Characterization: the entry delivery preparation failed.");
+            }
+
             public ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult result, CancellationToken cancellationToken)
             {
                 if (!owner.Armed) return inner.RefreshAsync(result, cancellationToken);

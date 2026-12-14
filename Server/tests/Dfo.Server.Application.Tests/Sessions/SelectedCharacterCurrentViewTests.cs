@@ -60,6 +60,27 @@ public sealed class SelectedCharacterCurrentViewTests
     }
 
     [Fact]
+    public async Task Dungeon_read_rejects_a_replacement_during_load_and_skips_departed_sessions()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var sessions = TestSessions.Directory(out var state);
+            var query = new FixedQuery { HoldNextRead = true };
+            var views = new SelectedCharacterCurrentViewDomainService(sessions, query,
+                new OnlineCharacterLocationDomainService(), TestRequired.TransactionScope(), TimeProvider.System);
+            var old = sessions.InWorld(state, new AccountId(7), new CharacterId(70), "old");
+            var pending = views.TryLoadDungeonAsync(old, includeSupport: true, default).AsTask();
+            await query.Started.Task;
+            sessions.InWorld(state, old.AccountId, old.CharacterId, "replacement");
+            query.Release();
+
+            Assert.Null(await pending);
+            Assert.Null(await views.TryLoadDungeonAsync(old, includeSupport: false, default));
+            Assert.Equal(1, query.Loads);
+        });
+    }
+
+    [Fact]
     public void LateVitalCleanupDoesNotEraseTheReplacement()
     {
         TestGameplay.Run(() =>
@@ -100,6 +121,13 @@ public sealed class SelectedCharacterCurrentViewTests
                 await released.Task.WaitAsync(cancellationToken);
             }
             return new SelectCharacterResult(null!, null!, null!, null!, null!, null!, null!);
+        }
+
+        public async ValueTask<DungeonEntryView> ReadDungeonAsync(
+            SelectedSessionIdentity session, bool includeSupport, CancellationToken token)
+        {
+            await ReadAsync(session, token);
+            return new(null!, null!, null!, SkillGroup.Pve, [], [], [], default);
         }
 
         public void Release() => released.SetResult();

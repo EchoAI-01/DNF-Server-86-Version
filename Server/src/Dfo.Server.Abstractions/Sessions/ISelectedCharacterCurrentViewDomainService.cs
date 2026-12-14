@@ -10,6 +10,13 @@ public interface ISelectedCharacterCurrentViewDomainService
     ValueTask<SelectCharacterResult?> TryLoadAsync(
         SelectedSessionIdentity session, CancellationToken cancellationToken);
 
+    async ValueTask<DungeonEntryView?> TryLoadDungeonAsync(SelectedSessionIdentity session, bool includeSupport,
+        CancellationToken token)
+    {
+        var view = await TryLoadAsync(session, token).ConfigureAwait(false);
+        return view is null ? null : DungeonEntryView.From(view, includeSupport);
+    }
+
     /// <summary>Only the public display of an exact town occupant, at the captured position.</summary>
     async ValueTask<TownParticipantEntryState?> TryLoadTownAsync(TownAreaMember member, CancellationToken token)
     {
