@@ -151,6 +151,8 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 | `ProjectAsync<TNotification>` | 在当前作业内即时组装协议投影并登记发件箱；**禁止在未提交可写事务内调用** | 登录、队伍、库存等即时投影 |
 
 - **受众以角色表达**：`NotificationAudience` 隔离领域与连接，领域服务不得为扇出通知去查目标角色的 `ConnectionId`（操作主体自身离开通知除外）。通知处理器只读，仅允许注入 `*DomainService`（由 `NotificationHandlerArchitectureTests` 守护），且必须在 `ProtocolModule` 注册并加入 `AddNotificationCatalog`。
+- **持久化事件的关注条件**：注册时默认接收该类型全部事件。需要按内容选择时，多个订阅共享同一个静态 `DomainEventKey<TEvent, TKey>`，在 `AddDomainSubscriber` 上用 `interest: key.In(...)` 声明值集合。启动时建立类型和字段值索引，发布时每个共享键只提取一次。同一订阅的多个值是并集，复合条件用元组或分类值表示。键只能读取事件本身的稳定事实，不查数据库或可变角色状态。无法证明可以跳过的事件保留全类型订阅，消费端仍验证业务条件。
+- **投递与唤醒**：即使未命中订阅也保留事件。只为命中的订阅生成投递记录，同一事务内对订阅组取并集，提交后每组唤醒一次，回滚不唤醒。合并信号不合并可靠投递。启动恢复、到期重试和定时扫描仍覆盖每个订阅组，已有投递按落库的订阅 ID 处理，不重新套用发布时的关注条件。
 - **唯一通关领域事件**：`DungeonClearSettled`（`dungeon.clear-settled`）在通关发放事务内记录，每日挑战与各托管活动通过 `ManagedEventClearProgressSubscriber<TEvent>` 独立事务幂等消费。
 - **离开通知段序**：`SessionDepartureNoticeSegments.Ordered` 依次为 属主必达段 → 专家商店访客 → 城镇同区 → 队伍 → 攻坚 → 对话 → 好友 → 最近队友 → 公会 → 通用段（仅属主段 `Required`，其余 `BestEffort`）。
 

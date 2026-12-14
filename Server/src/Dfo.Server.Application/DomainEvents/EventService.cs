@@ -29,7 +29,7 @@ internal sealed class EventService(DomainEventRegistry registry, IServiceProvide
         var batch = transaction.Enlist(BatchIdentity, () => new EventBatch(chains));
         var item = new StoredDomainEvent(Guid.NewGuid(), batch.Id, clock.GetUtcNow(), instance.Id,
             type.Name, type.Version, type.Serialize(payload));
-        var targets = registry.SubscribersFor(typeof(TEvent))
+        var targets = registry.SubscribersFor(payload)
             .Select(r => new DomainEventDeliveryTarget(r.SubscriberId, r.CoalescingKey(payload))).ToArray();
         await services.GetRequiredService<IDomainEventPersistence>()
             .AppendAsync(item, targets, cancellationToken).ConfigureAwait(false);
@@ -39,7 +39,18 @@ internal sealed class EventService(DomainEventRegistry registry, IServiceProvide
         {
             foreach (var target in targets) batch.Record(item.EventId, target.SubscriberId, publisher);
         }
-        transaction.RegisterAfterCommit(WakeupIdentity, _ => { wakeups.WakeAll(); return ValueTask.CompletedTask; });
+        // The transaction replaces callbacks sharing a key. Accumulate the union across all facts,
+        // including publications outside a gameplay job, without coalescing the deliveries themselves.
+        if (targets.Length != 0)
+        {
+            if (batch.Subscribers.Count == 0)
+                transaction.RegisterAfterCommit(WakeupIdentity, _ =>
+                {
+                    foreach (var id in batch.Subscribers) wakeups.Wake(id);
+                    return ValueTask.CompletedTask;
+                });
+            foreach (var target in targets) batch.Subscribers.Add(target.SubscriberId);
+        }
         return item.EventId;
     }
 
@@ -93,6 +104,7 @@ internal sealed class EventService(DomainEventRegistry registry, IServiceProvide
     {
         private readonly List<(Guid EventId, string SubscriberId)> recorded = [];
         public Guid Id { get; } = Guid.NewGuid();
+        public HashSet<string> Subscribers { get; } = new(StringComparer.Ordinal);
         public bool CommitCanFail => false;
 
         public void Record(Guid eventId, string subscriberId, GameplayCallChain publisher)

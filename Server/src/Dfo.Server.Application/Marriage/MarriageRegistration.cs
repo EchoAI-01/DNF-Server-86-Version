@@ -17,6 +17,11 @@ namespace Dfo.Server.Application.Marriage;
 /// <summary>What the Marriage domain registers; called once from <see cref="Dfo.Server.Application.ApplicationModule"/>.</summary>
 internal static class MarriageRegistration
 {
+    private enum BossClear { None, PartyOfTwo, Other }
+    private static readonly DomainEventKey<DungeonMapCleared, BossClear> BossRoom = new(clear =>
+        !clear.IsBossRoom || clear.RunId.Value == Guid.Empty ? BossClear.None
+        : clear.Participants is { IsDefault: false, Length: 2 } ? BossClear.PartyOfTwo : BossClear.Other);
+
     internal static IServiceCollection AddMarriage(this IServiceCollection services, IConfiguration configuration)
     {
         var proposalTimeoutSeconds = configuration.GetValue<int>("Marriage:ProposalTimeoutSeconds", 60);
@@ -47,7 +52,9 @@ internal static class MarriageRegistration
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageCapsuleDomainService>(sp => sp.GetRequiredService<Dfo.Server.Application.Marriage.MarriageDomainService>());
         services.AddDomainEvent<Dfo.Server.Abstractions.Marriage.MarriageCapsuleEnergyChanged>("marriage.capsule-energy", 1);
         services.AddDomainEvent<Dfo.Server.Abstractions.Marriage.MarriageCapsuleGiftChanged>("marriage.capsule-gift", 1);
-        services.AddDomainSubscriber<DungeonMapCleared, Dfo.Server.Application.Marriage.CapsuleClearSubscriber>("marriage.capsule-clear", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
+        services.AddDomainSubscriber<DungeonMapCleared, Dfo.Server.Application.Marriage.CapsuleClearSubscriber>("marriage.capsule-clear",
+            Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable,
+            interest: BossRoom.In(BossClear.PartyOfTwo, BossClear.Other));
         services.TryAddSingleton<Dfo.Server.Application.Marriage.HousingState>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageHousingSessionDomainService>(sp => sp.GetRequiredService<Dfo.Server.Application.Marriage.HousingState>());
         services.AddSessionDepartureParticipant<MarriageHousingDepartureParticipant>();
@@ -67,7 +74,8 @@ internal static class MarriageRegistration
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageCoupleDomainService>(sp => sp.GetRequiredService<Dfo.Server.Application.Marriage.MarriageDomainService>());
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageVenueDomainService>(sp => sp.GetRequiredService<Dfo.Server.Application.Marriage.MarriageDomainService>());
         services.AddDomainSubscriber<DungeonMapCleared, Dfo.Server.Application.Marriage.MarriageTrialClearSubscriber>(
-            "quest.wedding-trial", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
+            "quest.wedding-trial", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable,
+            interest: BossRoom.In(BossClear.PartyOfTwo));
         return services;
     }
 }
