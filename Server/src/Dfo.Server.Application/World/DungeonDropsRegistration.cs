@@ -79,6 +79,7 @@ internal static class DungeonDropsRegistration
         services.TryAddSingleton<IMonsterDropDomainService>(services =>
             services.GetRequiredService<MonsterDropDomainService>());
         services.TryAddSingleton<IQuestEnemyDropDomainService, QuestEnemyDropDomainService>();
+        services.TryAddSingleton<IDungeonQuestDropCapture, QuestEnemyDropDomainService>();
         services.TryAddSingleton<IQuestEnemyDropRuleService, QuestEnemyDropRuleService>();
         return services;
     }

@@ -337,6 +337,58 @@ public sealed class QuestEnemyDropDomainServiceTests
             new Dictionary<int, long> { [10149163] = 15 }, adjustment));
     }
 
+    [Theory]
+    [InlineData(false, 145)]
+    [InlineData(true, 144)]
+    public async Task Empty_or_unrelated_quest_log_skips_inventory(bool carriesQuest, int dungeon)
+    {
+        var f = Build(DungeonRunPurpose.Ordinary, dungeonId: dungeon, carriesQuest: carriesQuest);
+        var plan = await f.Service.CaptureAsync(f.Run.Participants[0], dungeon, f.Run.Difficulty, default);
+        var player = new MonsterDropParticipant(Account, Leader);
+        Assert.Empty(plan.Draw(QuestEnemyDropRequest.FromMonster(Kill(f.Run, 65601)), player));
+        Assert.Equal(0, f.Bag.Reads);
+    }
+
+    [Fact]
+    public async Task Entry_allowance_is_shared_across_rooms_but_only_committed_grants_spend_it()
+    {
+        var f = Build(DungeonRunPurpose.Ordinary, held: 14, memberCarriesQuest: true);
+        var plan = await f.Service.CaptureAsync(f.Run.Participants[0], 145, f.Run.Difficulty, default);
+        var other = await f.Service.CaptureAsync(f.Run.Participants[1], 145, f.Run.Difficulty, default);
+        var player = new MonsterDropParticipant(Account, Leader);
+        var request = QuestEnemyDropRequest.FromMonster(Kill(f.Run, 65601));
+        var drop = Assert.Single(plan.Draw(request, player));
+        Assert.True(plan.Protects(drop.ItemId));
+        Assert.False(plan.Protects(999));
+        Assert.Single(plan.Draw(request, player));
+        await TestGameplay.RunAsync(async () =>
+        {
+            var scope = TestRequired.TransactionScope();
+            await using (var rollback = scope.Begin())
+            {
+                Assert.Equal(1, plan.Reserve(scope.Current!, drop, 2));
+                Assert.Equal(0, plan.Reserve(scope.Current!, drop, 1));
+            }
+            Assert.Single(plan.Draw(request, player));
+            await using var commit = scope.Begin();
+            Assert.Equal(1, plan.Reserve(scope.Current!, drop, 1));
+            await commit.CommitAsync(default);
+        });
+        Assert.Empty(plan.Draw(request, player));
+        Assert.Single(other.Draw(request, new MonsterDropParticipant(new AccountId(8), Member)));
+        Assert.Equal(1, f.Bag.Reads);
+    }
+
+    [Fact]
+    public void Event_participants_do_not_serialize_run_local_quest_state()
+    {
+        var member = new DungeonRunParticipant(Account, Leader, 0, true) { QuestDrops = DungeonQuestDropPlan.Empty };
+        var payload = System.Text.Json.JsonSerializer.Serialize(member);
+        Assert.DoesNotContain("QuestDrops", payload);
+        Assert.Equal(member with { QuestDrops = null },
+            System.Text.Json.JsonSerializer.Deserialize<DungeonRunParticipant>(payload));
+    }
+
     private static Fixture Build(
         DungeonRunPurpose purpose,
         int dungeonId = 145,
@@ -367,7 +419,7 @@ public sealed class QuestEnemyDropDomainServiceTests
         var service = new QuestEnemyDropDomainService(
             new QuestEnemyDropRuleService(new QuestRules(definition), new PremiumServiceRuleService(new PremiumRules()),
                 new Placement(questItem)), logs, containers,
-            benefits ?? TestGameplayBenefits.Query<AccountId>());
+            benefits ?? TestGameplayBenefits.Query<AccountId>(), TestRequired.Absent<IItemDeliveryDomainService>());
         var layout = Layout(dungeonId, purpose);
         var run = new DungeonCellCreationContext(
             DungeonRunId.New(),
@@ -475,7 +527,12 @@ public sealed class QuestEnemyDropDomainServiceTests
         public bool IsRemovable => false;
 
         public ValueTask<IReadOnlyList<ItemReference>> GetAllAsync(
-            CancellationToken cancellationToken) => ValueTask.FromResult(this.items);
+            CancellationToken cancellationToken)
+        {
+            Reads++;
+            return ValueTask.FromResult(this.items);
+        }
+        public int Reads { get; private set; }
 
         public ValueTask<ItemReference?> GetAsync(int slotIndex, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

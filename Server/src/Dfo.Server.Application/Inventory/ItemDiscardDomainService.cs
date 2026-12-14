@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Abstractions.OnlineUsers;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Data.Inventory;
@@ -11,7 +12,8 @@ namespace Dfo.Server.Application.Inventory;
 internal sealed class ItemDiscardDomainService(
     ISelectedSessionDomainService sessions,
     IBusinessInventorySlotDomainService slots,
-    IItemDiscardRuleService rules, IItemLifecycleDomainService lifecycle) : IItemDiscardDomainService
+    IItemDiscardRuleService rules, IItemLifecycleDomainService lifecycle,
+    IDungeonRunQueryDomainService runs) : IItemDiscardDomainService
 {
     public async ValueTask<ItemDiscardResult> DiscardAsync(
         SelectedSessionIdentity session,
@@ -41,6 +43,10 @@ internal sealed class ItemDiscardDomainService(
         var itemRejection = rules.ValidateItem(item, itemId, count);
         if (itemRejection != ItemDiscardRejection.None)
             return new(itemRejection);
+
+        if (runs.Find(session.CharacterId)?.Participant?.QuestDrops is { } plan
+            && (slot.Space == BusinessInventorySpace.Quest || item.Type.HasFlag(ItemTraits.Quest) || plan.Protects(item.ItemId)))
+            return new(ItemDiscardRejection.CannotDiscard);
 
         var remaining = item.Count == count ? null : (item.Snapshot with { Count = item.Count - count }).ToCore();
         var taken = await bound!.Container.TakeAsync(item, count, cancellationToken).ConfigureAwait(false);

@@ -1,4 +1,6 @@
+using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Networking;
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Application.Dispatching;
@@ -54,8 +56,10 @@ public sealed class GiveUpQuestTests
             GameMessageMetadata.Empty, [0x20, 0x00, 0xF8]));
     }
 
-    [Fact]
-    public async Task A_successful_give_up_refreshes_the_carried_and_offer_lists()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Give_up_is_rejected_only_while_an_entry_plan_is_active(bool inDungeon)
     {
         await TestGameplay.RunAsync(async () =>
         {
@@ -82,11 +86,24 @@ public sealed class GiveUpQuestTests
             var sender = new RecordingSender();
             var sessions = new OneSession(session);
             var offers = new QuestOfferRefreshDomainService(content,new RecordingQuestLogs(),characters, query: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IQuestQueryDomainService>(), marriage: TestRequired.Absent<Dfo.Server.Abstractions.Marriage.IMarriageQuestDomainService>(), southern: TestRequired.Absent<Dfo.Server.Abstractions.World.ISouthernDaleQuestDomainService>(), crystalExchange: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IGiantDragonCrystalExchangeDomainService>());
+            var participant = new DungeonRunParticipant(session.AccountId, session.CharacterId, 0, true)
+                { QuestDrops = TestRequired.Absent<IDungeonQuestDropPlan>() };
+            var runs = TestRequired.Absent<IDungeonRunQueryDomainService>((_, _) => inDungeon
+                ? new DungeonRunState(new DungeonLayout(145, 0, 1, 1, default, default, 1, 1,
+                new Dictionary<MazeCell, DungeonCellDefinition>()), default, 1,
+                new HashSet<MazeCell>(), default, CurrentCellState: new(default, 1, 1, 0, [], []), Participant: participant) : null);
             await QuestProjectionDriver.GiveUp(
                 [sessions,currentViews,characters,new SuccessfulGiveUp(),sender,offers,SkillGrowthDirectDriver.Logger],
-                [sessions,currentViews,characters,new QuestProjectionDriver.ValueUnits<GiveUpQuestOutcome>(new(true,1016,new QuestProgressSnapshot([]))),new SkillGrowthDirectDriver.Outbox(sender),offers,SkillGrowthDirectDriver.Logger,null,null,null,TestRequired.NoStoryBooks],
+                [sessions,currentViews,characters,new QuestProjectionDriver.ValueUnits<GiveUpQuestOutcome>(new(true,1016,new QuestProgressSnapshot([]))),new SkillGrowthDirectDriver.Outbox(sender),offers,SkillGrowthDirectDriver.Logger,null,null,null,TestRequired.NoStoryBooks,runs],
                 new(new NetworkConnectionContext(session.ConnectionId,NetworkEndpointKind.Game,10011)),new GiveUpQuestRequest(GameMessageMetadata.Empty,1016));
 
+            if (inDungeon)
+            {
+                var rejection = Assert.IsType<GiveUpQuestAcknowledgement>(Assert.Single(sender.Sent));
+                Assert.False(rejection.GivenUp);
+                Assert.Equal(19, rejection.RefusalCode);
+                return;
+            }
             Assert.Equal([
                 typeof(GiveUpQuestAcknowledgement), typeof(AcceptedQuestProgressMessage),
                 typeof(AvailableQuestListMessage)

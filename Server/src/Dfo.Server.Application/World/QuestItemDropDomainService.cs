@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Data.Accounts;
@@ -8,7 +9,8 @@ using Dfo.Server.Data.Inventory;
 namespace Dfo.Server.Application.World;
 
 internal sealed class QuestItemDropDomainService(ICharacterQuestLogDomainService logs,
-    ICharacterContainerDomainService containers, IItemDeliveryDomainService delivery) : IQuestItemDropDomainService
+    ICharacterContainerDomainService containers, IItemDeliveryDomainService delivery,
+    IDungeonRunQueryDomainService runs, IDomainTransactionAccessor transactions) : IQuestItemDropDomainService
 {
     public async ValueTask<IReadOnlyList<ItemDeliveryAddition>> GrantAsync(
         AccountId accountId, CharacterId characterId, IReadOnlyList<RolledDrop>? loot,
@@ -19,6 +21,7 @@ internal sealed class QuestItemDropDomainService(ICharacterQuestLogDomainService
         if (candidates.Length == 0) return [];
         var active = (await logs.LogOf(accountId, characterId).CarriedAsync(cancellationToken).ConfigureAwait(false))
             .Select(x => x.QuestId).ToHashSet();
+        var plan = runs.Find(characterId)?.Participant?.QuestDrops;
         var additions = new List<ItemDeliveryAddition>();
         foreach (var drop in candidates)
         {
@@ -32,6 +35,9 @@ internal sealed class QuestItemDropDomainService(ICharacterQuestLogDomainService
                 .Where(x => x.ItemId == drop.ItemId).Sum(x => (long)x.Count)
                 + await delivery.PendingQuantityAsync(characterId, drop.ItemId, cancellationToken).ConfigureAwait(false);
             var count = checked((int)Math.Min(drop.Count, Math.Max(0, drop.GrantLimit - held)));
+            if (plan is not null && count > 0)
+                count = plan.Reserve(transactions.Current
+                    ?? throw new InvalidOperationException("Quest awards require a writable transaction."), drop, count);
             if (count <= 0) continue;
             var receipt = await delivery.GrantToInventoryAsync(accountId, characterId, [new(drop.ItemId, count)], "任务掉落奖励",
                 cancellationToken, mailOverflow: true).ConfigureAwait(false);

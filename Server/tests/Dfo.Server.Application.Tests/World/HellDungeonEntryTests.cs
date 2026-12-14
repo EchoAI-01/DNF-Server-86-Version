@@ -751,7 +751,8 @@ public sealed class HellDungeonEntryTests
         var visits = new DungeonVisitDomainService(structures, runs, new Selection(), new Cells(failureBoundary), fatigue, admission, luckyCharacters: new Dfo.Server.Application.Tests.Support.DungeonVisitTestFactory.NoLuckyCharacters(), fatigueCosts: Dfo.Server.Application.Tests.Support.DungeonVisitTestFactory.WithoutFatigueBenefits(fatigue), clock: TimeProvider.System, logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Dfo.Server.Application.World.DungeonVisitDomainService>.Instance, tower: TestRequired.Absent<Dfo.Server.Abstractions.World.IllusionTower.IIllusionTowerDomainService>(),
             ancientGate: DungeonVisitTestFactory.CreateAncientGateEntry(structures, f.Scope),
             captureMission: f.Services.GetRequiredService<ICaptureObjectMissionDomainService>(),
-            placements: new([], TimeProvider.System));
+            placements: new([], TimeProvider.System),
+            questDrops: TestRequired.Absent<IDungeonQuestDropCapture>());
         return (new HellDungeonEntryDomainService(new FaultingHellRules(RuleService(new Content { Rules = rules ?? Rules }), failureBoundary),
             structures, visits, admission, TestRequired.Absent<IDimensionDungeonDomainService>(),
             TestRequired.Absent<IPartyService>(), TestRequired.Absent<IPartyHellInterestDomainService>(), f.Scope,

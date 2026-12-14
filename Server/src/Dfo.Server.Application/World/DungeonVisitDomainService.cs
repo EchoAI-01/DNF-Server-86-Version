@@ -27,7 +27,8 @@ internal sealed class DungeonVisitDomainService(
     ICharacterFatigueDomainService fatigue, IDungeonAdmissionDomainService admission,
     IIllusionTowerDomainService tower, ILuckyDungeonEntryBenefits luckyCharacters, DungeonFatigueCosts fatigueCosts, TimeProvider clock,
     ILogger<DungeonVisitDomainService> logger, AncientGateEntryDomainService ancientGate,
-    ICaptureObjectMissionDomainService captureMission, DungeonPlacementDomainService placements) : IDungeonVisitDomainService
+    ICaptureObjectMissionDomainService captureMission, DungeonPlacementDomainService placements,
+    IDungeonQuestDropCapture questDrops) : IDungeonVisitDomainService
 {
     private readonly ILogger<DungeonVisitDomainService> logger = logger;
     public bool DefersSelectionState(byte characterLevel, bool tutorialCompleted = false) =>
@@ -134,6 +135,17 @@ internal sealed class DungeonVisitDomainService(
         if (participants.Any(participant => participant.BurnsFatigue))
             participants = participants.Select(participant => participant with { BurnsFatigue = burning.Contains(participant.CharacterId) })
                 .ToArray();
+        if (layout.Mode == DungeonRunMode.Ordinary)
+        {
+            var entrants = participants.ToArray();
+            for (var i = 0; i < entrants.Length; i++)
+            {
+                var plan = await questDrops.CaptureAsync(entrants[i], layout.DungeonId, difficulty, cancellationToken)
+                    .ConfigureAwait(false);
+                entrants[i] = entrants[i] with { QuestDrops = plan };
+            }
+            participants = entrants;
+        }
         var initialCell = await cells.CreateAsync(
             new DungeonCellCreationContext(
                 runId,

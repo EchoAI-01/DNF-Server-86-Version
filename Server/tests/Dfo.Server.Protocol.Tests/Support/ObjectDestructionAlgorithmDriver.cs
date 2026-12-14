@@ -28,7 +28,7 @@ internal sealed class ObjectDestructionAlgorithmDriver(IDungeonRunDomainService 
 {
     private readonly GameMonsterDeathCommandHandler command = ProtocolAlgorithmFixture.Create<GameMonsterDeathCommandHandler>(
         sessions, runs, new NoProjectionOutbox(), TimeProvider.System, ProtocolAlgorithmFixture.Create<Dfo.Server.Application.World.MonsterDeathDomainService>(
-            sessions, runs, new Dfo.Server.Application.World.QuestItemDropDomainService(logs, containers, items), progress));
+            sessions, runs, new Dfo.Server.Application.World.QuestItemDropDomainService(logs, containers, items, Dfo.Server.Testing.TestRequired.Unanswered<Dfo.Server.Abstractions.World.IDungeonRunQueryDomainService>(), Dfo.Server.Testing.TestRequired.TransactionScope()), progress));
 
     internal ValueTask<ObjectDestructionEffects> HandleAsync(CommandExecutionContext unused,ObjectDestructionFacts input,CancellationToken ct)=>
         command.DestroyObjectAsync(input.Session,input.RunId,input.RoomVersion,input.ObjectCode,input.Recipients,ct);

@@ -278,6 +278,14 @@ public sealed partial class DungeonCellFactoryTests
             // A caller cannot mutate the run through the unpublished seed's pending array.
             ((RolledDrop[])seed.Objects[0].PendingLoot)[0] = default;
             Assert.Equal(10149153, run.CurrentCellState.Objects[0].PendingLoot[0].ItemId);
+
+            questLoot.Requests.Clear();
+            var empty = members.Select(m => m with { QuestDrops = DungeonQuestDropPlan.Empty }).ToArray();
+            var noTasks = await factory.CreateAsync(new(DungeonRunId.New(), layout, cell, 123, 0,
+                DateTimeOffset.UnixEpoch, empty), CancellationToken.None);
+            Assert.Empty(questLoot.Requests);
+            Assert.Equal(3, noTasks.Objects.Count);
+            Assert.All(noTasks.Objects, obj => Assert.Empty(obj.PendingLoot));
         });
     }
 

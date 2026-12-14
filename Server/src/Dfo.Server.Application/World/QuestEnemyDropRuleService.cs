@@ -17,6 +17,14 @@ internal sealed class QuestEnemyDropRuleService(
         IReadOnlyList<int> questIds, IReadOnlyDictionary<int, long> held, bool hasQuestHelper,
         CancellationToken cancellationToken)
     {
+        var prepared = await PrepareAsync(questIds, hasQuestHelper, cancellationToken).ConfigureAwait(false);
+        return QuestMonsterDropRules.Draw(request, participant, prepared.Definitions, held,
+            new QuestHelperDropAdjustment(prepared.HelperItems, prepared.MinimumRates));
+    }
+
+    public async ValueTask<QuestDropRules> PrepareAsync(IReadOnlyList<int> questIds, bool hasQuestHelper,
+        CancellationToken cancellationToken)
+    {
         var definitions = new List<QuestDefinition>();
         foreach (var questId in questIds)
         {
@@ -24,17 +32,15 @@ internal sealed class QuestEnemyDropRuleService(
             if (await quests.FindAsync(questId, cancellationToken).ConfigureAwait(false) is { } definition)
                 definitions.Add(definition);
         }
-        QuestHelperDropAdjustment? adjustment = null;
+        var eligible = new HashSet<int>();
         if (hasQuestHelper)
         {
-            var eligible = new HashSet<int>();
             foreach (var itemId in definitions.SelectMany(q => q.EnemyRewardItems).Select(r => r.ItemId).Distinct())
             {
                 var placement = await placements.PlacementForAsync(itemId, cancellationToken).ConfigureAwait(false);
                 if (placement?.Destination.Space == BusinessInventorySpace.Quest) eligible.Add(itemId);
             }
-            adjustment = new(eligible, premiums.QuestHelperMinimumDropRates);
         }
-        return QuestMonsterDropRules.Draw(request, participant, definitions, held, adjustment);
+        return new(definitions, eligible, hasQuestHelper ? premiums.QuestHelperMinimumDropRates : []);
     }
 }

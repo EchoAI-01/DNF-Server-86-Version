@@ -138,6 +138,8 @@ public sealed record DungeonRunParticipant(
     byte Slot,
     bool IsLeader)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IDungeonQuestDropPlan? QuestDrops { get; init; }
     public bool IsLuckyCharacter { get; init; }
     public bool BurnsFatigue { get; init; }
 }

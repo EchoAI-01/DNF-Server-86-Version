@@ -32,6 +32,8 @@ code_roots:
   - Server/src/Dfo.Server.Abstractions/Content/QuestKillObjectives.cs
   - Server/src/Dfo.Server.Abstractions/Accounts/IQuestHelperPuppetDomainService.cs
   - Server/src/Dfo.Server.Abstractions/World/IQuestEnemyDropDomainService.cs
+  - Server/src/Dfo.Server.Abstractions/World/IDungeonQuestDropPlan.cs
+  - Server/src/Dfo.Server.Application/World/DungeonQuestDropPlan.cs
   - Server/src/Dfo.Server.Abstractions/World/IQuestHelperGroundBonusDomainService.cs
   - Server/src/Dfo.Server.Application/Quests
   - Server/src/Dfo.Server.Application/Accounts/QuestHelperPuppetDomainService.cs
@@ -139,6 +141,8 @@ PVF `[grade]` 映射为 `QuestGrade`（`QuestContent.cs`），服务端按分类
 - **`reward type = title` 承接**：称号型任务奖励不经普通背包重复发放，确认由称号簿映射规则承接后再允许完成；完成事件 `QuestCompleted` 驱动被动 `Title` 成就，再由 `AchievementCompleted` 解锁称号簿。
 - **任务敌人掉落（`IQuestEnemyDropDomainService`）**：
   - PVF `[monster reward item]`（7 字段，隐含 Monster）与 `[enemy reward item]`（8 字段：`敌人编号, 类型(Monster=1/APC=2/PassiveObject=3), 地下城, 难度, 物品, 次数, 概率%, 库存上限`）统一解析；重复声明以后者覆盖前者。
+  - 普通地下城（`DungeonRunMode.Ordinary`）在首房生成前按角色冻结已接任务、匹配本图和难度的物品初始数量及任务助手加成。初始数量包含默认背包或共享材料中的持有量和待发放数量。没有匹配物品时不扫描背包。计划仅随本次入场成员在内存中存活，不写入领域事件。塔和其他模式沿用实时读取。
+  - 持有计划期间拒绝主动放弃任务、丢弃任务栏物品及本图掉落计划涉及的材料。入场后新接任务下一场参与抽取。交任务后，实际发放仍校验任务是否有效。不同任务共用同物品的本场计数，各条掉落保留自身上限。预生成不扣额度，发放事务提交才更新计数，回滚不占用额度。
   - 每个有效任务独立抽取：筛候选 → 等概率选一条候选 → 执行 `Count` 次独立百分比抽取 → 全未命中直接结束（不重抽其他候选）→ 命中但已达库存上限则剔除候选重试剩余候选 → 未满按剩余空间与任务需求上限截断，生成归属该角色的直接任务物品奖励（不掉地面）。普通怪物与 APC 在房间生成时预生成，死亡事务复核归属与库存后直发入包。
 
 ### 3.5 主线任务完成券 (`CMD 0x0204`)
