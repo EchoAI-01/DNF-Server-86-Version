@@ -42,7 +42,8 @@ internal sealed class DungeonTownReturnProjection(ISelectedSessionDomainService 
         var admitted = await transit.ReturnToTownAsync(requests, ct).ConfigureAwait(false);
         var projected = await TownArrivalProjection.ProjectAsync(sessions, towns, views, outbox, weakness, true, projections,
             new PartyTownProjectionDelivery(parties, towns, sessions, projections, partyProjection),
-            townReturn, TownArrivalProjection.TownAdmissions(entries, requests, admitted), ct).ConfigureAwait(false);
+            townReturn, TownArrivalProjection.TownAdmissions(entries, requests, admitted), ct,
+            kind: TownArrivalKind.DungeonReturn).ConfigureAwait(false);
         return projected != 0;
     }
 }
