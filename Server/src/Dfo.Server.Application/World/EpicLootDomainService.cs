@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.World;
@@ -19,6 +20,7 @@ internal sealed class EpicLootDomainService(TimeProvider clock, EpicLootRuleServ
     public EpicLootOpening TryOpen(DungeonRunState run, SelectedSessionIdentity actor, ushort drop,
         IReadOnlyList<SelectedSessionIdentity> currentMembers)
     {
+        GameplayWriteAssertion.Writing(nameof(EpicLootDomainService) + "." + nameof(TryOpen));
         if (run.CurrentCellState.FindGroundItem(drop) is not { } item || !rules.CanRoute(item))
             return new(EpicLootOpeningStatus.OrdinaryPickup);
 
@@ -43,6 +45,7 @@ internal sealed class EpicLootDomainService(TimeProvider clock, EpicLootRuleServ
     public EpicLootChoice Choose(DungeonRunState run, SelectedSessionIdentity actor, bool need,
         IReadOnlyList<SelectedSessionIdentity> currentMembers)
     {
+        GameplayWriteAssertion.Writing(nameof(EpicLootDomainService) + "." + nameof(Choose));
         if (!active.TryGetValue(run.RunId, out var pending) || !pending.Members.Contains(actor))
             return new(false, null);
 
@@ -60,6 +63,7 @@ internal sealed class EpicLootDomainService(TimeProvider clock, EpicLootRuleServ
     public EpicLootSettlement? Advance(DungeonRunId runId, DungeonRunState? run,
         IReadOnlyList<SelectedSessionIdentity> currentMembers)
     {
+        GameplayWriteAssertion.Writing(nameof(EpicLootDomainService) + "." + nameof(Advance));
         if (!active.TryGetValue(runId, out var pending))
             return null;
         if (run is null || run.RoomVersion != pending.RoomVersion)

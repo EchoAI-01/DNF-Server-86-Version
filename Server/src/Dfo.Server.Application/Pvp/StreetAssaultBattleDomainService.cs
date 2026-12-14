@@ -29,6 +29,7 @@ internal sealed class StreetAssaultBattleDomainService(StreetAssaultProbes probe
 
     public StreetAssaultBattleEntry? Open(StreetAssaultInvitation invitation)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultBattleDomainService) + "." + nameof(Open));
         if (!Enabled || Find(invitation.Inviter) is not null || Find(invitation.Invitee) is not null
             || towns.Find(invitation.Inviter.CharacterId) is not { SharesTownPresence: true } a
             || towns.Find(invitation.Invitee.CharacterId) is not { SharesTownPresence: true } b || a.Area != b.Area
@@ -59,6 +60,7 @@ internal sealed class StreetAssaultBattleDomainService(StreetAssaultProbes probe
 
     public StreetAssaultBattleLoad? ReportLoad(SelectedSessionIdentity session)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultBattleDomainService) + "." + nameof(ReportLoad));
         if (!active.TryGetValue(session, out var state) || state.Finish is not null || !Playable(state)) return null;
         var inviter = state.Battle.Inviter.Session == session;
         if (inviter ? state.InviterLoaded : state.InviteeLoaded) return null;
@@ -74,6 +76,7 @@ internal sealed class StreetAssaultBattleDomainService(StreetAssaultProbes probe
 
     public StreetAssaultBattleFinish? ReportDeath(SelectedSessionIdentity session, byte attackerSeat)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultBattleDomainService) + "." + nameof(ReportDeath));
         if (!active.TryGetValue(session, out var state) || !state.Fighting || state.Finish is not null || !Playable(state))
             return null;
         var opponentSeat = session == state.Battle.Inviter.Session ? 1 : 0;
@@ -81,18 +84,25 @@ internal sealed class StreetAssaultBattleDomainService(StreetAssaultProbes probe
             ? Finish(state, StreetAssaultFinishReason.Defeat, session) : null;
     }
 
-    public StreetAssaultBattleFinish? Leave(SelectedSessionIdentity session) =>
-        active.TryGetValue(session, out var state) && state.Finish is null ? Finish(state, StreetAssaultFinishReason.Left) : null;
+    public StreetAssaultBattleFinish? Leave(SelectedSessionIdentity session)
+    {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultBattleDomainService) + "." + nameof(Leave));
+        return active.TryGetValue(session, out var state) && state.Finish is null ? Finish(state, StreetAssaultFinishReason.Left) : null;
+    }
 
     // A battle already finished but still waiting for its town return finishes as it was; only who goes back changes.
-    public StreetAssaultBattleFinish? Depart(SelectedSessionIdentity session) =>
-        active.TryGetValue(session, out var state) ? Finish(state, StreetAssaultFinishReason.Disconnected, leaving: session) : null;
+    public StreetAssaultBattleFinish? Depart(SelectedSessionIdentity session)
+    {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultBattleDomainService) + "." + nameof(Depart));
+        return active.TryGetValue(session, out var state) ? Finish(state, StreetAssaultFinishReason.Disconnected, leaving: session) : null;
+    }
 
     public IReadOnlyList<StreetAssaultBattle> Due() => active.Values.Distinct().Where(state => !Playable(state))
         .Select(state => state.Battle).ToArray();
 
     public StreetAssaultBattleFinish? Expire(StreetAssaultBattle battle)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultBattleDomainService) + "." + nameof(Expire));
         if (!active.TryGetValue(battle.Inviter.Session, out var state) || state.Battle != battle || Playable(state))
             return null;
         var reason = !battle.Sessions.All(sessions.IsInWorld) ? StreetAssaultFinishReason.Disconnected

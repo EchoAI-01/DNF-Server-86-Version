@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Abstractions.Networking;
@@ -129,8 +130,16 @@ internal sealed class StreetAssaultResultNotices(TimeProvider clock)
 {
     private readonly Dictionary<SelectedSessionIdentity, (string Text, DateTimeOffset Deadline)> pending = [];
 
-    internal void Put(SelectedSessionIdentity session, string text) => pending[session] = (text, clock.GetUtcNow().AddSeconds(5));
-    internal string? Take(SelectedSessionIdentity session) => pending.Remove(session, out var notice) ? notice.Text : null;
+    internal void Put(SelectedSessionIdentity session, string text)
+    {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultResultNotices) + "." + nameof(Put));
+        pending[session] = (text, clock.GetUtcNow().AddSeconds(5));
+    }
+    internal string? Take(SelectedSessionIdentity session)
+    {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultResultNotices) + "." + nameof(Take));
+        return pending.Remove(session, out var notice) ? notice.Text : null;
+    }
     internal SelectedSessionIdentity[] Due() => pending.Where(entry => entry.Value.Deadline <= clock.GetUtcNow())
         .Select(entry => entry.Key).ToArray();
 }

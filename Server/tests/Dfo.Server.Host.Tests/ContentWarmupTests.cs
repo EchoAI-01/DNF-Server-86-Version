@@ -37,7 +37,9 @@ public sealed partial class ContentWarmupTests
         "stackable-action-index", "teleport-consumable-index", "tutorial-rewards", "lucky-star-rental",
         "equipment-slot-index", "hell-dungeons", "lost-land-drops", "lost-land-consumable-index",
         "equipment-growth", "equipment-emancipate-index", "auction-item-index", "character-support-weapons",
-        "anton-raid", "anton-raid-rewards", "guild-compound", "guild-dungeons", "guild-economy",
+        "equipment-compound", "equipment-synthesizer", "avatar-conversion", "cargo-transport",
+        "creature-growth", "character-mood", "npc-favor", "avatar-disjoint",
+        "anton-raid", "anton-raid-rewards", "anton-conquest", "epic-piece-shop", "dungeon-secret-shop", "guild-compound", "guild-dungeons", "guild-economy",
         "guild-red-packets", "pvp-colosseum", "pvp-daily-missions",
     ];
 
@@ -137,6 +139,34 @@ public sealed partial class ContentWarmupTests
         [App("World.DimensionDungeonRuleService")] = Warmed<Abstractions.World.IDimensionDungeonRuleService>("startup: dimension dungeon content"),
         [App("World.IndependentDropRuleService")] = Warmed<IIndependentDropRuleService>("startup: independent drops"),
         [Infra("PvfEquipmentDefinitionSource")] = Warmed<IEquipmentDefinitionSource>("startup: equipment content index"),
+        [App("World.EpicPieceShopRuleService")] = Warmed<Dfo.Server.Application.World.EpicPieceShopRuleService>(),
+        [Infra("PvfAntonConquestContentSource")] = Warmed<Abstractions.World.IAntonConquestContentSource>(),
+        [Infra("PvfEpicPieceShopContentSource")] = Warmed<IEpicPieceShopContentSource>("EpicPieceShopRuleService"),
+        [Infra("PvfEquipmentCompoundDefinitionSource")] = Warmed<IEquipmentCompoundDefinitionSource>(),
+        [Infra("PvfEquipmentSynthesizerDefinitionSource")] = Warmed<IEquipmentSynthesizerDefinitionSource>(),
+        [Infra("PvfAvatarConversionDefinitionSource")] = Warmed<IAvatarConversionDefinitionSource>(),
+        [Infra("PvfCargoTransportStoneDefinitionSource")] = Warmed<ICargoTransportStoneDefinitionSource>(),
+        [Infra("PvfCreatureGrowthSource")] = Warmed<ICreatureGrowthSource>(),
+        [Infra("PvfCharacterMoodContentSource")] = Warmed<ICharacterMoodContentSource>(),
+        [Infra("PvfNpcFavorDefinitionSource")] = Warmed<INpcFavorDefinitionSource>(),
+        [Infra("PvfAvatarDisjointDefinitionSource")] = Warmed<IAvatarDisjointDefinitionSource>(),
+        [Infra("PvfEquipmentForgingContentSource")] = Warmed<IEquipmentForgingContentSource>(),
+        // Feature-local declarations and derived views without an archive-wide scan.
+        [App("Events.CardGameRuleService")] = Exempt("optional card event definition; only its activation check requires the event script"),
+        [App("World.AntonConquestRuleService")] = Exempt("small reverse lookup over the already warmed conquest catalog; no archive reads"),
+        [App("World.TreasureCityRuleService")] = Exempt("optional event dungeon definition; validation depends on enabled map and town content"),
+        [Infra("PvfAccountStrikerDefinitionSource")] = Exempt("single account support configuration read on the support selection path"),
+        [Infra("PvfBingoNativeDefinitionSource")] = Exempt("optional native bingo settings, checked when configuring that event"),
+        [Infra("PvfCraneMinigameDefinitionSource")] = Exempt("machine-specific settings only needed for the optional crane minigame"),
+        [Infra("PvfFarmContentSource")] = Exempt("one optional feeding interval for the farm event"),
+        [Infra("PvfFatigueBurningDungeonContentSource")] = Exempt("one exclusion list for the optional fatigue burning feature"),
+        [Infra("PvfHotTimeNativeContentSource")] = Exempt("native event tables for scheduled hot time periods only"),
+        [Infra("PvfKnightShieldDefinitionSource")] = Exempt("knight-specific shield settings; no global item index"),
+        [Infra("PvfLuckyPickProgressContentSource")] = Exempt("single compatibility flag for the optional lucky pick event"),
+        [Infra("PvfMercenaryExpeditionContentSource")] = Exempt("expedition-specific configuration; not needed for ordinary dungeon admission"),
+        [Infra("PvfPaidCareerChangeContentSource")] = Exempt("optional price table consulted on paid career change only"),
+        [Infra("PvfPcRoomTimePointDefinitionSource")] = Exempt("PC room time reward settings; only eligible sessions need this table"),
+        [Infra("PvfPhantomAnvilContentSource")] = Exempt("optional phantom anvil event catalog; its own availability check validates the event NPC"),
         // Not executor content caches.
         [Infra("PvfArchiveProvider")] = Exempt("the archive itself; every warmup item opens it first"),
         [App("Effects.InventoryEffectPreflightDomainService+Standing")] = Exempt("a value computed inside one preflight call, not a content cache"),
@@ -265,6 +295,7 @@ public sealed partial class ContentWarmupTests
     private static void AssertHoldersLoaded(IServiceProvider services)
     {
         var found = FindHolders(ProductionTypes(), ProductionSources());
+        var missing = new List<string>();
         foreach (var (type, fields) in found)
         {
             if (!Holders.TryGetValue(type.FullName!, out var holder) || holder.Service is null) continue;
@@ -273,11 +304,16 @@ public sealed partial class ContentWarmupTests
             foreach (var field in fields)
             {
                 var value = field.GetValue(instance);
-                Assert.True(IsLoaded(value), $"{type.Name}.{field.Name} was not loaded at startup");
+                if (!IsLoaded(value))
+                {
+                    missing.Add($"{type.Name}.{field.Name} was not loaded at startup");
+                    continue;
+                }
                 if (KeySets(services).TryGetValue((type.FullName!, field.Name), out var keys))
                     Assert.Superset(keys.ToHashSet(), ((IDictionary)value!).Keys.Cast<object>().ToHashSet());
             }
         }
+        Assert.True(missing.Count == 0, string.Join('\n', missing));
     }
 
     private static Dictionary<(string, string), IEnumerable<object>> KeySets(IServiceProvider services)

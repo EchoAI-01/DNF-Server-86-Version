@@ -258,7 +258,7 @@ public sealed class GameplayWriteAssertionTests
         AssertOneViolation(seen, "OnlineCharacterLocationDomainService.Begin");
         Assert.Null(towns.Find(Character));
         TestGameplay.Run(() => towns.Begin(member.Session, member.Area, member.Position, member.SharesTownPresence));
-        Assert.Equal(member, towns.Find(Character));
+        Assert.Equal(member with { VisitId = 1 }, towns.Find(Character));
     }
 
     [Fact]

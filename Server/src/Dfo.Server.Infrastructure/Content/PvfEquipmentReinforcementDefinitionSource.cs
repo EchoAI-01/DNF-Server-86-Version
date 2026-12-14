@@ -77,7 +77,8 @@ internal sealed partial class PvfEquipmentReinforcementDefinitionSource(PvfArchi
         lock (gate)
         {
             StackablePathsIndex(provider.Archive);
-            return stackablePaths.Count;
+            luckyTable ??= ReadLuckyTable(provider.Archive);
+            return stackablePaths.Count + luckyTable.Count;
         }
     }
 

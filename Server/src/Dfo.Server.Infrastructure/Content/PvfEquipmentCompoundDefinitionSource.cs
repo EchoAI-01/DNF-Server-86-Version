@@ -7,8 +7,13 @@ using Dfo.Server.Abstractions.Inventory;
 
 namespace Dfo.Server.Infrastructure.Content;
 
-internal sealed class PvfEquipmentCompoundDefinitionSource(PvfArchiveProvider provider) : IEquipmentCompoundDefinitionSource
+internal sealed class PvfEquipmentCompoundDefinitionSource(PvfArchiveProvider provider) : IEquipmentCompoundDefinitionSource, IContentWarmup
 {
+    public string Name => "equipment-compound";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(Load().Parts.Count);
+
     private const string RulePath = "etc/randomoption/regenerationrandomoption.etc";
     private const string LevelPath = "etc/randomoption/randomizedoptionoverall1.etc";
     private const string IndexPath = "equipment/equipment.lst";

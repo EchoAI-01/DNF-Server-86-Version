@@ -606,6 +606,15 @@ internal sealed class LearningFixture : IAsyncDisposable
                     ? ValueTask.FromResult(new ChannelEntryIdentity(50, 10011, ChannelEntryKind.TraditionalDuel)) : null));
         if (!useArchive)
         {
+            var contentStub = new Support.ShopFixtureContent();
+            services.AddSingleton<Dfo.Server.Abstractions.Content.ITownDefinitionSource>(contentStub);
+            services.AddSingleton<Dfo.Server.Abstractions.World.IDimensionDungeonContentSource>(contentStub);
+            services.AddSingleton<Dfo.Server.Abstractions.World.IAntonConquestContentSource>(contentStub);
+            services.AddSingleton<Dfo.Server.Abstractions.Content.IItemPlacementDefinitionSource>(new Inventory.OpeningContent());
+            services.AddSingleton<Dfo.Server.Abstractions.Content.IPackageOpeningDefinitionSource>(new Inventory.OpeningContent());
+            services.AddSingleton<Dfo.Server.Abstractions.Content.IItemUseRuleDefinitionSource>(new Inventory.FakeItemUseRules());
+            services.AddSingleton<Dfo.Server.Abstractions.Achievements.IAchievementDefinitionSource, Support.TestAchievementDefinitions>();
+            services.AddSingleton<Dfo.Server.Abstractions.Achievements.ITitleBookDefinitionSource, Support.TestAchievementDefinitions>();
             services.AddSingleton<ISkillRuleDefinitionSource>(Content);
             services.AddSingleton(TestRequired.Absent<Dfo.Server.Abstractions.ExpertJobs.IExpertJobDefinitionSource>());
             services.AddSingleton<Dfo.Server.Abstractions.Content.IDungeonExperienceProgressionPolicySource>(new Dfo.Server.Application.Tests.Support.TestProgressionSource());

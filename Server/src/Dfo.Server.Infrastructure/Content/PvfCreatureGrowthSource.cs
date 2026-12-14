@@ -5,8 +5,13 @@ using Dfo.Server.Abstractions.Content;
 
 namespace Dfo.Server.Infrastructure.Content;
 
-internal sealed class PvfCreatureGrowthSource(PvfArchiveProvider provider) : ICreatureGrowthSource
+internal sealed class PvfCreatureGrowthSource(PvfArchiveProvider provider) : ICreatureGrowthSource, IContentWarmup
 {
+    public string Name => "creature-growth";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(rules.Value.Count);
+
     private readonly Lazy<FrozenDictionary<Key, CreatureGrowthRule>> rules = new(() => Load(provider));
     private readonly record struct Key(int Group, int Material, int Pet, CreatureGrowthKind Kind);
 

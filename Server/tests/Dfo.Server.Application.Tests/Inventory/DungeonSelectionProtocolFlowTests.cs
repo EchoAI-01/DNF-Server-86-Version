@@ -32,7 +32,7 @@ public sealed class DungeonSelectionProtocolFlowTests
         using var f=Fixture();var cause=new IOException("task42 selection actual encoder");f.Sender.Outbound.Encoder.Fail((_,_)=>cause);
         var failure=await Record.ExceptionAsync(()=>Wire(f,0xf,[0,0]).AsTask());Assert.Same(cause,failure);
         Assert.Empty(f.Sender.Messages);
-        TestGameplay.Run(f.Services,()=>{Assert.Equal(DungeonEntryIntent.Interactive,f.Services.GetRequiredService<IDungeonEntryIntentDomainService>().Find(f.Session));Assert.Null(f.Services.GetRequiredService<ITownAreaDomainService>().Find(f.Session.CharacterId));});
+        TestGameplay.Run(f.Services,()=>{Assert.Equal(DungeonEntryIntent.Interactive with { SelectionOrigin = new(11, 0, 0) },f.Services.GetRequiredService<IDungeonEntryIntentDomainService>().Find(f.Session));Assert.Null(f.Services.GetRequiredService<ITownAreaDomainService>().Find(f.Session.CharacterId));});
     }
     [Fact]
     public async Task Guild_selection_captures_the_gate_before_departure_and_a_new_open_drops_the_old_origin()

@@ -11,6 +11,7 @@ using Dfo.Server.Application;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Application.Dispatching;
 using Dfo.Server.Data.Networking;
+using Dfo.Server.Abstractions.Telemetry;
 using Dfo.Server.Infrastructure.Configuration;
 using Dfo.Server.Networking.Framing;
 using Dfo.Server.Protocol;
@@ -30,13 +31,13 @@ namespace Dfo.Server.Networking.Tests.Integration;
 /// (AC-003 first two items, spec appendix A row 1, appendix B telemetry row).
 /// </summary>
 /// <remarks>
-/// GameExit and ChannelConnect are rerouted to a probe handler, GamePi to a telemetry probe. A
-/// telemetry handler may only inject logging, so the recorder is static; the tests of this class run
+/// GameExit and ChannelConnect are rerouted to a probe handler, GamePi to a telemetry ingress probe.
+/// The recorder is static; the tests of this class run
 /// one at a time and each resets it.
 /// </remarks>
 public sealed class InboundExecutorWireTests(ITestOutputHelper output)
 {
-    // GAME_EXIT (empty body) and PI (a telemetry report), as registered by ProtocolModule.
+    // GAME_EXIT (empty body) and PI (a telemetry report handled before gameplay dispatch).
     private const ushort ExitType = 0x0003;
     private const ushort PiType = 0x011B;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
@@ -120,14 +121,14 @@ public sealed class InboundExecutorWireTests(ITestOutputHelper output)
 
         await client.GetStream().WriteAsync(GameFrame(ExitType, 1, []), server.Timeout);
         await client.GetStream().WriteAsync(GameFrame(PiType, 2, [0x01, 0x02]), server.Timeout);
-        await WaitUntilAsync(() => Recorder.Events.Count(x => x.Kind == "returned") == 2, server.Timeout);
+        await WaitUntilAsync(() => Recorder.Events.Count(x => x.Kind == "telemetry") == 1, server.Timeout);
 
         AssertInboundJob(Assert.Single(Recorder.Events, x => x.Kind == "enter"), DomainCommandFixture.InboundCommandTypeName);
         var telemetry = Assert.Single(Recorder.Events, x => x.Kind == "telemetry");
         Assert.False(telemetry.OnExecutor);
         Assert.Null(telemetry.Chain);
         Assert.Equal(1, telemetry.Number);
-        Assert.Equal(["enter", "exit", "returned", "telemetry", "returned"], Recorder.Events.Select(x => x.Kind));
+        Assert.Equal(["enter", "exit", "returned", "telemetry"], Recorder.Events.Select(x => x.Kind));
     }
 
     /// <summary>
@@ -299,16 +300,15 @@ public sealed class InboundExecutorWireTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class TelemetryProbe(ILogger<TelemetryProbe> logger) : IClientMessageHandler
+    private sealed class TelemetryProbe : IGameTelemetryIngress
     {
-        public bool CanHandle(IClientNetworkMessage message) => message.MessageType == ClientMessageType.GamePi;
-
-        public ValueTask HandleAsync(NetworkDispatchContext context, IClientNetworkMessage message, CancellationToken cancellationToken)
+        public bool TryAccept(byte selector, ushort type, uint checksum, ushort sequence, long inboundOrdinal,
+            bool sequenceIsFresh, ReadOnlySpan<byte> body, NetworkConnectionContext connection)
         {
-            logger.LogDebug("telemetry probe {ConnectionId}", context.Connection.ConnectionId);
-            var returned = Recorder.Events.Count(x => x.Kind == "returned" && x.Connection == context.Connection.ConnectionId);
-            Recorder.Events.Enqueue(new("telemetry", context.Connection.ConnectionId, returned, GameplayJob.IsOnExecutor, GameplayJob.Current));
-            return ValueTask.CompletedTask;
+            if (type != PiType) return false;
+            var returned = Recorder.Events.Count(x => x.Kind == "returned" && x.Connection == connection.ConnectionId);
+            Recorder.Events.Enqueue(new("telemetry", connection.ConnectionId, returned, GameplayJob.IsOnExecutor, GameplayJob.Current));
+            return true;
         }
     }
 
@@ -424,10 +424,10 @@ public sealed class InboundExecutorWireTests(ITestOutputHelper output)
             new ApplicationModule().ConfigureServices(builder.Services, builder.Configuration);
             new NetworkingModule().ConfigureServices(builder.Services, builder.Configuration);
             new ProtocolModule().ConfigureServices(builder.Services, builder.Configuration);
-            Reroute(builder.Services, ClientMessageType.GameExit, ClientMessageType.ChannelConnect, ClientMessageType.GamePi);
+            Reroute(builder.Services, ClientMessageType.GameExit, ClientMessageType.ChannelConnect);
             builder.Services.RegisterFixtureMessageHandler<ProbeHandler,GameExitRequest>(ClientMessageType.GameExit);
             builder.Services.RegisterFixtureMessageHandler<ProbeHandler,ChannelConnectRequest>(ClientMessageType.ChannelConnect);
-            builder.Services.RegisterTelemetryMessageHandler<TelemetryProbe>(ClientMessageType.GamePi);
+            builder.Services.AddSingleton<IGameTelemetryIngress, TelemetryProbe>();
             var original = builder.Services.Last(x => x.ServiceType == typeof(INetworkMessageDispatcher));
             builder.Services.Remove(original);
             builder.Services.AddSingleton<INetworkMessageDispatcher>(sp => new ReturnRecordingDispatcher(

@@ -18,38 +18,44 @@ public sealed class EpicLootTests
     [Fact]
     public void Only_shared_epic_equipment_from_actor_death_uses_the_ballot()
     {
-        var ballots = new EpicLootDomainService(TimeProvider.System, new());
-        Assert.Equal(EpicLootOpeningStatus.Opened, Open(SharedEpic));
-        Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { OwnerCharacterId = Alice.CharacterId }));
-        Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { IsEquipment = false }));
-        Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { Rarity = DropRarity.Chronicle }));
-        Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { Source = DungeonGroundItemSource.FromPlayer() }));
+        Dfo.Server.Testing.TestGameplay.Run(() =>
+        {
+            var ballots = new EpicLootDomainService(TimeProvider.System, new());
+            Assert.Equal(EpicLootOpeningStatus.Opened, Open(SharedEpic));
+            Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { OwnerCharacterId = Alice.CharacterId }));
+            Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { IsEquipment = false }));
+            Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { Rarity = DropRarity.Chronicle }));
+            Assert.Equal(EpicLootOpeningStatus.OrdinaryPickup, Open(SharedEpic with { Source = DungeonGroundItemSource.FromPlayer() }));
 
-        EpicLootOpeningStatus Open(DungeonGroundItem item) =>
-            ballots.TryOpen(Run(item), Alice, item.Number, [Alice, Bob]).Status;
+            EpicLootOpeningStatus Open(DungeonGroundItem item) =>
+                ballots.TryOpen(Run(item), Alice, item.Number, [Alice, Bob]).Status;
+        });
     }
 
     [Fact]
     public void Final_rolls_have_one_highest_bidders_cannot_replace_votes()
     {
-        var ballots = new EpicLootDomainService(TimeProvider.System, new());
-        var run = Run(SharedEpic);
-        Assert.Equal(EpicLootOpeningStatus.Opened, ballots.TryOpen(run, Alice, SharedEpic.Number, [Alice, Bob]).Status);
-        Assert.False(ballots.Choose(run, Alice with { ConnectionGeneration = 2 }, need: false, [Alice, Bob]).Accepted);
-        var first = ballots.Choose(run, Alice, need: true, [Alice, Bob]);
-        Assert.True(first.Accepted);
-        Assert.Null(first.Settlement);
-        Assert.False(ballots.Choose(run, Alice, need: false, [Alice, Bob]).Accepted);
-        var second = ballots.Choose(run, Bob, need: true, [Alice, Bob]);
-        Assert.True(second.Accepted);
+        Dfo.Server.Testing.TestGameplay.Run(() =>
+        {
+            var ballots = new EpicLootDomainService(TimeProvider.System, new());
+            var run = Run(SharedEpic);
+            Assert.Equal(EpicLootOpeningStatus.Opened, ballots.TryOpen(run, Alice, SharedEpic.Number, [Alice, Bob]).Status);
+            Assert.False(ballots.Choose(run, Alice with { ConnectionGeneration = 2 }, need: false, [Alice, Bob]).Accepted);
+            var first = ballots.Choose(run, Alice, need: true, [Alice, Bob]);
+            Assert.True(first.Accepted);
+            Assert.Null(first.Settlement);
+            Assert.False(ballots.Choose(run, Alice, need: false, [Alice, Bob]).Accepted);
+            var second = ballots.Choose(run, Bob, need: true, [Alice, Bob]);
+            Assert.True(second.Accepted);
 
-        var settlement = Assert.IsType<EpicLootSettlement>(second.Settlement);
-        var rolls = settlement.Rolls;
-        Assert.Equal(new[] { Alice, Bob }, rolls.Select(roll => roll.Member));
-        Assert.All(rolls, roll => Assert.InRange(roll.Points, 1, 100));
-        Assert.NotEqual(rolls[0].Points, rolls[1].Points);
-        Assert.Equal(rolls.MaxBy(roll => roll.Points)!.Member, settlement.Winner!.Member);
-        Assert.False(ballots.Choose(run, Bob, need: true, [Alice, Bob]).Accepted);
+            var settlement = Assert.IsType<EpicLootSettlement>(second.Settlement);
+            var rolls = settlement.Rolls;
+            Assert.Equal(new[] { Alice, Bob }, rolls.Select(roll => roll.Member));
+            Assert.All(rolls, roll => Assert.InRange(roll.Points, 1, 100));
+            Assert.NotEqual(rolls[0].Points, rolls[1].Points);
+            Assert.Equal(rolls.MaxBy(roll => roll.Points)!.Member, settlement.Winner!.Member);
+            Assert.False(ballots.Choose(run, Bob, need: true, [Alice, Bob]).Accepted);
+        });
     }
 
     [Fact]
@@ -64,24 +70,27 @@ public sealed class EpicLootTests
     [Fact]
     public void Deadline_awards_to_the_sole_bidder_but_departure_cancels()
     {
-        var time = new VoteClock();
-        var ballots = new EpicLootDomainService(time, new());
-        var run = Run(SharedEpic);
-        Assert.Equal(EpicLootOpeningStatus.Opened, ballots.TryOpen(run, Alice, SharedEpic.Number, [Alice, Bob]).Status);
-        Assert.True(ballots.Choose(run, Alice, need: true, [Alice, Bob]).Accepted);
-        time.Now += TimeSpan.FromSeconds(34);
-        Assert.Null(ballots.Advance(run.RunId, run, [Alice, Bob]));
-        time.Now += TimeSpan.FromSeconds(1);
-        var timedOut = Assert.IsType<EpicLootSettlement>(ballots.Advance(run.RunId, run, [Alice, Bob]));
-        Assert.Equal(Alice, timedOut.Winner!.Member);
-        Assert.Empty(timedOut.Rolls);
+        Dfo.Server.Testing.TestGameplay.Run(() =>
+        {
+            var time = new VoteClock();
+            var ballots = new EpicLootDomainService(time, new());
+            var run = Run(SharedEpic);
+            Assert.Equal(EpicLootOpeningStatus.Opened, ballots.TryOpen(run, Alice, SharedEpic.Number, [Alice, Bob]).Status);
+            Assert.True(ballots.Choose(run, Alice, need: true, [Alice, Bob]).Accepted);
+            time.Now += TimeSpan.FromSeconds(34);
+            Assert.Null(ballots.Advance(run.RunId, run, [Alice, Bob]));
+            time.Now += TimeSpan.FromSeconds(1);
+            var timedOut = Assert.IsType<EpicLootSettlement>(ballots.Advance(run.RunId, run, [Alice, Bob]));
+            Assert.Equal(Alice, timedOut.Winner!.Member);
+            Assert.Empty(timedOut.Rolls);
 
-        Assert.Equal(EpicLootOpeningStatus.Opened, ballots.TryOpen(run, Alice, SharedEpic.Number, [Alice, Bob]).Status);
-        Assert.True(ballots.Choose(run, Alice, need: true, [Alice, Bob]).Accepted);
-        var cancelled = Assert.IsType<EpicLootSettlement>(ballots.Advance(run.RunId, run, [Alice]));
-        Assert.True(cancelled.Cancelled);
-        Assert.Null(cancelled.Winner);
-        Assert.Equal(Alice, Assert.Single(cancelled.Members));
+            Assert.Equal(EpicLootOpeningStatus.Opened, ballots.TryOpen(run, Alice, SharedEpic.Number, [Alice, Bob]).Status);
+            Assert.True(ballots.Choose(run, Alice, need: true, [Alice, Bob]).Accepted);
+            var cancelled = Assert.IsType<EpicLootSettlement>(ballots.Advance(run.RunId, run, [Alice]));
+            Assert.True(cancelled.Cancelled);
+            Assert.Null(cancelled.Winner);
+            Assert.Equal(Alice, Assert.Single(cancelled.Members));
+        });
     }
 
     private static DungeonRunState Run(DungeonGroundItem item)

@@ -6,8 +6,13 @@ using Dfo.Server.Abstractions.Content;
 
 namespace Dfo.Server.Infrastructure.Content;
 
-internal sealed class PvfCharacterMoodContentSource(PvfArchiveProvider provider) : ICharacterMoodContentSource
+internal sealed class PvfCharacterMoodContentSource(PvfArchiveProvider provider) : ICharacterMoodContentSource, IContentWarmup
 {
+    public string Name => "character-mood";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(definitions.Value.Count);
+
     private const string ScriptPath = "etc/emotionexpressiondata.etc";
     private static readonly PvfField<IReadOnlyList<PvfToken>> Ordinary = PvfField.Tokens("[EMOTION INFO]");
     private static readonly PvfField<IReadOnlyList<PvfToken>> Special = PvfField.Tokens("[SPECIAL EMOTION INFO]", optional: true);

@@ -64,6 +64,7 @@ internal sealed class StreetAssaultInvitationDomainService(StreetAssaultProbes p
 
     public async ValueTask<bool> TryAcceptAsync(StreetAssaultInvitation invitation, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultInvitationDomainService) + "." + nameof(TryAcceptAsync));
         if (!active.TryGetValue(invitation.Inviter, out var pending) || !ReferenceEquals(pending.Invitation, invitation)
             || !IsUsable(pending) || await IsBlockedAsync(invitation.Inviter, invitation.Invitee, ct).ConfigureAwait(false)
             || !IsUsable(pending)) return false;

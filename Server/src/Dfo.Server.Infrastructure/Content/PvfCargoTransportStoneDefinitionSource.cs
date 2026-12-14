@@ -6,8 +6,20 @@ using Dfo.Server.Abstractions.Content;
 namespace Dfo.Server.Infrastructure.Content;
 
 internal sealed class PvfCargoTransportStoneDefinitionSource(PvfArchiveProvider provider)
-    : ICargoTransportStoneDefinitionSource
+    : ICargoTransportStoneDefinitionSource, IContentWarmup
 {
+    public string Name => "cargo-transport";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            stackables ??= PvfListFile.Paths(provider.Archive, "stackable/stackable.lst", prefix: "stackable/");
+            equipmentRules ??= ReadEquipmentRules(provider.Archive);
+            return ValueTask.FromResult(stackables.Count);
+        }
+    }
+
     private const string ConfigPath = "etc/cargotransportstone.etc";
     private readonly Lock gate = new();
     private readonly Dictionary<int, CargoTransportStoneDefinition?> stones = [];

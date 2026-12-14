@@ -52,7 +52,7 @@ public sealed class DungeonSecretShopTests
         Assert.Equal(1002, group.NpcId);
         Assert.Equal(new[] { 2000, 5000 }, DungeonSecretShopRuleService.DrawOffer(group.NpcId, group.Pool!, _ => 0)
             .Items.Select(item => item.ItemId));
-        Assert.Equal(1000, rules.Choose(Layout() with { Mode = new DungeonRunMode.Plain(DungeonRunKind.Dimension) }, 2, _ => 0).NpcId);
+        Assert.Equal(1000, rules.Choose(Layout() with { Mode = new DungeonRunMode.Dimension([]) }, 2, _ => 0).NpcId);
     }
 
     [Fact]
@@ -224,6 +224,7 @@ public sealed class DungeonSecretShopTests
 
     private static ShopFixture Fixture(DungeonSecretShopItem item, Action<IServiceCollection>? configure = null) => new(services =>
     {
+        services.AddSingleton<Dfo.Server.Abstractions.Quests.IQuestContentRuleService>(new Dfo.Server.Application.Tests.Quests.OrdinaryQuestEffectTests.Rules());
         services.AddSingleton<IDungeonSecretShopContentSource>(new SecretShopContent(
             new([], [new(144, 1003, [1])], [], [new(1003, 144, true, 1, [new(item, 1)])])));
         configure?.Invoke(services);

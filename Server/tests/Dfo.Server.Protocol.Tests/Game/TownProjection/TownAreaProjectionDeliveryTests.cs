@@ -255,11 +255,12 @@ public sealed class TownAreaProjectionDeliveryTests
             Assert.Contains(
                 frames.OfType<CurrentUserStateMessage>(),
                 frame => frame.Character.Identity.CharacterId == existing.CharacterId);
+            Assert.Single(notifications.Publications, entry => entry.Notification is Dfo.Server.Protocol.Game.PublicUpgradeArrival arrival && arrival.Session == returning);
             var expertStores = Assert.Single(notifications.Publications, entry => entry.Notification is ExpertStoreArrival);
             Assert.Equal(returning, Assert.IsType<ExpertStoreArrival>(expertStores.Notification).Viewer);
             Assert.Equal([returning], Assert.IsType<NotificationAudience.TheseSessions>(expertStores.Audience).Sessions);
             var publication = Assert.Single(notifications.Publications,
-                entry => entry.Notification is not (PrivateStoreArrival or ExpertStoreArrival));
+                entry => entry.Notification is not (PrivateStoreArrival or ExpertStoreArrival or Dfo.Server.Protocol.Game.PublicUpgradeArrival));
             Assert.Equal(
                 [existing],
                 Assert.IsType<NotificationAudience.TheseSessions>(publication.Audience).Sessions);
@@ -325,7 +326,7 @@ public sealed class TownAreaProjectionDeliveryTests
             Assert.Single(notifications.Publications,
                 entry => entry.Notification is ExpertStoreArrival arrival && arrival.Viewer == returning);
             Assert.IsType<TownParticipantPublished>(Assert.Single(notifications.Publications,
-                entry => entry.Notification is not (PrivateStoreArrival or ExpertStoreArrival)).Notification);
+                entry => entry.Notification is not (PrivateStoreArrival or ExpertStoreArrival or Dfo.Server.Protocol.Game.PublicUpgradeArrival)).Notification);
         });
     }
 

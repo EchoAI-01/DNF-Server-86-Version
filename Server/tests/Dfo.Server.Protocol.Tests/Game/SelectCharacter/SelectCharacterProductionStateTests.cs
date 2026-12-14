@@ -324,8 +324,8 @@ public sealed class SelectCharacterProductionStateTests
         Assert.All(result.CharacterEntry.Features.Collections.CollectionBoxes,
             value => Assert.NotNull(value.Protocol));
         // The knight-only row is omitted. Guild rank and the nine calendar, schedule and
-        // attendance rows accompany the remaining 63 rows, including the gold upgrade tier.
-        Assert.Equal(73, messages.Count);
+        // attendance rows accompany the gold upgrade tier and the story book snapshot.
+        Assert.Equal(74, messages.Count);
         Assert.Equal(13, Assert.Single(result.EpicPieces!).Count);
         Assert.Single(messages.OfType<Dfo.Server.Protocol.Game.StateSynchronization.EpicBookStateMessage>());
         Assert.False(sources.Published);

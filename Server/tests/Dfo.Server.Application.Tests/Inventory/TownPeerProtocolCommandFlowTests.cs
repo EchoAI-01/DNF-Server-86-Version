@@ -51,7 +51,7 @@ public sealed class TownPeerProtocolCommandFlowTests
         if (teleport) { await f.Seed(65, 2000, 1); await TeleportConsumableTests.Send(f); }
         else await EffectRequestTransport.SendRaw(f, new(1, 0x24, 0, 7), [11, 3, 123, 0, 234, 0]);
         var oldMessages = f.Sender.Outbound.MessagesFor(oldNeighbor.ConnectionId);
-        Assert.Contains(oldMessages, m => m.MessageType == ServerMessageType.GameAreaUsers);
+        Assert.Contains(oldMessages, m => m.MessageType == ServerMessageType.GameUserArea);
         var newMessages = f.Sender.Outbound.MessagesFor(newNeighbor.ConnectionId);
         if (teleport)
         {

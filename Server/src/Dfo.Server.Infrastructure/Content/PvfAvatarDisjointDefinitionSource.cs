@@ -7,8 +7,13 @@ using Dfo.Server.Data.Content;
 namespace Dfo.Server.Infrastructure.Content;
 
 internal sealed class PvfAvatarDisjointDefinitionSource(PvfArchiveProvider provider, ICeraShopDefinitionSource items)
-    : IAvatarDisjointDefinitionSource
+    : IAvatarDisjointDefinitionSource, IContentWarmup
 {
+    public string Name => "avatar-disjoint";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(RewardPools() is null ? 0 : 1);
+
     private static readonly PvfField<int> Grade = PvfField.Int32("[grade]", optional: true);
     private static readonly PvfField<IReadOnlyList<string>> ResultFiles = PvfField.Strings("[result info file list]");
     private readonly Lazy<AvatarDisjointRewardPools?> pools = new(() => ReadPools(provider.Archive));

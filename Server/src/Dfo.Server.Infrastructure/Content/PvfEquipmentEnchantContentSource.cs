@@ -43,7 +43,9 @@ internal sealed partial class PvfEquipmentEnchantContentSource(PvfArchiveProvide
             var archive = provider.Archive;
             StackablesIndex(archive);
             EquipmentIndex(archive);
-            return ValueTask.FromResult(stackables.Count + equipment.Count);
+            cardCompound ??= ReadCardCompound();
+            expertBeadCards ??= PvfExpertJobDefinitionSource.ReadExpertBeadCards(archive);
+            return ValueTask.FromResult(stackables.Count + equipment.Count + expertBeadCards.Count);
         }
     }
 

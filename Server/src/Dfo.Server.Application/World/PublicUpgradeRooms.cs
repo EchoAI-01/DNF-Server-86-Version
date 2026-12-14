@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Transactions;
@@ -39,6 +40,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public PublicUpgradeRoom? Open(TownAreaMember host, ushort x, ushort y)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Open));
         if (!rules.CanOpen(host, x, y)) return null;
         if (Find(host.Session) is { } previous) return previous.Host.Session == host.Session ? previous : null;
         if (rooms.Count == ushort.MaxValue) return null;
@@ -55,6 +57,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public PublicUpgradeRoom? Join(TownAreaMember visitor, ushort id, ushort uid)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Join));
         if (!rooms.TryGetValue(id, out var room)) return null;
         var state = room.State;
         if (state.Host.Session.WireUserId != uid || state.Host.Area != visitor.Area
@@ -72,6 +75,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public PublicUpgradeDeparture? Leave(SelectedSessionIdentity actor)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Leave));
         if (!memberships.Remove(actor, out var room)) return null;
         var state = room.State;
         if (state.Host.Session != actor)
@@ -89,6 +93,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public IReadOnlyList<PublicUpgradeDeparture> RemoveDeparted()
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(RemoveDeparted));
         var stale = rooms.Values.Select(room => room.State).SelectMany(room => room.Spectators.Prepend(room.Host))
             .Where(member => !IsHere(member)).Select(member => member.Session).ToArray();
         return stale.Select(Leave).OfType<PublicUpgradeDeparture>().ToArray();
@@ -97,6 +102,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
     public async ValueTask<PublicUpgradeDonationReceipt?> DonateAsync(SelectedSessionIdentity donor,
         int gold, int cubes, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(DonateAsync));
         if (memberships.GetValueOrDefault(donor) is not { } room || !IsHere(room.State.Host)
             || !rules.CanDonate(room.State.Contribution, donor.AccountId == room.State.Host.Session.AccountId, gold, cubes))
             return null;
@@ -121,6 +127,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public void SpendDonationAfterCommit(SelectedSessionIdentity host, ReinforcementContribution used)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(SpendDonationAfterCommit));
         if (used == default) return;
         if (FindOwnedRoom(host) is not { } room || used.Gold > room.State.Gold || used.ClearCubes > room.State.Cubes
             || used.Gold < 0 || used.ClearCubes < 0)
@@ -141,26 +148,32 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public PublicUpgradeRoom? Select(SelectedSessionIdentity host, PublicUpgradeSelection selection)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Select));
         if (FindOwnedRoom(host) is not { } room || room.State.WaitingUntil is not null) return null;
         return room.State = room.State with { Selection = selection, LastResult = null };
     }
 
     public PublicUpgradeRoom? Rename(SelectedSessionIdentity host, ReadOnlySpan<byte> title)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Rename));
         if (FindOwnedRoom(host) is not { } room) return null;
         return room.State = room.State with { Title = [.. title] };
     }
 
     public PublicUpgradeRoom? Start(SelectedSessionIdentity host)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Start));
         if (FindOwnedRoom(host) is not { } room || room.State.Selection is null || room.State.WaitingUntil is not null)
             return null;
         interrupted.Remove(host);
         return room.State = room.State with { LastResult = null, WaitingUntil = rules.AttemptDeadline(clock.GetUtcNow()) };
     }
 
-    public PublicUpgradeRoom? Cancel(SelectedSessionIdentity host, bool clearResult = false) =>
-        FindOwnedRoom(host) is { } room ? CancelRoom(room, clearResult) : null;
+    public PublicUpgradeRoom? Cancel(SelectedSessionIdentity host, bool clearResult = false)
+    {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Cancel));
+        return FindOwnedRoom(host) is { } room ? CancelRoom(room, clearResult) : null;
+    }
 
     private PublicUpgradeRoom CancelRoom(Room room, bool clearResult = false)
     {
@@ -172,6 +185,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public PublicUpgradeRoom? Complete(SelectedSessionIdentity host, int itemId, EquipmentReinforcementReceipt receipt)
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(Complete));
         if (FindOwnedRoom(host) is not { } room || room.State.Selection is not { } selection
             || room.State.WaitingUntil is null || receipt.Session != host) return null;
         return room.State = room.State with
@@ -186,6 +200,7 @@ internal sealed class PublicUpgradeRooms(PublicUpgradeRuleService rules, ITownAr
 
     public IReadOnlyList<PublicUpgradeRoom> CancelExpired()
     {
+        GameplayWriteAssertion.Writing(nameof(PublicUpgradeRooms) + "." + nameof(CancelExpired));
         var now = clock.GetUtcNow();
         foreach (var actor in interrupted.Where(entry => entry.Value.Until <= now).Select(entry => entry.Key).ToArray())
             interrupted.Remove(actor);

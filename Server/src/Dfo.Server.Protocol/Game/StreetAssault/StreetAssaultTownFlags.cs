@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using System.Buffers.Binary;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.DomainEvents;
@@ -82,6 +83,7 @@ internal sealed class StreetAssaultTownFlags(StreetAssaultTownFlagProbes probes,
 
     internal async ValueTask ShowAsync(StreetAssaultBattle battle, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultTownFlags) + "." + nameof(ShowAsync));
         if (!enabled) return;
         var origin = battle.Inviter.Position;
         var center = healthEnabled
@@ -95,12 +97,14 @@ internal sealed class StreetAssaultTownFlags(StreetAssaultTownFlagProbes probes,
 
     internal async ValueTask RefreshAsync(CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultTownFlags) + "." + nameof(RefreshAsync));
         foreach (var flag in active.Values)
             await PublishToNewObserversAsync(flag, ct).ConfigureAwait(false);
     }
 
     internal async ValueTask RemoveAsync(uint battleId, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultTownFlags) + "." + nameof(RemoveAsync));
         if (!active.Remove(battleId, out var flag)) return;
         var remove = new StreetAssaultTownFlag(battleId, null, []);
         var observers = Observers(flag.Battle).Where(flag.HasObserved).ToArray();
@@ -111,6 +115,7 @@ internal sealed class StreetAssaultTownFlags(StreetAssaultTownFlagProbes probes,
     internal async ValueTask<bool> ReportHealthAsync(uint battleId, SelectedSessionIdentity sender, byte percent,
         CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(StreetAssaultTownFlags) + "." + nameof(ReportHealthAsync));
         if (!active.TryGetValue(battleId, out var flag)
             || flag.Fighters.SingleOrDefault(fighter => fighter.Session == sender) is not { } owner
             || owner.Percent == percent) return false;

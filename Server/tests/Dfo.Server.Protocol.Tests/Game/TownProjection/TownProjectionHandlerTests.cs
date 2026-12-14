@@ -269,11 +269,12 @@ public sealed class TownProjectionHandlerTests
                 new Dfo.Server.Testing.ProtocolAlgorithmFixture.Outbox(sender),
                 identity.ConnectionId, identity, (await currentViews.TryLoadAsync(identity, default))!, previous, CancellationToken.None);
 
+            Assert.Single(notifications.Published, entry => entry.Notification is Dfo.Server.Protocol.Game.PublicUpgradeArrival);
             var expertStores = Assert.Single(notifications.Published, item => item.Notification is ExpertStoreArrival);
             Assert.Equal(identity, Assert.IsType<ExpertStoreArrival>(expertStores.Notification).Viewer);
             Assert.Equal([identity], Assert.IsType<NotificationAudience.TheseSessions>(expertStores.Audience).Sessions);
             Assert.Collection(
-                notifications.Published.Where(item => item.Notification is not (PrivateStoreArrival or ExpertStoreArrival)),
+                notifications.Published.Where(item => item.Notification is not (PrivateStoreArrival or ExpertStoreArrival or Dfo.Server.Protocol.Game.PublicUpgradeArrival)),
                 item =>
                 {
                     Assert.Equal([oldPeer.CharacterId, secondOldPeer.CharacterId],
@@ -312,6 +313,7 @@ public sealed class TownProjectionHandlerTests
                     // The newcomer's own town frames are out before it hears of the stalls there.
                     "notify:PrivateStoreArrival",
                     "notify:ExpertStoreArrival",
+                    "notify:PublicUpgradeArrival",
                     "notify:TownParticipantTransferred",
                     "notify:TownParticipantPublished",
                     "party:62",

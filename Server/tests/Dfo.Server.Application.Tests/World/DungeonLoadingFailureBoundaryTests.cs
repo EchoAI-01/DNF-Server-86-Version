@@ -137,7 +137,7 @@ public sealed partial class BossTowerDomainServiceTests
     [InlineData(true, 0)]
     [InlineData(true, 1)]
     [InlineData(true, 2)]
-    public async Task Task44_ordinary_ready_is_direct_and_move_uses_real_sqlite_atomic_boundary(bool move, int fault)
+    public async Task Task44_ordinary_ready_and_move_use_committed_work_units(bool move, int fault)
     {
         var whole = typeof(FinishLoadingHandler).Assembly.GetType("Dfo.Server.Protocol.Game.DungeonEntry.GameMoveMapCommand") is not null;
         await using var probe = new EntryFailureProbe(false, fault == 1, ordinary: true,
@@ -179,16 +179,24 @@ public sealed partial class BossTowerDomainServiceTests
         var body = move ? new byte[100] : new byte[8]; if (move) body[0] = 1;
         var error = await Record.ExceptionAsync(() => probe.Wire(f, move ? (ushort)0x2D : (ushort)0x25, body).AsTask());
         if (fault == 0) Assert.Null(error);
-        else if (whole && move)
+        else if (whole && (move || fault == 1))
         { var typed = Assert.IsType<TransactionOutcomeUncertainException>(error); Assert.Same(probe.Cause, typed.InnerException); }
         else Assert.Same(probe.Cause, error);
         await probe.Sender.Settled();
-        if (move)
+        // Ready sends the initial room before opening the volunteer projection work unit.
+        if (!move && fault == 2) Assert.Empty(probe.Transactions);
+        else
         {
             Assert.Single(probe.Transactions); Assert.Equal(DomainTransactionCompletion.Committed, probe.Transactions[0].Completion);
-            if (whole) { var unit = Assert.Single(probe.Declarations); Assert.Empty(unit.Participants); Assert.Equal(CommandFootprintMode.None, unit.Footprint); }
+            if (whole)
+            {
+                var unit = Assert.Single(probe.Declarations);
+                if (move) Assert.Empty(unit.Participants);
+                else Assert.Equal(f.Session, Assert.Single(unit.Participants).Session);
+                Assert.Equal(CommandFootprintMode.None, unit.Footprint);
+            }
         }
-        else Assert.Empty(probe.Transactions);
+
         await TestGameplay.RunAsync(f.Services, async () =>
         {
             var runs = f.Services.DungeonRuns();
@@ -198,7 +206,7 @@ public sealed partial class BossTowerDomainServiceTests
             var fatigue = f.Services.GetRequiredService<Dfo.Server.Abstractions.Characters.ICharacterFatigueDomainService>();
             Assert.Equal(move ? 2 : 1, (await fatigue.BalanceOfAsync(f.Session.CharacterId, default)).Used);
             Assert.Equal(move ? 2 : 1, (await fatigue.BalanceOfAsync(peer.CharacterId, default)).Used);
-            Assert.False(f.Services.GetRequiredService<ISelectedSessionDomainService>().StandingOf(f.Session)!.Fenced);
+            Assert.Equal(!move && fault == 1, f.Services.GetRequiredService<ISelectedSessionDomainService>().StandingOf(f.Session)!.Fenced);
             Assert.False(f.Services.GetRequiredService<ISelectedSessionDomainService>().StandingOf(peer)!.Fenced);
         });
         var delivered = fault == 0 || fault == 1 && (whole || move);

@@ -157,6 +157,12 @@ public sealed class ComponentLifecycleTests
             DataSource = Path.Combine(directory, "test.db"),
         }.ToString());
         SqliteConnection.ClearPool(connection);
+        // Read-only transaction participants have a distinct connection pool.
+        using var reader = new SqliteConnection(new SqliteConnectionStringBuilder(connection.ConnectionString)
+        {
+            Mode = SqliteOpenMode.ReadOnly,
+        }.ToString());
+        SqliteConnection.ClearPool(reader);
         await TestDirectory.DeleteAsync(directory);
     }
 

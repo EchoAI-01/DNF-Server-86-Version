@@ -133,7 +133,7 @@ public sealed class EquipmentOptionProtocolCommandFlowTests
     {
         0 => new MagicSealRequest(new(1, 0x191, 0, sequence), false, 9, early ? (short)0 : (short)-1),
         1 => new MagicSealRequest(new(1, 0x1B6, 0, sequence), true, 9, early ? (short)121 : (short)0),
-        2 => new ForgingRequest(new(1, 0x1B7, 0, sequence), 0, 9, 3000, 121, [0x41], early ? (byte)1 : (byte)0),
+        2 => new ForgingRequest(new(1, 0x1B7, 0, sequence), 0, 9, 3000, 121, [0x41], early ? (byte)3 : (byte)0),
         3 => new OutworldRequest(new(1, 0xCC, 0, sequence), true, 0, 9, 3000, early ? (short)9 : (short)121, 1183, 0),
         4 => new OutworldRequest(new(1, 0xCD, 0, sequence), false, early ? (byte)2 : (byte)0, 9, 3000, 121, 1184, 3),
         _ => throw new ArgumentOutOfRangeException(nameof(protocol)),

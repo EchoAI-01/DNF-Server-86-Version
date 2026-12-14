@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Guilds;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Parties;
@@ -18,6 +19,7 @@ internal sealed class AuraPartyTeleportDomainService(
     public async ValueTask<AuraPartyTeleportInvitation?> OpenAsync(PartyCharacterSnapshot leader,
         GuildPartyTeleportTarget target, GuildPartyTeleportPlan plan, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(AuraPartyTeleportDomainService) + "." + nameof(OpenAsync));
         var party = parties.FindParty(leader);
         if (party.IsVirtual || party.IsLeased || party.LeaderWireUserId != leader.WireUserId
             || pending.ContainsKey(party.Key) || cooldowns.GetValueOrDefault(leader.CharacterId) > clock.GetUtcNow()
@@ -37,6 +39,7 @@ internal sealed class AuraPartyTeleportDomainService(
 
     public AuraPartyTeleportDecision? Respond(PartyCharacterSnapshot actor, bool accept)
     {
+        GameplayWriteAssertion.Writing(nameof(AuraPartyTeleportDomainService) + "." + nameof(Respond));
         var party = parties.FindParty(actor);
         if (!pending.TryGetValue(party.Key, out var invitation)
             || invitation.Members.SingleOrDefault(member => member.Character.CharacterId == actor.CharacterId)
@@ -66,11 +69,15 @@ internal sealed class AuraPartyTeleportDomainService(
         && rules.Evaluate(await ReadWornAuraAsync(invitation.Leader.CharacterId, ct).ConfigureAwait(false), clock.GetUtcNow()) is { } aura
         && aura.Uid == invitation.Aura && aura.Cooldown == invitation.Cooldown;
 
-    public void StartCooldown(AuraPartyTeleportInvitation invitation) =>
+    public void StartCooldown(AuraPartyTeleportInvitation invitation)
+    {
+        GameplayWriteAssertion.Writing(nameof(AuraPartyTeleportDomainService) + "." + nameof(StartCooldown));
         cooldowns[invitation.Leader.CharacterId] = clock.GetUtcNow() + invitation.Cooldown;
+    }
 
     public IReadOnlyList<AuraPartyTeleportInvitation> RemoveInvalid()
     {
+        GameplayWriteAssertion.Writing(nameof(AuraPartyTeleportDomainService) + "." + nameof(RemoveInvalid));
         var invalid = pending.Values.Where(IsInvalid).ToArray();
         foreach (var invitation in invalid)
             pending.Remove(invitation.Party);
@@ -84,8 +91,11 @@ internal sealed class AuraPartyTeleportDomainService(
         pending.Values.FirstOrDefault(invitation => invitation.Members.Any(member =>
             member.Character.CharacterId == character && member.TownVisit == townVisit));
 
-    public bool Cancel(AuraPartyTeleportInvitation invitation) =>
-        pending.TryGetValue(invitation.Party, out var current) && ReferenceEquals(current, invitation) && pending.Remove(invitation.Party);
+    public bool Cancel(AuraPartyTeleportInvitation invitation)
+    {
+        GameplayWriteAssertion.Writing(nameof(AuraPartyTeleportDomainService) + "." + nameof(Cancel));
+        return pending.TryGetValue(invitation.Party, out var current) && ReferenceEquals(current, invitation) && pending.Remove(invitation.Party);
+    }
 
     private bool IsInvalid(AuraPartyTeleportInvitation invitation)
     {

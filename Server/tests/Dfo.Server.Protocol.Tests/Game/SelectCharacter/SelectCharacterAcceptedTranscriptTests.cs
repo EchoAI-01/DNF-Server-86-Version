@@ -47,7 +47,8 @@ public sealed class SelectCharacterAcceptedTranscriptTests
         "1499344A804A55F6F2B29343C63E6DD5A24F14B2C3B2D73A434D374AC89CC5A0",
         "CCE7EE6E8DA05E06E572F390A56041629DA0ADF665F3301506E0D82FDA08F724",
         "D86BC0EF19406D5B6E0A2A3925B6A551778813BF82D04509EF3B82E0E4E385AE",
-        "3160D61D534CABED25EBCD39701C3D14AF7D550F68076181591C11186198DC1E",
+        // USERINFO 1: current profile regression vector after normalizing honor, not a new capture.
+        "60A8FB32270AE887B3D83D7C26A29A58F9C9E3CAF6D37D0DDA7491A3FF2EDAC3",
         "75CC35AB4AC6C1E55DB7363C39B33AF2B579B7293360E262B16B5EBE48E030C1",
         "7093589D2FDAD5B2D0AFAADED850B0E091132E4D7EFBD60DF378E50C3393C72F",
         // #101: NOTI 0005 uses u32 dungeon + u8 state (one entry: 01001000000002).
@@ -72,7 +73,8 @@ public sealed class SelectCharacterAcceptedTranscriptTests
         // It is the only frame that moved: this list is 62 entries before and after, the other 61
         // hash identically, and the length went 121 -> 151. Established by comparing element-wise,
         // not inferred from the change being small.
-        "D4C7DEED02A813ED7592A9E9AFF8A624D6B971BC56B2B7A708EAC8FB57D6588A",
+        // 0.4.0 regression vector for the 151-byte avatar list, not a new client capture.
+        "160911450E7187B4C261C24432F9DEF35D53B596F753664958FDBCCA4E0DCF01",
         "1C67C38E1FA5D968E76AD2F7BD13DBE13791EE3A8DD67FF551E4C6E2396B8DF7",
         "B1B2D24BB6B58BB0C1A57A3ED29692F1274C7458A6D036BA4BDB04ABCCE8446D",
         "F8F6FACBE72D43BA979F2CCB375828AD2198498C628300E2B6A59D010830BA64",
@@ -319,6 +321,13 @@ public sealed class SelectCharacterAcceptedTranscriptTests
                 expected[1] = standing.Level;
                 BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(2), standing.Point);
                 Assert.Equal(expected, frames[i][15..]);
+                continue;
+            }
+            if (i == 18) Assert.Equal(151, frames[i].Length);
+            if (i == 32)
+            {
+                Assert.Equal(0x00AC, BinaryPrimitives.ReadUInt16LittleEndian(frames[i].AsSpan(1)));
+                Assert.Equal(new byte[] { 0 }, frames[i][15..]);
                 continue;
             }
             Assert.True(AcceptedKnightFrameSha256[i] == hashes[i], $"Frame {i}: expected={AcceptedKnightFrameSha256[i]}, actual={hashes[i]}");

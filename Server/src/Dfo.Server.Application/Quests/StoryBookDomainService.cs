@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using System.Runtime.CompilerServices;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Content;
@@ -53,12 +54,21 @@ internal sealed class StoryBookDomainService(ICharacterRepository characters, IC
         return new(chapter, slot, source.ItemUid);
     }
 
-    public void Arm(SelectedSessionIdentity session, StoryBookOpening opening) => pending.AddOrUpdate(session, opening);
-    public void Disarm(SelectedSessionIdentity session) => pending.Remove(session);
+    public void Arm(SelectedSessionIdentity session, StoryBookOpening opening)
+    {
+        GameplayWriteAssertion.Writing(nameof(StoryBookDomainService) + "." + nameof(Arm));
+        pending.AddOrUpdate(session, opening);
+    }
+    public void Disarm(SelectedSessionIdentity session)
+    {
+        GameplayWriteAssertion.Writing(nameof(StoryBookDomainService) + "." + nameof(Disarm));
+        pending.Remove(session);
+    }
 
     public async ValueTask<StoryBookAcceptance> AcceptAsync(SelectedSessionIdentity session, ushort chapter,
         DateTimeOffset at, IEffectFootprintRecorder footprint, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(StoryBookDomainService) + "." + nameof(AcceptAsync));
         if (await AlreadyOpenedAsync(session.AccountId, chapter, ct).ConfigureAwait(false))
             return StoryBookAcceptance.Refuse(QuestAcceptanceRefusal.AlreadyCarried);
         if (!pending.TryGetValue(session, out var opening) || opening.Chapter != chapter)

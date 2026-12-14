@@ -78,6 +78,9 @@ public sealed class SaoTowerEntranceEventTests
             new InfrastructureModule().ConfigureServices(services, configuration);
             new PersistenceModule().ConfigureServices(services, configuration);
             new ApplicationModule().ConfigureServices(services, configuration);
+            var items = new Inventory.OpeningContent();
+            services.AddSingleton<Dfo.Server.Abstractions.Content.IItemPlacementDefinitionSource>(items);
+            services.AddSingleton<Dfo.Server.Abstractions.Content.IPackageOpeningDefinitionSource>(items);
             Services = services.BuildServiceProvider();
         }
         public async Task Enable()

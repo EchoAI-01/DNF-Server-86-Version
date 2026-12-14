@@ -49,7 +49,7 @@ public sealed class GmPlayerSamplingHttpTests
             var existing = services.Single(service => service.ServiceType == typeof(IOnlineCharacterRuntimeDomainService));
             services.Remove(existing);
             services.AddSingleton<IOnlineCharacterRuntimeDomainService>(provider => new InterleavedPosition(
-                (IOnlineCharacterRuntimeDomainService)ActivatorUtilities.CreateInstance(provider, existing.ImplementationType!), () => { var action = duringRead; duringRead = null; action?.Invoke(); }));
+                (IOnlineCharacterRuntimeDomainService)existing.ImplementationFactory!(provider), () => { var action = duringRead; duringRead = null; action?.Invoke(); }));
         });
         await GmPlayerDirectoryHttpTests.SeedAsync(host); await host.LoginAsync(await host.CsrfAsync());
         var user = await GmPlayerDirectoryHttpTests.ConnectAsync(host, 40, 10011);

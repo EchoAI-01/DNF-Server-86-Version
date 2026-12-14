@@ -92,7 +92,8 @@ internal sealed class PvfItemUseRuleDefinitionSource(PvfArchiveProvider provider
         {
             var archive = provider.Archive;
             StackablesIndex(archive);
-            return ValueTask.FromResult(stackables.Count);
+            var buffs = potionBuffs.Value;
+            return ValueTask.FromResult(stackables.Count + buffs.Fixed.Count + buffs.Timed.Count + buffs.Counted.Count);
         }
     }
 

@@ -31,7 +31,14 @@ internal sealed class PvfEquipmentForgingContentSource(PvfArchiveProvider provid
 
     public async ValueTask<int> WarmAsync(CancellationToken cancellationToken)
     {
-        return await GetAsync(cancellationToken).ConfigureAwait(false) is null ? 0 : 1;
+        var result = await GetAsync(cancellationToken).ConfigureAwait(false);
+        lock (gate)
+        {
+            const string path = "stackable/stackable.lst";
+            if (provider.Archive.FindFile(path) >= 0)
+                stackablePaths ??= PvfListFile.Paths(provider.Archive, path, prefix: "stackable/");
+        }
+        return result is null ? 0 : 1;
     }
 
     public ValueTask<EquipmentForgingTable?> GetAsync(CancellationToken cancellationToken)

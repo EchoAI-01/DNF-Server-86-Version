@@ -1119,6 +1119,7 @@ public sealed class JoustIntegrationTests
             new ApplicationModule().ConfigureServices(s,config);new ProtocolModule().ConfigureServices(s,config);Sender=new ShopSender(s);s.AddSingleton<TimeProvider>(clock);
             if (!useArchive)
             {
+                s.AddSingleton<IPackageOpeningDefinitionSource>(new Dfo.Server.Application.Tests.Inventory.OpeningContent());
                 var content = new DeclaredJoustContent();
                 s.AddSingleton<IDungeonExperienceProgressionPolicySource, TestProgressionSource>();
                 s.AddSingleton<ICharacterStatDefinitionSource, TestCharacterContent>();

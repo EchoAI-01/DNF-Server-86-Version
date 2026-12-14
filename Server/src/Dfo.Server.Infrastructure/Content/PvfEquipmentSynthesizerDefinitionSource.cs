@@ -6,8 +6,13 @@ using Dfo.Server.Abstractions.Content;
 
 namespace Dfo.Server.Infrastructure.Content;
 
-internal sealed class PvfEquipmentSynthesizerDefinitionSource(PvfArchiveProvider provider) : IEquipmentSynthesizerDefinitionSource
+internal sealed class PvfEquipmentSynthesizerDefinitionSource(PvfArchiveProvider provider) : IEquipmentSynthesizerDefinitionSource, IContentWarmup
 {
+    public string Name => "equipment-synthesizer";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(Load().Items.Count);
+
     private const string RulePath = "etc/bindsphere.etc";
     private readonly Lazy<EquipmentSynthesizerContent> content = new(() => Read(provider.Archive));
 

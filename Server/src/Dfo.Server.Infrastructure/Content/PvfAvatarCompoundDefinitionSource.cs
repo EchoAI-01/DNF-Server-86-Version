@@ -32,6 +32,7 @@ internal sealed class PvfAvatarCompoundDefinitionSource(PvfArchiveProvider provi
         lock (gate)
         {
             JobPathsIndex();
+            stackables ??= PvfListFile.Paths(provider.Archive, "stackable/stackable.lst", prefix: "stackable/");
             keys = [.. jobPaths.Keys.Where(key => key is >= 1 and <= byte.MaxValue + 1)];
         }
         foreach (var key in keys) _ = ForJobAsync(checked((byte)(key - 1)), cancellationToken);

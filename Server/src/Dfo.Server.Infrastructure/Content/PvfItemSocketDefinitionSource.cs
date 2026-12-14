@@ -40,7 +40,7 @@ internal sealed class PvfItemSocketDefinitionSource(PvfArchiveProvider provider)
             EquipmentPathsIndex(archive);
             StackablePathsIndex(archive);
             EquipmentTypesIndex(archive);
-            return ValueTask.FromResult(equipmentPaths.Count + stackablePaths.Count + equipmentTypes.Count);
+            return ValueTask.FromResult(equipmentPaths.Count + stackablePaths.Count + equipmentTypes.Count + compound.Value.Count);
         }
     }
 

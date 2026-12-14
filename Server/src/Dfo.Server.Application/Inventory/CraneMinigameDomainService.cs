@@ -21,7 +21,7 @@ internal sealed class CraneMinigameDomainService(CraneMinigameRuleService rules,
 
     public async ValueTask<CraneStartResult?> StartAsync(SelectedSessionIdentity session, BusinessSlot source, CancellationToken ct)
     {
-        GameplayWriteAssertion.Writing(nameof(StartAsync));
+        GameplayWriteAssertion.Writing(nameof(CraneMinigameDomainService) + "." + nameof(StartAsync));
         var now = clock.GetUtcNow();
         if (!AtCrane(session) || !CraneMinigameRuleService.AllowsLevel(
             (await characters.Get(session.CharacterId).ProgressAsync(ct).ConfigureAwait(false))?.Level))
@@ -47,7 +47,7 @@ internal sealed class CraneMinigameDomainService(CraneMinigameRuleService rules,
 
     public async ValueTask<CranePickupAttempt> PickupAsync(SelectedSessionIdentity session, ushort prizeIndex, uint itemId, CancellationToken ct)
     {
-        GameplayWriteAssertion.Writing(nameof(PickupAsync));
+        GameplayWriteAssertion.Writing(nameof(CraneMinigameDomainService) + "." + nameof(PickupAsync));
         if (!AtCrane(session) || !rounds.TryGetValue(session, out var state)) return default;
         var now = clock.GetUtcNow();
         if (state.Retired.TryGetValue(prizeIndex, out var expires) && expires > now)
@@ -95,7 +95,7 @@ internal sealed class CraneMinigameDomainService(CraneMinigameRuleService rules,
 
     internal void Abandon(SelectedSessionIdentity session)
     {
-        GameplayWriteAssertion.Writing(nameof(Abandon));
+        GameplayWriteAssertion.Writing(nameof(CraneMinigameDomainService) + "." + nameof(Abandon));
         rounds.Remove(session);
     }
 

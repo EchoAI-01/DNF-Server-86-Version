@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using System.Runtime.CompilerServices;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Configuration;
@@ -25,6 +26,7 @@ internal sealed class HotDealDomainService(HotDealRuleService rules, IHotDealPur
 
     public void SetNativeQuote(SelectedSessionIdentity session, HotDealQuote? quote)
     {
+        GameplayWriteAssertion.Writing(nameof(HotDealDomainService) + "." + nameof(SetNativeQuote));
         if (quote is null) nativeQuotes.Remove(session);
         else nativeQuotes.AddOrUpdate(session, quote);
     }
@@ -62,6 +64,7 @@ internal sealed class HotDealDomainService(HotDealRuleService rules, IHotDealPur
     public async ValueTask<HotDealPurchase> PurchaseAsync(SelectedSessionIdentity session, string quoteCode,
         BusinessSlot heartSlot, DateTimeOffset now, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(HotDealDomainService) + "." + nameof(PurchaseAsync));
         if (!CanShop(session))
             return HotDealPurchase.Refused(HotDealStatus.NotInTown);
         if (await ActiveSaleAsync(now, ct).ConfigureAwait(false) is not { } sale)

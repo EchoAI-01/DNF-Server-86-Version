@@ -70,7 +70,7 @@ public sealed partial class BossTowerDomainServiceTests
         TestGameplay.Run(f.Services, () =>
         {
             Assert.Null(Tower(f).Find(f.Session)); Assert.Null(Tower(f).Find(peer));
-            Assert.Equal(DungeonEntryIntent.Directed(3505), f.Services.GetRequiredService<IDungeonEntryIntentDomainService>().Find(f.Session));
+            Assert.Equal(DungeonEntryIntent.Directed(3505) with { SelectionOrigin = new(1, 0, 0) }, f.Services.GetRequiredService<IDungeonEntryIntentDomainService>().Find(f.Session));
         });
         Assert.Equal(2, f.Count(2749110));
     }

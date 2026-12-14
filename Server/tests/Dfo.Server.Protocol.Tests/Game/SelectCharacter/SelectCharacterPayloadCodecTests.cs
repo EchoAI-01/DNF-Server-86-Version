@@ -805,6 +805,14 @@ public sealed class SelectCharacterPayloadCodecTests
             services.Replace(ServiceDescriptor.Singleton(TestRequired.Absent<Dfo.Server.Abstractions.PrivateStore.IPrivateStoreQueryDomainService>(
                 (method, _) => method.Name == "IsPermittedAsync" ? ValueTask.FromResult(false) : null)));
             services.TryAddSingleton(TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureDomainStore>());
+            services.Replace(ServiceDescriptor.Singleton(TestRequired.Absent<Dfo.Server.Abstractions.World.IRoundTableDungeonDomainService>(
+                (_, _) => ValueTask.FromResult<Dfo.Server.Abstractions.World.RoundTableDungeonState?>(null))));
+            services.Replace(ServiceDescriptor.Singleton(TestRequired.Absent<Dfo.Server.Abstractions.World.IThreeKingdomsDungeonDomainService>(
+                (_, _) => ValueTask.FromResult<IReadOnlyList<Dfo.Server.Abstractions.World.ThreeKingdomsRemainingEntries>>([]))));
+            services.Replace(ServiceDescriptor.Singleton(TestRequired.Absent<Dfo.Server.Abstractions.World.IBattleshipGraciaDomainService>(
+                (_, _) => ValueTask.FromResult<IReadOnlyList<(int, int)>>([]))));
+            services.Replace(ServiceDescriptor.Singleton(TestRequired.Absent<Dfo.Server.Abstractions.World.IGothicPartyDungeonDomainService>(
+                (_, _) => ValueTask.FromResult(new Dfo.Server.Abstractions.World.GothicPartyQuotaSnapshot(0, 0)))));
             await using var provider = services.BuildServiceProvider();
             var typed = await provider.GetRequiredService<ICharacterEntryStateDomainService>().LoadAsync(
                 new AccountId(12), new CharacterId(22), CancellationToken.None);

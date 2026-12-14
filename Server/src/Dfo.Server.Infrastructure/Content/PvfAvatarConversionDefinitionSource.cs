@@ -7,8 +7,13 @@ using Dfo.Server.Data.Content;
 namespace Dfo.Server.Infrastructure.Content;
 
 internal sealed class PvfAvatarConversionDefinitionSource(PvfArchiveProvider provider,
-    ICeraShopDefinitionSource items, IAvatarCompoundDefinitionSource avatars) : IAvatarConversionDefinitionSource
+    ICeraShopDefinitionSource items, IAvatarCompoundDefinitionSource avatars) : IAvatarConversionDefinitionSource, IContentWarmup
 {
+    public string Name => "avatar-conversion";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(definitions.Value.Count);
+
     private static readonly (string Tag, string EquipmentType)[] Parts =
     [
         ("[hat avatar]", "hat avatar"), ("[hair avatar]", "hair avatar"), ("[face avatar]", "face avatar"),

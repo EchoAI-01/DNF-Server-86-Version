@@ -45,6 +45,7 @@ public sealed class DungeonReturnFailureIsolationTests
         RecordedOutbound? output = null;
         await using var host = new TimerSourceHost(services =>
         {
+            services.AddSingleton<Dfo.Server.Abstractions.Content.ITownDefinitionSource>(new Support.ShopFixtureContent());
             services.AddSingleton(online);
             services.AddSingleton<ISelectedSessionDomainService>(sessions);
             services.AddDungeonRunsAs(runs);

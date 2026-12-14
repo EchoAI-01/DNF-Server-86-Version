@@ -246,6 +246,7 @@ internal sealed class BusinessItemContainer(BusinessInventorySpace space, IItemC
     public async ValueTask<BusinessItemAdditionResult> AddAsync(int itemId, int count,
         CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
         if (placements is null || arrivals is null)
             throw new NotSupportedException("This business container has no item arrival rules.");
         var placement = await placements.PlacementForAsync(itemId, cancellationToken).ConfigureAwait(false);

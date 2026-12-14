@@ -5,8 +5,13 @@ using Dfo.Server.Abstractions.Content;
 
 namespace Dfo.Server.Infrastructure.Content;
 
-internal sealed class PvfNpcFavorDefinitionSource(PvfArchiveProvider provider) : INpcFavorDefinitionSource
+internal sealed class PvfNpcFavorDefinitionSource(PvfArchiveProvider provider) : INpcFavorDefinitionSource, IContentWarmup
 {
+    public string Name => "npc-favor";
+
+    public ValueTask<int> WarmAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(Gifts() is null ? 0 : 1);
+
     // Seria has a verified A21 dye menu and operation 1 submission. Other NPCs need equivalent evidence.
     private const int Seria = 2;
     private static readonly PvfField<int> MinimumLevel = PvfField.Int32("[favor condition level]", optional: true);

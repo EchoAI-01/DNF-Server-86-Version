@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Activities;
 using Dfo.Server.Abstractions.Configuration;
 using Dfo.Server.Abstractions.Events;
@@ -21,6 +22,7 @@ internal sealed class FarmDomainService(IEventPersistence events, IEventManageme
     public async ValueTask<ItemDeliveryReceipt?> AwardClearAsync(DungeonRunState run, SelectedSessionIdentity player,
         int level, DateTimeOffset now, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(FarmDomainService) + "." + nameof(AwardClearAsync));
         if (!FarmRuleService.IsEligibleClear(run, player)
             || !await management.IsOpenAsync<FarmEvent>(now, ct)
             || !await farmRules.IsRecommendedAsync(run.Layout.DungeonId, level, ct)) return null;
@@ -36,6 +38,7 @@ internal sealed class FarmDomainService(IEventPersistence events, IEventManageme
 
     public async ValueTask<FarmResult> PlayAsync(SelectedSessionIdentity player, FarmMove move, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(FarmDomainService) + "." + nameof(PlayAsync));
         if (town.Find(player.CharacterId) is not { } member || member.Session != player
             || (member.Area.TownId != FarmEvent.TownId && !await placement.IsSeriaRoomAsync(member.Area.TownId, member.Area.AreaId, ct)))
             return new(FarmStatus.OutsideTown);

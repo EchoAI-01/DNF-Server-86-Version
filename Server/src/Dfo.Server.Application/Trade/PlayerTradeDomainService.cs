@@ -83,7 +83,7 @@ internal sealed class PlayerTradeDomainService(
 
     public IPlayerTradeSession? Invite(SelectedSessionIdentity actor, SelectedSessionIdentity target, int peer)
     {
-        GameplayWriteAssertion.Writing(nameof(Invite));
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(Invite));
         if (Find(actor) is not null || Find(target) is not null || !CanMeet(actor, target)) return null;
         var trade = new PlayerTradeSession(actor, target, peer, clock.GetUtcNow().AddMinutes(1));
         active.Add(actor, trade);
@@ -98,7 +98,7 @@ internal sealed class PlayerTradeDomainService(
 
     public bool Accept(IPlayerTradeSession candidate)
     {
-        GameplayWriteAssertion.Writing(nameof(Accept));
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(Accept));
         if (candidate is not PlayerTradeSession trade || trade.Accepted || !IsUsable(trade)) return false;
         trade.Accepted = true;
         Track(trade);
@@ -121,7 +121,7 @@ internal sealed class PlayerTradeDomainService(
 
     public TradeOfferChange? ApplyOffer(IPlayerTradeSession candidate, SelectedSessionIdentity actor, IPreparedTradeOffer quote)
     {
-        GameplayWriteAssertion.Writing(nameof(ApplyOffer));
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(ApplyOffer));
         if (candidate is not PlayerTradeSession trade || quote is not PreparedTradeOffer prepared
             || !CanEdit(trade, actor)) return null;
         var offer = prepared.Offer;
@@ -132,7 +132,7 @@ internal sealed class PlayerTradeDomainService(
     public TradeOfferChange? Withdraw(IPlayerTradeSession candidate, SelectedSessionIdentity actor,
         int index, int itemId, int count, bool crystalDestination)
     {
-        GameplayWriteAssertion.Writing(nameof(Withdraw));
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(Withdraw));
         if (candidate is not PlayerTradeSession trade || !CanEdit(trade, actor) || count <= 0) return null;
         var offers = trade.Side(actor).Offers;
         if (!offers.TryGetValue(index, out var offer)
@@ -146,7 +146,7 @@ internal sealed class PlayerTradeDomainService(
 
     public TradeAdvance Advance(IPlayerTradeSession candidate, SelectedSessionIdentity actor, TradeAction action)
     {
-        GameplayWriteAssertion.Writing(nameof(Advance));
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(Advance));
         if (action == TradeAction.Cancel || candidate is not PlayerTradeSession trade || !IsUsable(trade)) return TradeAdvance.Canceled;
         if (!trade.Accepted) return TradeAdvance.Rejected;
         var own = trade.Side(actor);
@@ -167,10 +167,13 @@ internal sealed class PlayerTradeDomainService(
         }
     }
 
-    public async ValueTask<bool> SettleAsync(IPlayerTradeSession candidate, CancellationToken ct) =>
-        candidate is PlayerTradeSession trade && trade.Left.Phase == TradePhase.Confirmed && trade.Right.Phase == TradePhase.Confirmed
+    public async ValueTask<bool> SettleAsync(IPlayerTradeSession candidate, CancellationToken ct)
+    {
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(SettleAsync));
+        return candidate is PlayerTradeSession trade && trade.Left.Phase == TradePhase.Confirmed && trade.Right.Phase == TradePhase.Confirmed
             && IsUsable(trade) && !await BlockedAsync(trade.Inviter, trade.Invitee, ct).ConfigureAwait(false)
             && await assets.ExchangeAsync(trade, ct).ConfigureAwait(false);
+    }
 
     public bool IsUsable(IPlayerTradeSession candidate) => candidate is PlayerTradeSession trade && !trade.Invalidated
         && ReferenceEquals(Find(trade.Inviter), trade)
@@ -178,7 +181,7 @@ internal sealed class PlayerTradeDomainService(
 
     public void Invalidate(SelectedSessionIdentity actor)
     {
-        GameplayWriteAssertion.Writing(nameof(Invalidate));
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(Invalidate));
         if (active.TryGetValue(actor, out var trade)) trade.Invalidated = true;
     }
 
@@ -189,7 +192,7 @@ internal sealed class PlayerTradeDomainService(
 
     public bool Close(IPlayerTradeSession trade)
     {
-        GameplayWriteAssertion.Writing(nameof(Close));
+        GameplayWriteAssertion.Writing(nameof(PlayerTradeDomainService) + "." + nameof(Close));
         if (!ReferenceEquals(Find(trade.Inviter), trade)) return false;
         active.Remove(trade.Inviter);
         active.Remove(trade.Invitee);
