@@ -59,6 +59,7 @@ public sealed class PartySelectDungeonHandlerTests
                 TownAreaProjectionTestFactory.Create(sessions, runtime, sender),
                 NullLogger<EnterSelectDungeonHandler>.Instance, new Parties(Snapshot()), ruins: ruins);
             await handler.HandleAsync(Dispatch(Leader), new EnterSelectDungeonRequest(GameMessageMetadata.Empty, 0), default);
+            Assert.Equal(new[] { Leader, Member }, runtime.Reads);
             foreach (var member in new[] { Leader, Member })
             {
                 var frames = sender.Messages(member.ConnectionId).ToList();
@@ -620,6 +621,7 @@ public sealed class PartySelectDungeonHandlerTests
 
             await world.Handler.HandleAsync(Dispatch(Leader), Request(), CancellationToken.None);
 
+            Assert.Equal(new[] { Leader, Member }, world.Runtime.Reads);
             Assert.Equal(1, world.Visits.PartyEntries);
             Assert.Collection(
                 world.Visits.Participants,
@@ -1081,7 +1083,7 @@ public sealed class PartySelectDungeonHandlerTests
             weakness: weakness,
             cycle: cycle);
         return new TestWorld(
-            handler, visits, intents, registry, runs, fatigue, sender, closer, areas);
+            handler, visits, intents, registry, runs, fatigue, sender, closer, areas, runtime);
     }
 
     private static SelectCharacterResult Entry() => SelectCharacterPayloadTestData.Create();
@@ -1152,7 +1154,8 @@ public sealed class PartySelectDungeonHandlerTests
         Fatigue Fatigue,
         Sender Sender,
         RecordingCloser Closer,
-        ITownAreaDomainService Areas);
+        ITownAreaDomainService Areas,
+        PartyRuntime Runtime);
 
     private sealed class Parties(PartySnapshot snapshot) : IPartyService
     {
@@ -1268,11 +1271,14 @@ public sealed class PartySelectDungeonHandlerTests
         private readonly Dictionary<SelectedSessionIdentity, SelectCharacterResult> results =
             entries.ToDictionary(value => value.Session, value => value.Result);
 
+        public List<SelectedSessionIdentity> Reads { get; } = [];
+
         public bool TryGet(
             SelectedSessionIdentity session,
             out SelectCharacterResult? result,
             out bool persist)
         {
+            Reads.Add(session);
             persist = false;
             return results.TryGetValue(session, out result);
         }
@@ -1520,6 +1526,12 @@ public sealed class PartySelectDungeonHandlerTests
 
     private sealed class UnchangedState(Action? onRefresh = null) : ICharacterStateProjectionDomainService
     {
+        public ValueTask<DungeonEntryView> RefreshDungeonAsync(DungeonEntryView view, CancellationToken token)
+        {
+            onRefresh?.Invoke();
+            return ValueTask.FromResult(view);
+        }
+
         public ValueTask<SelectCharacterResult> RefreshAsync(
             SelectCharacterResult result,
             CancellationToken cancellationToken)

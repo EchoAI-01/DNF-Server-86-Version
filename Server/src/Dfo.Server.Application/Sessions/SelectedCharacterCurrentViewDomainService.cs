@@ -15,6 +15,15 @@ internal sealed class SelectedCharacterCurrentViewDomainService(
     IDomainTransactionAccessor transactions,
     TimeProvider clock) : ISelectedCharacterCurrentViewDomainService
 {
+    public async ValueTask<DungeonEntryView?> TryLoadDungeonAsync(SelectedSessionIdentity session, bool includeSupport,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!sessions.IsInWorld(session)) return null;
+        var view = await currentState.ReadDungeonAsync(session, includeSupport, token).ConfigureAwait(false);
+        return sessions.IsInWorld(session) ? view : null;
+    }
+
     public async ValueTask<TownParticipantEntryState?> TryLoadTownAsync(TownAreaMember member, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

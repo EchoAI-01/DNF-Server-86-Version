@@ -17,6 +17,27 @@ namespace Dfo.Server.Application.Tests.Inventory;
 public sealed class CharacterMoodProtocolCommandFlowTests
 {
     [Fact]
+    public async Task Dungeon_selection_and_confirmation_read_fresh_state_in_separate_commands()
+    {
+        using var f = Fixture();
+        var views = f.Services.GetRequiredService<ISelectedCharacterCurrentViewDomainService>();
+        var full = Assert.IsType<Dfo.Server.Data.Game.SelectCharacterResult>(await views.TryLoadAsync(f.Session, default));
+        var selection = Assert.IsType<DungeonEntryView>(
+            await views.TryLoadDungeonAsync(f.Session, includeSupport: false, default));
+        Assert.Empty(selection.SupportRelations);
+        Assert.Equal(TownParticipantEntryState.From(full, full.Character.Position).Equipment, selection.Equipment);
+        Assert.Equal(full.CharacterEntry.Progression.Dungeons, selection.Dungeons);
+        Assert.Equal(full.CharacterEntry.Skills.ProtocolMirror, selection.Skills.ProtocolMirror);
+        Assert.Equal(7, selection.Public.Condition.MoodValue);
+
+        await Send(f, 9, 7);
+        var confirmation = Assert.IsType<DungeonEntryView>(
+            await views.TryLoadDungeonAsync(f.Session, includeSupport: true, default));
+        Assert.Equal(9, confirmation.Public.Condition.MoodValue);
+        Assert.Equal(7, selection.Public.Condition.MoodValue);
+    }
+
+    [Fact]
     public async Task Commit_updates_self_and_visible_peer_with_public_mood_only()
     {
         using var f = Fixture();

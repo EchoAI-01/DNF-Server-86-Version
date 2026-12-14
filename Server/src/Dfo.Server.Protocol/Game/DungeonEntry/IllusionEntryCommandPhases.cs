@@ -96,16 +96,16 @@ internal sealed partial class DungeonEntryCoordinator
                     entryIntents.Consume(member.Session);
             }
 
-            var refreshed = new Dictionary<CharacterId, SelectCharacterResult>();
+            var refreshed = new Dictionary<CharacterId, DungeonEntryView>();
             foreach (var member in attachments.OrderBy(value => value.Slot))
             {
                 // The attachment was loaded before admission. Attribute refresh alone keeps
                 // its inventory snapshot, so reread after the temporary bindings commit.
                 var runtime = run.UsesTowerInventory
-                    ? await currentViews.TryLoadAsync(member.Session, token).ConfigureAwait(false)
+                    ? await currentViews.TryLoadDungeonAsync(member.Session, includeSupport: false, token).ConfigureAwait(false)
                         ?? throw new InvalidOperationException("Tower member view disappeared after admission.")
                     : member.Runtime;
-                refreshed[member.Session.CharacterId] = await currentState.RefreshAsync(runtime, token).ConfigureAwait(false);
+                refreshed[member.Session.CharacterId] = await currentState.RefreshDungeonAsync(runtime, token).ConfigureAwait(false);
             }
 
             var ordered = attachments.OrderBy(value => value.Slot).ToArray();
@@ -126,11 +126,10 @@ internal sealed partial class DungeonEntryCoordinator
                     .ThenBy(value => value.Slot))
                 {
                     var state = refreshed[source.Session.CharacterId];
-                    var equipment = state.CharacterInventory.Containers
-                        .SingleOrDefault(value => value.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
+                    var equipment = state.Equipment;
                     frames.Add(new ExtendedUserStateMessage(
-                        state.Character, state.CharacterEntry.Public, state.CharacterEntry.Skills,
-                        equipment, state.World.PreparedAt,
+                        state.Character, state.Public, state.Skills,
+                        equipment, state.PreparedAt,
                         source.Session == receiver.Session ? null : source.Session.WireUserId));
                 }
                 frames.AddRange(await HousingCurrentProjection.ReadAsync(housing, receiver.Session, token).ConfigureAwait(false));
@@ -172,14 +171,14 @@ internal sealed partial class DungeonEntryCoordinator
         return true;
     }
 
-    private async ValueTask<IReadOnlyList<(SelectedSessionIdentity Session, SelectCharacterResult Runtime, byte Slot)>?>
+    private async ValueTask<IReadOnlyList<(SelectedSessionIdentity Session, DungeonEntryView Runtime, byte Slot)>?>
         IllusionEntryResolveAttachmentsAsync(SelectedSessionIdentity requester, PartySnapshot roster, CancellationToken token)
     {
-        var result = new List<(SelectedSessionIdentity, SelectCharacterResult, byte)>();
+        var result = new List<(SelectedSessionIdentity, DungeonEntryView, byte)>();
         foreach (var member in roster.Members.OrderBy(value => value.Slot))
         {
             var current = sessions.TryGetInWorld(member.CharacterId, out var inWorld) ? inWorld : null;
-            var runtime = current is null ? null : await currentViews.TryLoadAsync(current, token).ConfigureAwait(false);
+            var runtime = current is null ? null : await currentViews.TryLoadDungeonAsync(current, includeSupport: false, token).ConfigureAwait(false);
             if (current is null || runtime is null || current.AccountId != member.Character.AccountId
                 || current.WireUserId != member.WireUserId || member.Slot > 3
                 || result.Any(value => value.Item1.CharacterId == current.CharacterId
@@ -190,14 +189,14 @@ internal sealed partial class DungeonEntryCoordinator
         return result.Any(value => value.Item1 == requester) ? result : null;
     }
 
-    private bool IllusionEntryCurrent(IReadOnlyList<(SelectedSessionIdentity Session, SelectCharacterResult Runtime, byte Slot)> members,
+    private bool IllusionEntryCurrent(IReadOnlyList<(SelectedSessionIdentity Session, DungeonEntryView Runtime, byte Slot)> members,
         IllusionTowerSnapshot? run = null) => members.All(value =>
         sessions.IsInWorld(value.Session)
         && (run is null || illusionTowers.Find(value.Session) is { } current
             && current.RunId == run.RunId && current.Room.Version == run.Room.Version));
 
     private bool IllusionEntryPartyCurrent(SelectedSessionIdentity requester, PartySnapshot expected,
-        IReadOnlyList<(SelectedSessionIdentity Session, SelectCharacterResult Runtime, byte Slot)> members)
+        IReadOnlyList<(SelectedSessionIdentity Session, DungeonEntryView Runtime, byte Slot)> members)
     {
         var current = parties.FindParty(new PartyCharacterSnapshot(
             requester.AccountId, requester.CharacterId, requester.WireUserId, null));

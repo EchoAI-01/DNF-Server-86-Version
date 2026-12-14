@@ -860,7 +860,7 @@ public sealed class SelectDungeonHandlerTests
     /// </summary>
     private static SelectCharacterResult Entry()
     {
-        var result = SelectCharacterPayloadTestData.Create();
+        var result = SelectCharacterPayloadTestData.CreateComplete();
         Assert.Equal(
             CarriedInTheSessionsCopy,
             Assert.Single(result.CharacterEntry.Quests.ActiveQuests).QuestId);
@@ -1299,6 +1299,9 @@ public sealed class SelectDungeonHandlerTests
 
     private sealed class UnchangedState : ICharacterStateProjectionDomainService
     {
+        public ValueTask<DungeonEntryView> RefreshDungeonAsync(DungeonEntryView view, CancellationToken token) =>
+            ValueTask.FromResult(view);
+
         public ValueTask<SelectCharacterResult> RefreshAsync(
             SelectCharacterResult result,
             CancellationToken cancellationToken) => ValueTask.FromResult(result);
