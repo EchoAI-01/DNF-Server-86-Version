@@ -73,7 +73,26 @@ public sealed class PvfEquipmentDisjointDefinitionSourceTests
         {
             Assert.Equal(new EquipmentDestructionDefinition(104960, 82, 2, 200),
                 await source.GetDestructionEquipmentAsync(9001, default));
-            // This addition is scoped to destruction: preserve the existing NPC read behavior.
+            var definition = await source.GetEquipmentAsync(9001, default);
+            Assert.NotNull(definition);
+            Assert.Equal(20992, definition.SellGold);
+            Assert.Equal(82, definition.Grade);
+            Assert.Equal(2, definition.Rarity);
+            Assert.Equal(80, definition.MinimumLevel);
+            Assert.True(definition.CanDisjoint);
+        });
+    }
+
+    [Theory]
+    [InlineData("value")]
+    [InlineData("rarity")]
+    [InlineData("unclosed container")]
+    [InlineData("wrong closing")]
+    [InlineData("missing root value")]
+    public async Task Disjoint_rejects_ambiguous_or_missing_root_facts(string defect)
+    {
+        await WithSkillArchive(defect, async source =>
+        {
             Assert.Null(await source.GetEquipmentAsync(9001, default));
         });
     }
@@ -90,6 +109,17 @@ public sealed class PvfEquipmentDisjointDefinitionSourceTests
     {
         await WithSkillArchive(defect, async source =>
             Assert.Null(await source.GetDestructionEquipmentAsync(9001, default)));
+    }
+
+    [Fact]
+    public async Task Skill_values_do_not_mask_an_explicit_disjoint_prohibition()
+    {
+        await WithSkillArchive("prohibited", async source =>
+        {
+            var definition = await source.GetEquipmentAsync(9001, default);
+            Assert.NotNull(definition);
+            Assert.False(definition.CanDisjoint);
+        });
     }
 
     private static async Task WithSkillArchive(string? defect,
@@ -117,6 +147,7 @@ public sealed class PvfEquipmentDisjointDefinitionSourceTests
         if (defect != "unclosed container") script.Tag("[/all skill item container]");
         if (defect is "value" or "grade" or "rarity" or "random option")
             script.Tag("[" + defect + "]").Int(1);
+        if (defect == "prohibited") script.Tag("[impossible contents]").Quoted("[disjoint]");
         script.End();
         var path = Path.Combine(Path.GetTempPath(), $"dfo-skill-destruction-{Guid.NewGuid():N}.pvf");
         try
@@ -157,6 +188,13 @@ public sealed class PvfEquipmentDisjointDefinitionSourceTests
             Assert.NotNull(placement);
             Assert.Equal(ItemWorldClass.Interchangeable, placement.WorldClass);
         }
+
+        var necklace = await source.GetEquipmentAsync(100310869, default);
+        Assert.NotNull(necklace);
+        Assert.True(necklace.CanDisjoint);
+        Assert.Equal(4, necklace.Rarity);
+        Assert.Equal(18144, necklace.SellGold);
+        Assert.Null(await source.GetEquipmentAsync(100320849, default));
 
         var sword = await source.GetEquipmentAsync(101010437, default);
         Assert.NotNull(sword);

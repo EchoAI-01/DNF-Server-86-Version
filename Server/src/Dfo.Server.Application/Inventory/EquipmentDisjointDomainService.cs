@@ -81,20 +81,20 @@ internal sealed class EquipmentDisjointDomainService(
         var placement = await placements.PlacementForAsync(equipment.ItemId, cancellationToken)
             .ConfigureAwait(false);
         if (placement is null)
-            return new(EquipmentDisjointRejection.CannotDisjoint);
+            return new(EquipmentDisjointRejection.CannotDisjoint, RejectedItemId: equipment.ItemId);
         if (!slotRules.CanOccupySlot(targetSlot, placement))
             throw new InvalidDataException(
                 $"Stored item {equipment.ItemId} contradicts business slot "
                     + $"{targetSlot.Space}/{targetSlot.Index}.");
         var instance = await equipments.Of(session.CharacterId).FindAtAsync(targetSlot, cancellationToken).ConfigureAwait(false);
         if (instance is null)
-            return new(EquipmentDisjointRejection.CannotDisjoint);
+            return new(EquipmentDisjointRejection.CannotDisjoint, RejectedItemId: equipment.ItemId);
 
         var facts = await instance.ReadAsync(cancellationToken).ConfigureAwait(false);
         var plan = await rules.DisjointAsync(facts, portableMachine is not null
             ? new MaterialCost(portableMachine.Slot, tool!.ItemId, 1) : null,
             Random.Shared.Next(), cancellationToken).ConfigureAwait(false);
-        if (plan.Decision.Rejection != EquipmentDisjointRejection.None) return new(plan.Decision.Rejection);
+        if (plan.Decision.Rejection != EquipmentDisjointRejection.None) return new(plan.Decision.Rejection, RejectedItemId: equipment.ItemId);
         var context = new EffectExecutionContext(session.AccountId, session.CharacterId, timeProvider.GetUtcNow(), footprint, session);
         var preview = await preflight.PreviewAsync(context, plan.Effects, cancellationToken).ConfigureAwait(false);
         if (preview.Rejection != InventoryEffectRejection.None) return new(preview.Rejection switch
@@ -103,9 +103,9 @@ internal sealed class EquipmentDisjointDomainService(
             InventoryEffectRejection.UnsupportedItem => EquipmentDisjointRejection.CannotDisjoint,
             InventoryEffectRejection.InvalidTarget or InventoryEffectRejection.InsufficientAssets => EquipmentDisjointRejection.ItemUnavailable,
             _ => throw new ArgumentOutOfRangeException(nameof(preview), preview.Rejection, "Unknown disjoint preview rejection."),
-        });
+        }, RejectedItemId: equipment.ItemId);
         if (preview.RewardEntries > byte.MaxValue)
-            return new(EquipmentDisjointRejection.CannotDisjoint);
+            return new(EquipmentDisjointRejection.CannotDisjoint, RejectedItemId: equipment.ItemId);
         var applied = await effects.ApplyAsync(context, plan.Effects, cancellationToken).ConfigureAwait(false);
         var final = await EquipmentEffectReceiptProjection.FinalSlotsAsync(session.CharacterId, applied, slots, cancellationToken)
             .ConfigureAwait(false);

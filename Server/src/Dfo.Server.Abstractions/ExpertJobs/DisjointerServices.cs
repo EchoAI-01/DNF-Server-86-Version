@@ -52,7 +52,8 @@ public enum DisjointMachineRejection
 
 public sealed record DisjointMachineUseResult(
     DisjointMachineRejection Rejection,
-    DisjointMachineUseReceipt? Receipt = null);
+    DisjointMachineUseReceipt? Receipt = null,
+    int? RejectedItemId = null);
 
 public sealed record DisjointMachineUseReceipt(
     IReadOnlyList<OpeningRewardDisplay> Rewards,
