@@ -68,4 +68,5 @@ public sealed record EquipmentDisjointReceipt(
 
 public sealed record EquipmentDisjointResult(
     EquipmentDisjointRejection Rejection,
-    EquipmentDisjointReceipt? Receipt = null);
+    EquipmentDisjointReceipt? Receipt = null,
+    int? RejectedItemId = null);

@@ -54,11 +54,11 @@ internal sealed class DisjointerOperations(IExpertJobStateStore states, IExpertJ
             return new(DisjointMachineRejection.InvalidItem);
         var item = await instance.ReadAsync(ct).ConfigureAwait(false);
         if (item.Snapshot.EquipmentLockId != 0 || item.Snapshot.SortLockFlag != 0 || item.Snapshot.Lifetime.IsExpired(at))
-            return new(DisjointMachineRejection.InvalidItem);
+            return new(DisjointMachineRejection.InvalidItem, RejectedItemId: item.ItemId);
 
         var decision = await machineRules.ResolveAsync(machine, item.Snapshot, state.DisjointMachineGrade,
             state.DisjointMachineEndurance, selfService, Random.Shared.Next(), ct).ConfigureAwait(false);
-        if (decision.Plan is not { } operation) return new(decision.Rejection);
+        if (decision.Plan is not { } operation) return new(decision.Rejection, RejectedItemId: item.ItemId);
 
         var plan = new List<DomainEffect> { new DestroyEquipmentEffect(new EquipmentEffectTarget(item, item.ItemId)) };
         if (price > 0) plan.Add(new SpendGoldEffect(price));
@@ -69,18 +69,18 @@ internal sealed class DisjointerOperations(IExpertJobStateStore states, IExpertJ
                 if (grant.Item.Placement.Destination.Space is not (BusinessInventorySpace.Consumable
                     or BusinessInventorySpace.Material or BusinessInventorySpace.Quest
                     or BusinessInventorySpace.ExpertMaterial or BusinessInventorySpace.SharedMaterial))
-                    return new(DisjointMachineRejection.InvalidItem);
+                    return new(DisjointMachineRejection.InvalidItem, RejectedItemId: item.ItemId);
                 plan.Add(new GrantPreparedItemEffect(grant, ItemDeliveryMode.InventoryOnly));
             }
         }
         catch (OpeningRejectedException)
         {
-            return new(DisjointMachineRejection.InvalidItem);
+            return new(DisjointMachineRejection.InvalidItem, RejectedItemId: item.ItemId);
         }
         var preparation = await preview.PreviewAsync(guestContext, plan, ct).ConfigureAwait(false);
-        if (preparation.Rejection == InventoryEffectRejection.NoRoom) return new(DisjointMachineRejection.InventoryFull);
+        if (preparation.Rejection == InventoryEffectRejection.NoRoom) return new(DisjointMachineRejection.InventoryFull, RejectedItemId: item.ItemId);
         if (preparation.Rejection != InventoryEffectRejection.None || preparation.RewardEntries > byte.MaxValue)
-            return new(DisjointMachineRejection.InvalidItem);
+            return new(DisjointMachineRejection.InvalidItem, RejectedItemId: item.ItemId);
 
         var endurance = operation.Endurance;
         var progress = definition.Advance(state, operation.ExperienceGain);

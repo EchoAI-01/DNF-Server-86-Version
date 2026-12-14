@@ -100,7 +100,7 @@ internal sealed class PvfEquipmentDisjointDefinitionSource(PvfArchiveProvider pr
         var archive = provider.Archive;
         EquipmentPathsIndex(archive);
         if (!equipmentPaths.TryGetValue(itemId, out var relative)) return null;
-        var sections = DestructionRootSections(
+        var sections = EquipmentRootSections(
             (PvfDocument.TryOpen(archive, "equipment/" + relative, PvfPreamble.Ignore)?.Sections ?? []));
         if (sections is null) return null;
         var value = PvfSections.SingleInt32(archive, sections, Fields.ValueField, PvfRepeats.AsUndeclared, "equipment");
@@ -118,7 +118,7 @@ internal sealed class PvfEquipmentDisjointDefinitionSource(PvfArchiveProvider pr
         return new(value.Value, grade.Value, rarity.Value, prices[0].Values[randomOption == 1 ? 2 : 0].Value);
     }
 
-    private static IReadOnlyList<PvfSection>? DestructionRootSections(
+    private static IReadOnlyList<PvfSection>? EquipmentRootSections(
         IReadOnlyList<PvfSection> sections)
     {
         // Equipment attributes and skill-condition attributes share names such as [value].
@@ -189,7 +189,9 @@ internal sealed class PvfEquipmentDisjointDefinitionSource(PvfArchiveProvider pr
         EquipmentPathsIndex(archive);
         if (!equipmentPaths.TryGetValue(itemId, out var relative))
             return null;
-        var sections = (PvfDocument.TryOpen(archive, "equipment/" + relative, PvfPreamble.Ignore)?.Sections ?? []);
+        var allSections = PvfDocument.TryOpen(archive, "equipment/" + relative, PvfPreamble.Ignore)?.Sections ?? [];
+        var sections = EquipmentRootSections(allSections);
+        if (sections is null) return null;
         var value = PvfSections.SingleInt32(archive, sections, Fields.ValueField, PvfRepeats.AsUndeclared, "equipment");
         var rarity = PvfSections.SingleInt32(archive, sections, Fields.RarityField, PvfRepeats.AsUndeclared, "equipment");
         var minimumLevel = PvfSections.SingleInt32(archive, sections, Fields.MinimumLevelField, PvfRepeats.AsUndeclared, "equipment");
@@ -200,12 +202,12 @@ internal sealed class PvfEquipmentDisjointDefinitionSource(PvfArchiveProvider pr
             || equipmentSaleRate is not { } saleRate || saleRate < 0)
             return null;
 
-        var cannotDisjoint = sections
+        var cannotDisjoint = allSections
             .Where(section => section.Name == Fields.ImpossibleContentsField.Name)
             .SelectMany(section => section.Values)
             .Select(valueToken => Text(archive, valueToken))
             .Any(valueText => Normalize(valueText) == "disjoint");
-        var tradeDelete = sections
+        var tradeDelete = allSections
             .Where(section => section.Name == Fields.AttachTypeField.Name)
             .SelectMany(section => section.Values)
             .Select(valueToken => Text(archive, valueToken))

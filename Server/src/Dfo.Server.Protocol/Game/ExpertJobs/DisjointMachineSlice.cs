@@ -15,6 +15,7 @@ using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.World;
 using Dfo.Server.Protocol.Game.StateSynchronization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Protocol.Game.ExpertJobs;
 
@@ -136,7 +137,8 @@ internal sealed record GameDisjointMachineCommand(NetworkDispatchContext Dispatc
 
 internal sealed class GameDisjointMachineCommandHandler(ISelectedSessionDomainService sessions,
     IOnlineUserQueryDomainService online, IExpertJobDomainService jobs, IExpertStoreGameplayDomainService gameplay,
-    ITownAreaDomainService townAreas, ICommandWorkUnits units, ICommandProjections projections, IGameCommandOutbox outbox)
+    ITownAreaDomainService townAreas, ICommandWorkUnits units, ICommandProjections projections, IGameCommandOutbox outbox,
+    ILogger<GameDisjointMachineCommandHandler> logger)
     : ICommandHandler<GameDisjointMachineCommand, bool>
 {
     public async ValueTask<bool> HandleAsync(CommandExecutionContext execution, GameDisjointMachineCommand command, CancellationToken ct)
@@ -196,6 +198,9 @@ internal sealed class GameDisjointMachineCommandHandler(ISelectedSessionDomainSe
                 DisjointMachineRejection.Exhausted => (byte)189,
                 _ => (byte)19,
             };
+            logger.LogInformation(
+                "DISJOINT_MACHINE rejected character={CharacterId} target={TargetSlot} owner={OwnerUserId} item={ItemId} reason={Reason} error={ErrorCode}",
+                actor.CharacterId, request.TargetSlot, request.OwnerUserId, result.RejectedItemId, result.Rejection, error);
             return await ReplyAsync(actor.ConnectionId, new(reply, error), ct).ConfigureAwait(false);
         }
 

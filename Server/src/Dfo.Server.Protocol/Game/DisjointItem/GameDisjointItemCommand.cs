@@ -67,9 +67,15 @@ public sealed class GameDisjointItemCommandHandler(
                 new EquipmentDisjointCompleted(receipt),
                 ct).ConfigureAwait(false);
         else
+        {
+            var error = ErrorCode(result.Rejection);
+            logger.LogInformation(
+                "DISJOINT_ITEM rejected character={CharacterId} target={TargetSpace}/{TargetIndex} toolSlot={ToolSlot} providerId={ProviderId} item={ItemId} reason={Reason} error={ErrorCode}",
+                session?.CharacterId, message.TargetSlot.Space, message.TargetSlot.Index, message.DisjointToolSlotIndex,
+                message.DisjointProviderId, result.RejectedItemId, result.Rejection, error);
             await outbox.RegisterCmdAsync(command.Dispatch.Connection.ConnectionId,
-                new DisjointItemResponse(null, ErrorCode: ErrorCode(result.Rejection)),
-                ct).ConfigureAwait(false);
+                new DisjointItemResponse(null, ErrorCode: error), ct).ConfigureAwait(false);
+        }
         return result;
     }
 
