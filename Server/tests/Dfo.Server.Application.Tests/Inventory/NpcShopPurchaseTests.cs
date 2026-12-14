@@ -474,17 +474,6 @@ internal sealed class ShopFixture : IDisposable
         new ProtocolModule().ConfigureServices(services, configuration);
         Dfo.Server.Application.Tests.Support.ShopFixtureContent.Register(services);
         if (useArchive) Dfo.Server.Application.Tests.Support.ShopFixtureContent.RegisterArchive(services);
-        else
-        {
-            var packages = new OpeningContent();
-            packages.Items[1000] = new(1000, new(3, 1000, new(BusinessInventorySpace.Material, 0, 1)), 0, false, [], null, true);
-            services.AddSingleton<IPackageOpeningDefinitionSource>(packages);
-            services.AddSingleton<IItemUseRuleDefinitionSource>(new FakeItemUseRules());
-            services.AddSingleton(Dfo.Server.Testing.TestRequired.Absent<Dfo.Server.Abstractions.ExpertJobs.IExpertJobDefinitionSource>(
-                (method, _) => method.Name == "FindDrawingJobAsync"
-                    ? (object)ValueTask.FromResult<Dfo.Server.Data.ExpertJobs.ExpertJobType?>(null)
-                    : ValueTask.FromResult<Dfo.Server.Abstractions.ExpertJobs.ExpertJobDefinition?>(null)));
-        }
         services.AddSingleton<INpcShopDefinitionSource>(Content);
         services.AddSingleton<IItemPlacementDefinitionSource>(Content);
         services.AddSingleton<ICharacterSkillPointDomainService>(new SkillPoints());

@@ -1322,6 +1322,11 @@ public sealed partial class IllusionTowerDomainServiceTests
     {
         var f = new ShopFixture(s =>
         {
+            if (!useArchive)
+            {
+                Support.ShopFixtureContent.NoExpertJobs(s);
+                s.AddSingleton<IItemUseRuleDefinitionSource>(new Inventory.FakeItemUseRules());
+            }
             if (!rewards) s.Replace(ServiceDescriptor.Singleton<IIllusionTowerRewardDomainService>(new ScriptedTowerRewards()));
             else TowerRewardTestContent.Register(s);
             s.AddSingleton<IIllusionTowerRuleService>(rules ?? new Rules());

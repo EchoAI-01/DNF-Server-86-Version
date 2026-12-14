@@ -144,6 +144,7 @@ public sealed class CharacterMoodProtocolCommandFlowTests
     {
         var f = new ShopFixture(s =>
         {
+            s.AddSingleton<Dfo.Server.Abstractions.Content.IItemUseRuleDefinitionSource>(new FakeItemUseRules());
             s.AddSingleton<ICharacterMoodContentSource, TestMoods>();
             s.AddSingleton<IWorldContentEntryDomainService, StubWorldContentEntryRuleService>();
         });

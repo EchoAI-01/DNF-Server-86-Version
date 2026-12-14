@@ -36,6 +36,7 @@ public sealed class ExpertStoreProtocolFlowTests
     {
         using var fixture = EquipmentDisjointTests.Fixture(configure: services =>
         {
+            OpeningContent.RegisterMaterialReward(services);
             RegisterTown(services);
             services.AddSingleton<IExpertJobDefinitionSource, DisjointerContent>();
         }, equipmentGrade: 10);

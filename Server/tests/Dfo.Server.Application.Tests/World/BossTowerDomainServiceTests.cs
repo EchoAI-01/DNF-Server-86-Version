@@ -403,6 +403,7 @@ public sealed partial class BossTowerDomainServiceTests
         rules ??= new();
         return new ShopFixture(s =>
         {
+            s.AddSingleton<Dfo.Server.Abstractions.Content.IPackageOpeningDefinitionSource>(new Inventory.OpeningContent());
             s.AddSingleton<IBossTowerRuleService>(rules);
             s.AddSingleton<IDungeonAdmissionRuleService>(rules);
             s.AddSingleton<IDungeonDifficultyRuleService>(new Support.TestDungeonDifficultyRules());

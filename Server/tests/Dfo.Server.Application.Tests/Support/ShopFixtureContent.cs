@@ -21,6 +21,17 @@ internal sealed class ShopFixtureContent : IGoldCarryLimitSource, IPremiumServic
     ITournamentDungeonContentSource, IGoldSilverHornContentSource, IDimensionDungeonContentSource, ILuckyStarRentalContentSource,
     IExtraDropContentSource, IAntonRaidContentSource, IAntonConquestContentSource, IGuildRedPacketRuleSource, IEpicPieceShopContentSource
 {
+    internal static void NoExpertJobs(IServiceCollection services) =>
+        services.AddSingleton<Dfo.Server.Abstractions.ExpertJobs.IExpertJobDefinitionSource, EmptyExpertJobs>();
+
+    private sealed class EmptyExpertJobs : Dfo.Server.Abstractions.ExpertJobs.IExpertJobDefinitionSource
+    {
+        public ValueTask<Dfo.Server.Abstractions.ExpertJobs.ExpertJobDefinition?> FindAsync(
+            Dfo.Server.Data.ExpertJobs.ExpertJobType type, CancellationToken ct) => new(result: null);
+        public ValueTask<Dfo.Server.Data.ExpertJobs.ExpertJobType?> FindDrawingJobAsync(int itemId, CancellationToken ct) =>
+            new(result: null);
+    }
+
     internal static void Register(IServiceCollection services)
     {
         var content = new ShopFixtureContent();

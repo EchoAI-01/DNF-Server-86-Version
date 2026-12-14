@@ -173,6 +173,7 @@ public sealed class SkillGrowthProtocolCommandFlowTests(ITestOutputHelper output
     private static async Task<ShopFixture> Create(int protocol, Trace trace, RemainingOpeningProtocolCommandFlowTests.SenderProbe? delivery = null)
     {
         var f = new ShopFixture(s => {
+            Support.ShopFixtureContent.NoExpertJobs(s);
             s.AddSingleton<ILoggerProvider>(new LogProbe(trace));
             s.AddSingleton<ISkillRuleDefinitionSource>(new LearningContent()); s.AddSingleton<ICharacterStatDefinitionSource>(new TestCharacterContent());
             s.AddSingleton<IItemPlacementDefinitionSource>(new OpeningContent());

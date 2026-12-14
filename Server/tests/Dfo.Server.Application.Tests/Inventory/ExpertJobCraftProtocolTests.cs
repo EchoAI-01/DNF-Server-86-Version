@@ -58,6 +58,7 @@ public sealed class ExpertJobCraftProtocolTests
     {
         using var fixture = new ShopFixture(questProtocol: true, configure: services =>
         {
+            OpeningContent.RegisterMaterialReward(services);
             services.AddSingleton<IExpertJobDefinitionSource>(new CraftContent(type, skill));
             services.AddSingleton<IQuestContentRuleService>(new OrdinaryQuestEffectTests.Rules());
         });

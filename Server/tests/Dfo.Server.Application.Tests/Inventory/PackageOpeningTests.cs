@@ -576,6 +576,13 @@ internal sealed class OpeningContent : IPackageOpeningDefinitionSource, IItemPla
     public Dictionary<int, OpeningPackageDefinition> Definitions { get; } = [];
     public Dictionary<int, OpeningRewardItemDefinition> Items { get; } = [];
     public ItemUseRule UseRule { get; set; } = new(true, 0, 0, 1, ItemJobRestriction.Any, ItemPlaceRestriction.Anywhere);
+    internal static void RegisterMaterialReward(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+    {
+        var packages = new OpeningContent();
+        packages.Items[1000] = new(1000, new(3, 1000, new(BusinessInventorySpace.Material, 0, 1)), 0, false, [], null, true);
+        services.AddSingleton<IPackageOpeningDefinitionSource>(packages);
+    }
+
     public OpeningContent()
     {
         Definitions[1000] = Package(1000, []) with { Kind = OpeningPackageKind.MagicBox, MaterialItemId = 2000, MaterialCount = 1,
