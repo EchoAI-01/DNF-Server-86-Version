@@ -23,6 +23,8 @@ public interface IEventPersistence
 {
     ValueTask AcquireWriteAsync(CancellationToken ct);
     ValueTask<EventConfiguration?> ConfigurationAsync(int eventId, CancellationToken ct);
+    /// <summary>Saved switch and period for bulk routing within a write transaction. Missing rows use declaration defaults.</summary>
+    ValueTask<EventConfiguration?> PeriodConfigurationAsync(int eventId, CancellationToken ct);
     ValueTask<bool> SaveAsync(int eventId, long expectedRevision, EventConfiguration configuration, CancellationToken ct);
     ValueTask<bool> TryRecordConsumedRunAsync(int eventId, string season, AccountId account, Guid run, CancellationToken ct);
 }

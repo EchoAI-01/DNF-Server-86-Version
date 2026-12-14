@@ -73,6 +73,7 @@ updated: 2026-12-13
 - **单一声明源**：每个活动在 `Application/Events/Features/<活动>/` 实现 `IManagedEventDeclaration`，声明唯一数字 `EventId`、稳定 `TypeKey`、初始配置、`Calendar`（日历行）、`ScheduledTargets`（定时行顺序）、`TownNpcs`（动态 NPC 点位）、`ControlledContent`（受控副本/任务/城镇 ID）与 `Deployment`（部署开关 `<分节>:Enable<表层>`）。
 - **编译与测试期隔离**：`ManagedEventTrunkIsolationArchitectureTests` 强制主干代码不得引用具体活动；`IManagedEventDeclaration` 仅允许位于 `Application/Events/Features/`；每个目录必须有 `<活动>Registration.cs` 并暴露 `Add<活动>(this IServiceCollection ...)`；修改声明后须同步生成 `Web/gm-admin/src/events/managed-event-types.json`（由 `ManagedEventTypeManifestTests` 守护）。
 - **四类扩展点**：活动仅通过**纯声明**、**事件吸收（观察型）**（如 `DungeonClearSettled` → `ManagedEventClearProgressSubscriber<TEvent>` 独立事务幂等记进度）、**登记贡献型**（通关奖励、世界掉落、玩法收益、疲劳豁免/消耗等）与**登记认领型**（NPC 商店、堆叠使用、堆叠动作 `0x0204`、活动城镇、活动任务、副本入场路由、回放状态、装备强化等）接入主干。
+- **通关进度投递**按 `DungeonClearSettled.SettledAt` 判断。发布事务一次读取活动配置，缺少保存记录时使用声明初值，只有已启用且满足 `StartsAt ≤ SettledAt < EndsAt` 的活动才生成可靠投递。同一事务保存配置后重新读取。配置无法反序列化时保留该活动的投递，由消费事务隔离错误。活动可用性、参与条件和去重仍由消费端处理，已落库的投递重试沿用原订阅目标。每日挑战独立订阅。
 
 ### 2. 配置、期次与时间边界对账
 - **GM 配置事务**：`ManagedEventConfigurationDomainService` 在写事务内校验修订号、成对有效期（`[开始, 结束)` 半开区间）与展示字段长度，持久化至 `event_configuration`（含修订号、通用配置、专属参数 JSON 与内部状态），并提交领域事件 `ManagedEventConfigurationChanged`。

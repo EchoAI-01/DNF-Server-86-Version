@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Abstractions.Events;
 using Dfo.Server.Abstractions.World;
@@ -38,5 +39,20 @@ internal static class ManagedEventClearProgressRegistration
         where TEvent : IManagedEventDeclaration
         where TSubscriber : ManagedEventClearProgressSubscriber<TEvent> =>
         services.AddDomainSubscriber<DungeonClearSettled, TSubscriber>($"{TEvent.Definition.TypeKey}.dungeon-clear",
-            DomainEventDeliveryPolicy.Reliable);
+            DomainEventDeliveryPolicy.Reliable, mayDeliver: static async (sp, clear, _, ct) =>
+            {
+                // Only rule out closed periods. Availability, eligibility and deduplication stay with the consumer.
+                try
+                {
+                    var definition = TEvent.Definition;
+                    var configuration = await sp.GetRequiredService<IEventPersistence>()
+                        .PeriodConfigurationAsync(definition.EventId, ct).ConfigureAwait(false) ?? definition.InitialConfiguration;
+                    return sp.GetRequiredService<IEventPeriodRuleService>().IsActive(configuration, clear.SettledAt);
+                }
+                catch (Exception error) when (error is JsonException or InvalidDataException)
+                {
+                    // A broken activity must still fail in its own reliable delivery, never roll back the clear.
+                    return true;
+                }
+            });
 }
