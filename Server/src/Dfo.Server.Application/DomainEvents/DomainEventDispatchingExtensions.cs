@@ -47,7 +47,8 @@ public static class DomainEventDispatchingExtensions
 
     public static IServiceCollection AddDomainSubscriber<TEvent, THandler>(this IServiceCollection services,
         string subscriberId, DomainEventDeliveryPolicy policy,
-        Func<TEvent, string?>? coalescingKey = null, DomainEventInterest<TEvent>? interest = null)
+        Func<TEvent, string?>? coalescingKey = null, DomainEventInterest<TEvent>? interest = null,
+        Func<IServiceProvider, TEvent, DateTimeOffset, CancellationToken, ValueTask<bool>>? mayDeliver = null)
         where TEvent : class, IDomainEvent where THandler : class, IDomainEventSubscriber<TEvent>
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -58,6 +59,7 @@ public static class DomainEventDispatchingExtensions
         services.TryAddScoped<THandler>();
         services.AddSingleton(new DomainSubscriberRegistration(typeof(TEvent), typeof(THandler), subscriberId, policy, interest?.Index,
             payload => coalescingKey?.Invoke((TEvent)payload),
+            mayDeliver is null ? null : (provider, payload, at, ct) => mayDeliver(provider, (TEvent)payload, at, ct),
             (provider, envelope, ct) => provider.GetRequiredService<THandler>()
                 .HandleAsync((DomainEventEnvelope<TEvent>)envelope, ct)));
         return services;

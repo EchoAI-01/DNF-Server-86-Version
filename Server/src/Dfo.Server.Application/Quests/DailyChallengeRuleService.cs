@@ -128,6 +128,14 @@ internal sealed class DailyChallengeRuleService(IDailyActivityDefinitionSource a
 
     internal async ValueTask<bool> MatchesKillAsync(QuestDefinition quest, MonsterDefeated kill, byte level, CancellationToken ct)
     {
+        if (!CouldMatchKill(quest, kill)) return false;
+        return IsOtherverseHunt(quest) ||
+            await MatchesDungeonAsync(quest.ObjectiveArguments[0], kill.DungeonId, level, ct).ConfigureAwait(false);
+    }
+
+    // The character can level up before delivery. Leave recommended-dungeon eligibility to the subscriber.
+    internal static bool CouldMatchKill(QuestDefinition quest, MonsterDefeated kill)
+    {
         if (quest.ObjectiveTypeCode != "hunt monster") return false;
         var args = quest.ObjectiveArguments;
         if (IsOtherverseHunt(quest))
@@ -136,7 +144,7 @@ internal sealed class DailyChallengeRuleService(IDailyActivityDefinitionSource a
             return kill.DungeonId is >= 62 and <= 67 or >= 180 and <= 185;
         }
         if (args.Count != 4 || kill.Difficulty < args[1]
-            || !await MatchesDungeonAsync(args[0], kill.DungeonId, level, ct).ConfigureAwait(false)) return false;
+            || args[0] is not (-1 or -3) && args[0] != kill.DungeonId) return false;
         return args[2] switch
         {
             -3 => kill.Rank == (int)MonsterRank.Boss,

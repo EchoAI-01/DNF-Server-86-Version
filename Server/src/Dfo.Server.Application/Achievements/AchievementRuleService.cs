@@ -7,8 +7,9 @@ using Dfo.Server.Data.Inventory;
 namespace Dfo.Server.Application.Achievements;
 
 internal sealed class AchievementRuleService(IAchievementDefinitionSource source,
-    IItemCatalogSource items, ICreatureRuleService creatures) : IAchievementRuleService
+    IItemCatalogSource items, ICreatureRuleService creatures) : IAchievementRuleService, IContentReadiness
 {
+    public bool IsLoaded => source is IContentReadiness { IsLoaded: true };
     public bool CanCheckSnapshot(AchievementDefinition d) => d.SupportedRestrictions && d.Condition.Count == 1 && (d.Condition.Type switch
     {
         "level up" => d.Condition.Values.Count == 1 && d.Condition.Values[0] > 0,

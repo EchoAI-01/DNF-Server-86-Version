@@ -13,8 +13,9 @@ namespace Dfo.Server.Application.Quests;
 /// </remarks>
 internal sealed class QuestContentRuleService(
     IQuestDefinitionSource quests,
-    IQuestParameterSource questParameters) : IQuestContentRuleService
+    IQuestParameterSource questParameters) : IQuestContentRuleService, IContentReadiness
 {
+    public bool IsLoaded => quests is IContentReadiness { IsLoaded: true };
     public ValueTask<IReadOnlyList<QuestDefinition>> AllAsync(CancellationToken cancellationToken) =>
         quests.GetAllAsync(cancellationToken);
 

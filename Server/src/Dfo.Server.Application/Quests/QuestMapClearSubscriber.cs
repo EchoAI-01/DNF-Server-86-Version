@@ -65,7 +65,9 @@ internal static class QuestMapClearRegistration
         services.AddDomainEvent<QuestProgressChanged>("quest.progress-changed", 1);
         services.AddDomainSubscriber<DungeonMapCleared, QuestMapClearSubscriber>("quest.map-clear", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<InventoryContentsChanged, SeekingQuestProgressDomainService>("quest.inventory", DomainEventDeliveryPolicy.Reliable,
-            interest: InventoryEventInterests.Materials);
+            interest: InventoryEventInterests.Materials,
+            mayDeliver: static (sp, change, _, ct) => sp.GetRequiredService<QuestEventInterests>()
+                .ItemsAsync(change, daily: false, ct));
         services.AddDomainSubscriber<DungeonMapCleared, MirrorAradQuestDomainService>("quest.mirror-map-clear", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<QuestProgressChanged, QuestProgressNotificationSubscriber>("quest.progress-notification",
             DomainEventDeliveryPolicy.LiveOnly, x => x.CharacterId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));

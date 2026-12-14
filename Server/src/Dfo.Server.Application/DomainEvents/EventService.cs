@@ -29,8 +29,15 @@ internal sealed class EventService(DomainEventRegistry registry, IServiceProvide
         var batch = transaction.Enlist(BatchIdentity, () => new EventBatch(chains));
         var item = new StoredDomainEvent(Guid.NewGuid(), batch.Id, clock.GetUtcNow(), instance.Id,
             type.Name, type.Version, type.Serialize(payload));
-        var targets = registry.SubscribersFor(payload)
-            .Select(r => new DomainEventDeliveryTarget(r.SubscriberId, r.CoalescingKey(payload))).ToArray();
+        // Narrow only new deliveries. Stored subscriber IDs remain authoritative for retries.
+        List<DomainEventDeliveryTarget> targets = [];
+        foreach (var subscriber in registry.SubscribersFor(payload))
+        {
+            if (subscriber.MayDeliver is { } check
+                && !await check(services, payload, item.OccurredAt, cancellationToken).ConfigureAwait(false))
+                continue;
+            targets.Add(new(subscriber.SubscriberId, subscriber.CoalescingKey(payload)));
+        }
         await services.GetRequiredService<IDomainEventPersistence>()
             .AppendAsync(item, targets, cancellationToken).ConfigureAwait(false);
         // Each delivery's event CMD is a child of this CMD (RQ-050). Off the executor (only tests publish
@@ -41,7 +48,7 @@ internal sealed class EventService(DomainEventRegistry registry, IServiceProvide
         }
         // The transaction replaces callbacks sharing a key. Accumulate the union across all facts,
         // including publications outside a gameplay job, without coalescing the deliveries themselves.
-        if (targets.Length != 0)
+        if (targets.Count != 0)
         {
             if (batch.Subscribers.Count == 0)
                 transaction.RegisterAfterCommit(WakeupIdentity, _ =>

@@ -29,6 +29,7 @@ internal sealed record DomainEventRegistration<TEvent>(string Name, int Version)
 internal sealed record DomainSubscriberRegistration(
     Type PayloadType, Type HandlerType, string SubscriberId, DomainEventDeliveryPolicy Policy,
     IndexedInterest? Interest, Func<object, string?> CoalescingKey,
+    Func<IServiceProvider, object, DateTimeOffset, CancellationToken, ValueTask<bool>>? MayDeliver,
     Func<IServiceProvider, object, CancellationToken, ValueTask> Invoke);
 
 internal sealed record RuntimeSubscriberRegistration(Type PayloadType, Type HandlerType,
