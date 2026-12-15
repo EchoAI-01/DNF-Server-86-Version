@@ -183,4 +183,136 @@ public sealed class CeraShopRestrictionTests
         Assert.Equal(30, shop.Host.Count(2682775));
         Assert.Equal(0, shop.Host.Count(2682774));
     }
+
+    [SkippableTheory]
+    [InlineData(0, 2682768, 2682769, 5, "0000010000FFFF738B010000019BEF280000000000000000000000")]
+    [InlineData(1, 2682769, 2682768, 0, "0000010000FFFF738B010000019BEF280000000100000000000000")]
+    public async Task Hope_star_package_wire_purchase_charges_delivers_virtual_coins_and_selected_potion(
+        ushort choice, int selectedItem, int unselectedItem, int initialCoins, string wireHex)
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+        using var shop = new CeraShopFixture(useArchive: true);
+        shop.Host.Sql($"UPDATE accounts SET happy_token_cera=180, token_cera=500, cera=10000 WHERE account_id=1; UPDATE characters SET level=40, exp={shop.Host.ExperienceForLevel(40)} WHERE character_id=1;");
+        if (initialCoins > 0) await shop.Host.Seed(1, 1, initialCoins, 0);
+
+        await CeraPurchaseWire.SendAsync(shop.Host, Convert.FromHexString(wireHex), 7);
+
+        Assert.Equal(4, shop.Host.Sender.Messages.Count);
+        var ack = Assert.IsType<Dfo.Server.Protocol.Game.CeraShopPurchase.CeraShopPurchaseResponse>(shop.Host.Sender.Messages[0]);
+        Assert.Equal(101235, ack.ProductId);
+        Assert.Equal(0, shop.Host.Scalar("SELECT happy_token_cera FROM accounts WHERE account_id=1"));
+        Assert.Equal(0, shop.Host.Scalar("SELECT token_cera FROM accounts WHERE account_id=1"));
+        Assert.Equal(9000, shop.Cera);
+
+        var delta = Assert.IsType<Dfo.Server.Protocol.Game.InventoryDeltaMessage>(shop.Host.Sender.Messages[2]);
+        Assert.Equal(InventoryContainerType.Main, delta.ContainerType);
+        Assert.Equal(10, delta.Items.Count);
+        Assert.Equal((1, 1, initialCoins + 10), (delta.Items[0].SlotIndex, delta.Items[0].Core!.ItemId, delta.Items[0].Core!.Value));
+
+        var restrictionFrame = shop.Encode(shop.Host.Sender.Messages[3]);
+        Assert.Equal((ushort)0x0344, BinaryPrimitives.ReadUInt16LittleEndian(restrictionFrame.AsSpan(1, 2)));
+        Assert.Equal(1, BinaryPrimitives.ReadInt32LittleEndian(restrictionFrame.AsSpan(15, 4)));
+        Assert.Equal(31, BinaryPrimitives.ReadInt32LittleEndian(restrictionFrame.AsSpan(19, 4)));
+        Assert.Equal((int)shop.Host.Clock.GetUtcNow().AddDays(30).ToUnixTimeSeconds(),
+            BinaryPrimitives.ReadInt32LittleEndian(restrictionFrame.AsSpan(23, 4)));
+        Assert.Equal(0, BinaryPrimitives.ReadInt32LittleEndian(restrictionFrame.AsSpan(27, 4)));
+
+        Assert.Equal(initialCoins + 10, shop.Host.Scalar("SELECT count FROM item_slots WHERE owner_id=1 AND list_type=0 AND slot_index=1 AND id=1"));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM item_slots WHERE owner_id=1 AND id=1 AND slot_index<>1"));
+        foreach (var (id, count) in new (int, int)[]
+        {
+            (2681767, 50), (1085, 50), (2682767, 30), (2682770, 15),
+            (2682771, 20), (2682772, 2), (2682146, 50), (2682147, 50), (selectedItem, 50),
+        })
+            Assert.Equal(count, shop.Host.Count(id));
+        Assert.Equal(0, shop.Host.Count(2682779));
+        Assert.Equal(0, shop.Host.Count(unselectedItem));
+
+        var reloaded = await shop.Host.Services.GetRequiredService<ICharacterInventoryEntryDomainService>()
+            .LoadAsync(shop.Host.Session.AccountId, shop.Host.Session.CharacterId, default);
+        var mainItems = reloaded.Containers.Single(c => c.ContainerType == InventoryContainerType.Main).Items;
+        Assert.Contains(mainItems, i => i.SlotIndex == 1 && i.Core.ItemId == 1 && i.Core.Value == initialCoins + 10);
+        Assert.Contains(mainItems, i => i.Core.ItemId == selectedItem && i.Core.Value == 50);
+
+        // Same character cannot re-purchase during the 30-day window; another character on the same account can.
+        shop.Host.Sender.Messages.Clear();
+        await CeraPurchaseWire.SendAsync(shop.Host, Convert.FromHexString(wireHex), 8);
+        var repeatAck = Assert.IsType<Dfo.Server.Protocol.Game.CeraShopPurchase.CeraShopPurchaseResponse>(Assert.Single(shop.Host.Sender.Messages));
+        Assert.Null(repeatAck.ProductId);
+        Assert.Equal(1, repeatAck.ErrorCode);
+        Assert.Equal(9000, shop.Cera);
+        Assert.Equal(50, shop.Host.Count(selectedItem));
+
+        shop.Host.Sql($"UPDATE characters SET level=40, exp={shop.Host.ExperienceForLevel(40)} WHERE character_id=2;");
+        shop.Host.Select(2);
+        shop.Host.Sender.Messages.Clear();
+        var otherChoice = choice == 0
+            ? "0000010000FFFF738B010000019BEF280000000100000000000000"
+            : "0000010000FFFF738B010000019BEF280000000000000000000000";
+        await CeraPurchaseWire.SendAsync(shop.Host, Convert.FromHexString(otherChoice), 9);
+        Assert.Equal(101235, Assert.IsType<Dfo.Server.Protocol.Game.CeraShopPurchase.CeraShopPurchaseResponse>(shop.Host.Sender.Messages[0]).ProductId);
+        Assert.Equal(9000 - 1680, shop.Cera);
+    }
+
+    [SkippableFact]
+    public async Task Hope_star_package_rejections_and_rollbacks_leave_balances_items_and_restriction_unchanged()
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+        using var shop = new CeraShopFixture(useArchive: true);
+        var valid = CeraShopTestContent.Entry(101235) with { Selections = [new(2682779, 0, 0)] };
+
+        // Invalid selection shapes (missing, out of range, wrong group, wrong package id, extra selection).
+        foreach (var bad in new System.Collections.Immutable.ImmutableArray<CeraShopSelection>[]
+        {
+            [], [new(2682779, 0, 2)], [new(2682779, 1, 0)], [new(101235, 0, 0)],
+            [new(2682779, 0, 0), new(2682779, 0, 1)],
+        })
+            Assert.Equal(CeraShopRejection.InvalidChoice, (await shop.Buy(valid with { Selections = bad })).Rejection);
+
+        // Purchase level below 40.
+        shop.Host.Sql($"UPDATE characters SET level=39, exp={shop.Host.ExperienceForLevel(39)} WHERE character_id=1;");
+        Assert.Equal(CeraShopRejection.PurchaseLevel, (await shop.Buy(valid)).Rejection);
+        shop.Host.Sql($"UPDATE characters SET level=40, exp={shop.Host.ExperienceForLevel(40)} WHERE character_id=1;");
+
+        // Gift disallowed.
+        var rules = shop.Host.Services.GetRequiredService<ICeraShopRuleService>();
+        Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(
+            new(0, 1, 0, [valid]) { GiftRecipientName = "gift3"u8.ToArray() }, 40, shop.Host.Clock.GetUtcNow(), default)).Rejection);
+
+        // Insufficient funds (1679 < 1680).
+        shop.Host.Sql("UPDATE accounts SET cera=1679 WHERE account_id=1;");
+        Assert.Equal(CeraShopRejection.InsufficientFunds, (await shop.Buy(valid)).Rejection);
+        Assert.Equal(1679, shop.Cera);
+        shop.Host.Sql("UPDATE accounts SET cera=100000 WHERE account_id=1;");
+
+        // Only 8 free slots across QuickSlot (6) + Consumable (56), needing 9 physical slots.
+        var consumableSlots = Enumerable.Range(3, 6).Concat(Enumerable.Range(65, 56)).ToArray();
+        foreach (var slot in consumableSlots.Skip(8)) await shop.Host.Seed(slot, 3, 1);
+        Assert.Equal(CeraShopRejection.NoRoom, (await shop.Buy(valid)).Rejection);
+        Assert.Equal(100000, shop.Cera);
+        Assert.Equal(0, shop.Host.Count(1));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM character_purchase_restrictions"));
+        shop.Host.Sql("DELETE FROM item_slots WHERE owner_id=1; DELETE FROM items;");
+
+        // Virtual revive coin overflow rolls back wallet, restriction, and all 9 physical items.
+        await shop.Host.Seed(1, 1, int.MaxValue - 5, 0);
+        await CeraPurchaseWire.SendAsync(shop.Host, CeraShopTestContent.Input(valid), 7);
+        var overflowAck = Assert.IsType<Dfo.Server.Protocol.Game.CeraShopPurchase.CeraShopPurchaseResponse>(Assert.Single(shop.Host.Sender.Messages));
+        Assert.Null(overflowAck.ProductId);
+        Assert.Equal(4, overflowAck.ErrorCode);
+        Assert.Equal(100000, shop.Cera);
+        Assert.Equal(int.MaxValue - 5, shop.Host.Scalar("SELECT count FROM item_slots WHERE owner_id=1 AND list_type=0 AND slot_index=1 AND id=1"));
+        Assert.Equal(0, shop.Host.Count(2681767));
+        Assert.Equal(0, shop.Host.Count(2682768));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM character_purchase_restrictions"));
+        shop.Host.Sql("DELETE FROM item_slots WHERE owner_id=1; DELETE FROM items;");
+
+        // Late SQLite write failure rolls back wallet, restriction, and rewards cleanly.
+        shop.Host.Sql("CREATE TRIGGER fail_hope_star BEFORE INSERT ON item_slots WHEN NEW.id=2682768 BEGIN SELECT RAISE(ABORT,'forced'); END;");
+        await Assert.ThrowsAsync<SqliteException>(() => shop.Buy(valid));
+        Assert.Equal(100000, shop.Cera);
+        Assert.Equal(0, shop.Host.Count(1));
+        Assert.Equal(0, shop.Host.Count(2681767));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM character_purchase_restrictions"));
+    }
 }

@@ -82,6 +82,45 @@ public sealed class PvfCeraShopDefinitionSourceTests
         Assert.Equal(new[] { 2682774, 2682775 }, Assert.Single(item.SelectionGroups).Choices.Select(c => c.ItemId));
     }
 
+    [SkippableFact]
+    public async Task Hope_star_package_retains_catalog_restriction_gift_block_and_clean_children()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateProvider();
+        var source = new PvfCeraShopDefinitionSource(provider);
+        var product = await source.GetProductAsync(101235, default);
+        Assert.NotNull(product);
+        Assert.Empty(product.Diagnostics);
+        Assert.Equal("[regular package]", product.Category);
+        Assert.Equal((2682779, 1, 1680, 0), (product.ItemId, product.Count, product.Price?.Cera, product.Price?.Gold));
+        Assert.True(product.GiftDisallowed);
+        Assert.False(product.IsService);
+        Assert.Equal((0, 0), (product.EventTag, product.PurchaseGroupId));
+        Assert.Equal(new CeraShopPurchaseRestrictionDeclaration(31, 30, 1), product.PurchaseRestriction);
+
+        var package = await source.GetItemAsync(2682779, default);
+        Assert.NotNull(package);
+        Assert.Empty(package.Diagnostics);
+        Assert.Equal(CeraShopItemKind.Package, package.Kind);
+        Assert.Equal(40, package.MinimumPurchaseLevel);
+        Assert.True(package.GiftDisallowed);
+        Assert.Equal(new CeraShopComponent[]
+        {
+            new(1, 10, 0), new(2681767, 50, 0), new(1085, 50, 0), new(2682767, 30, 0), new(2682770, 15, 0),
+            new(2682771, 20, 0), new(2682772, 2, 0), new(2682146, 50, 0), new(2682147, 50, 0),
+        }, package.Components);
+        var choices = Assert.Single(package.SelectionGroups).Choices;
+        Assert.Equal(new CeraShopComponent[] { new(2682768, 50, 0), new(2682769, 50, 0) }, choices);
+
+        foreach (var childId in package.Components.Concat(choices).Select(c => c.ItemId))
+        {
+            var child = await source.GetItemAsync(childId, default);
+            Assert.NotNull(child);
+            Assert.Empty(child.Diagnostics);
+            Assert.Equal(CeraShopItemKind.Stackable, child.Kind);
+        }
+    }
+
     [Fact]
     public void Purchase_restrictions_reject_incomplete_string_negative_and_duplicate_rows()
     {

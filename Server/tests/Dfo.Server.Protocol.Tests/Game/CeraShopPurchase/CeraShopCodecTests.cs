@@ -131,4 +131,23 @@ public sealed class CeraShopCodecTests
         Assert.Empty(entry.Selections);
         Assert.Equal(0, entry.CouponItemId);
     }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(0, "0000010000FFFF738B010000019BEF280000000000000000000000")]
+    [InlineData(1, "0000010000FFFF738B010000019BEF280000000100000000000000")]
+    public void Hope_star_package_wire_selection_decodes_zero_based_group_and_choice(ushort choice, string hex)
+    {
+        var body = Convert.FromHexString(hex);
+        Assert.Equal(27, body.Length);
+        var request = Assert.IsType<CeraShopPurchaseRequest>(
+            new CeraShopPurchaseMessageDecoder().Decode(GameMessageMetadata.Empty, body));
+        Assert.Null(request.Input.InvalidReason);
+        Assert.Equal((0, 0, 0), ((int)request.Input.Header0, (int)request.Input.Header1, (int)request.Input.CouponIndicator));
+        var entry = Assert.Single(request.Input.Entries);
+        Assert.Equal((0, 255, 255, 101235), ((int)entry.Mode, (int)entry.Attribute, (int)entry.Variant, entry.ProductId));
+        Assert.Empty(entry.AvatarChoices);
+        Assert.Equal(new(2682779, 0, choice), Assert.Single(entry.Selections));
+        Assert.Equal((0, 0), (entry.CouponItemId, (int)entry.CouponSlot));
+    }
 }
