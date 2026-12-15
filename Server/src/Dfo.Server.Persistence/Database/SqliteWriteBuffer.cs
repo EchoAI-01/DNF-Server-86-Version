@@ -6,6 +6,7 @@ using Dfo.Server.Data.Characters;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Persistence.DomainEvents;
 using Microsoft.Data.Sqlite;
+using Dfo.Server.Abstractions.Execution;
 
 namespace Dfo.Server.Persistence.Database;
 
@@ -124,7 +125,7 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
         if (Writer is null || pending.IsEmpty) return;
         var ids = owners.ToArray();
         if (!ids.Any(HasPending)) return;
-        await Writer.WaitAsync(ct).ConfigureAwait(false);
+        await GameplayJob.ReserveWriterAsync(Writer, ct).ConfigureAwait(false);
         try
         {
             // Capture *after* acquiring the writer. A preceding successful flush may already cover us.

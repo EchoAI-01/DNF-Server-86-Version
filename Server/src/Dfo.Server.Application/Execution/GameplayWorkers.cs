@@ -7,12 +7,24 @@ using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Application.Execution;
 
+internal enum OwnerModel { Legacy, Single, Split }
+
 internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = false, bool Fixed = false)
 {
+    internal OwnerModel Model { get; init; }
     internal static void Configure(IServiceCollection services, IConfiguration config)
     {
+        var model = config["Gameplay:OwnerWorkers"] switch
+        {
+            null => OwnerModel.Legacy,
+            "B" => OwnerModel.Single,
+            "C" => OwnerModel.Split,
+            _ => throw new InvalidOperationException("Gameplay:OwnerWorkers must be B or C.")
+        };
         var rooms = bool.TryParse(config["Database:RoomWrites"], out var value) && value;
         var fixedWorkers = bool.TryParse(config["Gameplay:FixedWorkers"], out var useFixed) && useFixed;
+        if (model != OwnerModel.Legacy && !fixedWorkers)
+            throw new InvalidOperationException("Gameplay:OwnerWorkers requires Gameplay:FixedWorkers.");
         if (fixedWorkers && !rooms) throw new InvalidOperationException("Gameplay:FixedWorkers requires Database:RoomWrites.");
         if (!bool.TryParse(config["Gameplay:Partitioned"], out var enabled) || !enabled)
         {
@@ -21,7 +33,11 @@ internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = fals
         }
         if (bool.TryParse(config["Database:BufferedWrites"], out var buffered) && buffered)
             throw new InvalidOperationException("Partitioned gameplay cannot use Database:BufferedWrites.");
-        var layout = new WorkerLayout(Count("TownWorkers", 2), Count("RoomWorkers", 4), rooms, fixedWorkers);
+        var layout = model == OwnerModel.Legacy
+            ? new WorkerLayout(Count("TownWorkers", 2), Count("RoomWorkers", 4), rooms, fixedWorkers)
+            : new WorkerLayout(2, 2, rooms, fixedWorkers) { Model = model };
+        if (model != OwnerModel.Legacy && (Count("TownWorkers", 2) != 2 || Count("RoomWorkers", 2) != 2))
+            throw new InvalidOperationException("Owner workers use a fixed 2+2 routing layout.");
         services.AddSingleton(provider => new GameplayExecutor(
             provider.GetRequiredService<ILogger<GameplayExecutor>>(), layout));
 
@@ -33,13 +49,14 @@ internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = fals
     // Zero is the process-wide lane. Room identity does not change on map traversal.
     internal int Select(GameplayOwnership directory, NetworkConnectionContext? source, GameplayOwner? owner)
     {
-        if (source is not { EndpointKind: NetworkEndpointKind.Game }) return 0;
+        if (Model == OwnerModel.Single) return 0;
+        if (source is not { EndpointKind: NetworkEndpointKind.Game }) return Model == OwnerModel.Split ? 1 : 0;
         if (owner is null || owner.Scene.Kind == SceneKind.Town)
             return 1 + (int)((uint)directory.ChannelOf(source.ListenerPort) % (uint)Towns);
         return Room(owner.Scene.Instance);
     }
 
-    internal int Room(Guid instance) => 1 + Towns + (int)((uint)instance.GetHashCode() % (uint)Rooms);
+    internal int Room(Guid instance) => Model == OwnerModel.Single ? 0 : 1 + Towns + (int)((uint)instance.GetHashCode() % (uint)Rooms);
 }
 
 public sealed partial class GameplayExecutor
@@ -60,7 +77,7 @@ public sealed partial class GameplayExecutor
     private sealed partial class Workers(GameplayExecutor executor, WorkerLayout layout)
     {
         internal readonly GameplayOwnership Directory = new();
-        private readonly Lane[] lanes = Enumerable.Range(0, 1 + layout.Towns + layout.Rooms)
+        private readonly Lane[] lanes = Enumerable.Range(0, layout.Model == OwnerModel.Single ? 1 : 1 + layout.Towns + layout.Rooms)
             .Select(_ => new Lane()).ToArray();
         private Task writer = Task.CompletedTask;
         private volatile Job? admitting;
@@ -159,10 +176,14 @@ public sealed partial class GameplayExecutor
             {
                 // Once producers stop, all reservations (including town continuations) must finish
                 // before any destination can close.
-                if (layout.Fixed)
+                if (layout.Model != OwnerModel.Legacy)
+                    await OwnerFence().ConfigureAwait(false);
+                else if (layout.Fixed)
                     await Task.WhenAll(lanes.Select(lane => lane.Tail).Append(lastReturn)).ConfigureAwait(false);
                 foreach (var lane in lanes) lane.Queue.Writer.TryComplete();
                 await Task.WhenAll(consumers).ConfigureAwait(false);
+                if (layout.Model != OwnerModel.Legacy)
+                    executor.Log(LogLevel.Information, null, "Gameplay owner model={Model}", layout.Model);
                 executor.Log(LogLevel.Information, null,
                     "Gameplay partitions jobs={Jobs} concurrentEligible={Eligible} peak={Peak} transfers={Transfers} stale={Stale} lateReturns={LateReturns} scenes={Scenes} lanes={Lanes} queueMs={QueueMs} bodyMs={BodyMs} fixed={Fixed} townHandoffs={Handoffs}",
                     lanes.Sum(x => x.Jobs), lanes.Sum(x => x.Eligible), Peak, transfers, stale,
@@ -221,6 +242,7 @@ public sealed partial class GameplayExecutor
             internal readonly System.Threading.Channels.Channel<Job> Queue =
                 System.Threading.Channels.Channel.CreateUnbounded<Job>(new UnboundedChannelOptions
                 { SingleReader = false, SingleWriter = false, AllowSynchronousContinuations = false });
+            internal readonly SemaphoreSlim Turn = new(1, 1);
             internal volatile Job? Waiting;
             internal GameplayScene? Departing;
             internal Task Departure = Task.CompletedTask;

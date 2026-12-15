@@ -131,6 +131,37 @@ public static class GameplayJob
 
     internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Exception, object> JobFailures = new();
 
+    // Only for the initial database writer reservation, before taking a SQLite snapshot.
+    // The run stays reserved. Even failure and cancellation must re-enter before cleanup.
+    internal static async Task ReserveWriterAsync(SemaphoreSlim writer, CancellationToken cancellationToken)
+    {
+        var turn = Active?.Turn;
+        while (true)
+        {
+            var pending = writer.WaitAsync(cancellationToken);
+            if (pending.IsCompleted || turn is null)
+            {
+                await pending.ConfigureAwait(false);
+                return;
+            }
+
+            turn.Release();
+            try { await pending.ConfigureAwait(false); }
+            catch
+            {
+                await turn.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+
+            // A busy owner may itself need the writer. Never hold one permit waiting
+            // for the other. Queue the resume before returning this unused grant.
+            var resume = turn.WaitAsync(CancellationToken.None);
+            if (resume.IsCompletedSuccessfully) return;
+            writer.Release();
+            await resume.ConfigureAwait(false);
+        }
+    }
+
     internal static GameplayJobToken? Active => Running.Value is { IsActive: true } token ? token : null;
 }
 
@@ -150,6 +181,7 @@ public sealed class GameplayJobToken
     }
 
     internal GameplayJobHost Owner { get; }
+    internal SemaphoreSlim? Turn { get; init; }
 
     internal GameplayCallChain Chain { get; }
 
@@ -207,9 +239,9 @@ public abstract class GameplayJobHost
     /// <summary>The running job's token on any executor.</summary>
     protected static GameplayJobToken? JobRunningAnywhere => GameplayJob.Active;
 
-    protected GameplayJobToken EnterJob(GameplayCallChain chain)
+    protected GameplayJobToken EnterJob(GameplayCallChain chain, SemaphoreSlim? turn = null)
     {
-        var token = new GameplayJobToken(this, chain);
+        var token = new GameplayJobToken(this, chain) { Turn = turn };
         GameplayJob.Running.Value = token;
         return token;
     }

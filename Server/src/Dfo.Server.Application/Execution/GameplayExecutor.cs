@@ -214,6 +214,7 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
         internal GameplayOwner? Ticket;
         internal bool Exclusive, Stale, Returning;
         internal int Worker;
+        internal SemaphoreSlim? Turn;
         internal TownHandoff? Handoff;
         internal Task DependsOn = Task.CompletedTask;
         internal TaskCompletionSource? Finished;
@@ -294,7 +295,7 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
                         "Gameplay {CommandType} started: root {RootId}, parent {ParentId}, depth {Depth}, source {Source}, " +
                         "queued {QueueWaitMilliseconds} ms",
                         work.CommandType, chain.RootId, chain.ParentId, chain.Depth, chain.Source, queueWait);
-                token = executor.EnterJob(chain);
+                token = executor.EnterJob(chain, Turn);
                 changes = executor.workers?.Directory.Begin(Exclusive || Returning, Stale);
                 if (changes is not null)
                 {

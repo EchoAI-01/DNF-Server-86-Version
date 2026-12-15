@@ -64,6 +64,11 @@ public sealed partial class GameplayExecutor
                 && job.Ticket?.Generation == owner.Generation && job.Source is { EndpointKind: Data.Networking.NetworkEndpointKind.Game };
             job.Exclusive = access == GameplayAccess.Exclusive && !job.Returning && !projection;
             var end = job.Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (layout.Model != OwnerModel.Legacy)
+            {
+                RouteOwner(job, lane, access, end.Task);
+                return;
+            }
             // Once the town receives a transfer, unrelated runs hashed to the source lane
             // can proceed. Keep the departing run behind its publication, including stale inputs.
             var after = job.Ticket?.Scene == lane.Departing ? Both(global, lane.Departure) : global;
@@ -136,71 +141,85 @@ public sealed partial class GameplayExecutor
         {
             await foreach (var job in lane.Queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                var forwarded = false;
-                try
+                if (layout.Model == OwnerModel.Legacy)
                 {
-                    if (job.Handoff is { Body: { } body } town)
+                    await ExecuteFixedAsync(lane, job).ConfigureAwait(false);
+                    continue;
+                }
+
+                // Exactly one running turn. A waiting job still owns its RunId until Finished.
+                await lane.Turn.WaitAsync().ConfigureAwait(false);
+                _ = ExecuteFixedAsync(lane, job);
+            }
+        }
+
+        private async Task ExecuteFixedAsync(Lane lane, Job job)
+        {
+            var forwarded = false;
+            try
+            {
+                if (job.Handoff is { Body: { } body } town)
+                {
+                    town.Resume(await town.Requested.ConfigureAwait(false));
+                    await body.ConfigureAwait(false);
+                }
+                else
+                {
+                    if (executor.abandoned) { job.Abandon(null); return; }
+                    var owner = job.Source is { } source ? Directory.Capture(source.ConnectionId) : null;
+                    CheckTicket(job, owner);
+                    if (layout.Model != OwnerModel.Single && job.Access == GameplayAccess.ReturnConfirmation && !job.Stale
+                        && owner is { Scene.Kind: SceneKind.Dungeon } && job.Source is { } connection)
+                        job.Handoff = new(owner, layout.Select(Directory, connection, null));
+                    var count = Interlocked.Increment(ref active);
+                    try
                     {
-                        town.Resume(await town.Requested.ConfigureAwait(false));
-                        await body.ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        if (executor.abandoned) { job.Abandon(null); continue; }
-                        var owner = job.Source is { } source ? Directory.Capture(source.ConnectionId) : null;
-                        CheckTicket(job, owner);
-                        if (job.Access == GameplayAccess.ReturnConfirmation && !job.Stale
-                            && owner is { Scene.Kind: SceneKind.Dungeon } && job.Source is { } connection)
-                            job.Handoff = new(owner, layout.Select(Directory, connection, null));
-                        var count = Interlocked.Increment(ref active);
-                        try
+                        int seen;
+                        while ((seen = Volatile.Read(ref Peak)) < count && Interlocked.CompareExchange(ref Peak, count, seen) != seen) { }
+                        var running = job.RunAsync();
+                        if (job.Handoff is not { } transfer)
+                            await running.ConfigureAwait(false);
+                        else
                         {
-                            int seen;
-                            while ((seen = Volatile.Read(ref Peak)) < count && Interlocked.CompareExchange(ref Peak, count, seen) != seen) { }
-                            var running = job.RunAsync();
-                            if (job.Handoff is not { } transfer)
-                                await running.ConfigureAwait(false);
-                            else
+                            var task = running.AsTask();
+                            if (await Task.WhenAny(task, transfer.Requested).ConfigureAwait(false) == transfer.Requested)
                             {
-                                var task = running.AsTask();
-                                if (await Task.WhenAny(task, transfer.Requested).ConfigureAwait(false) == transfer.Requested)
+                                transfer.Body = task;
+                                // The transfer reservation holds the destination open even during shutdown.
+                                forwarded = lanes[transfer.Destination].Queue.Writer.TryWrite(job);
+                                if (forwarded)
                                 {
-                                    transfer.Body = task;
-                                    // The transfer reservation holds the destination open even during shutdown.
-                                    forwarded = lanes[transfer.Destination].Queue.Writer.TryWrite(job);
-                                    if (forwarded)
-                                    {
-                                        Interlocked.Increment(ref handoffs);
-                                        continue;
-                                    }
-                                    // Defensive fallback. Never strand a running command if the mailbox breaks.
-                                    var error = new InvalidOperationException("Reserved town consumer closed during transfer.");
-                                    transfer.Fail(error);
-                                    await task.ConfigureAwait(false);
-                                    throw error;
+                                    Interlocked.Increment(ref handoffs);
+                                    return;
                                 }
+                                // Defensive fallback. Never strand a running command if the mailbox breaks.
+                                var error = new InvalidOperationException("Reserved town consumer closed during transfer.");
+                                transfer.Fail(error);
                                 await task.ConfigureAwait(false);
+                                throw error;
                             }
+                            await task.ConfigureAwait(false);
                         }
-                        finally { Interlocked.Decrement(ref active); }
                     }
-                    lane.Record(job);
+                    finally { Interlocked.Decrement(ref active); }
                 }
-                catch (Exception error)
+                lane.Record(job);
+            }
+            catch (Exception error)
+            {
+                executor.abandoned = true;
+                executor.queue.Writer.TryComplete(error);
+                job.Abandon(error);
+                executor.Log(LogLevel.Critical, error, "Fixed worker failed");
+            }
+            finally
+            {
+                if (!forwarded)
                 {
-                    executor.abandoned = true;
-                    executor.queue.Writer.TryComplete(error);
-                    job.Abandon(error);
-                    executor.Log(LogLevel.Critical, error, "Fixed worker failed");
+                    pending.TryRemove(job, out _);
+                    job.Finished!.TrySetResult();
                 }
-                finally
-                {
-                    if (!forwarded)
-                    {
-                        pending.TryRemove(job, out _);
-                        job.Finished!.TrySetResult();
-                    }
-                }
+                if (layout.Model != OwnerModel.Legacy) lane.Turn.Release();
             }
         }
     }

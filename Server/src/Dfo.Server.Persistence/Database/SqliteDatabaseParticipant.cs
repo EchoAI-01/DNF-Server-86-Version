@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using Dfo.Server.Abstractions.Transactions;
 using Microsoft.Data.Sqlite;
+using Dfo.Server.Abstractions.Execution;
 
 namespace Dfo.Server.Persistence.Database;
 
@@ -51,7 +52,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
     internal async ValueTask ReserveAsync(CancellationToken ct)
     {
         if (readOnly || reserved || buffer?.Writer is not { } writer) return;
-        await writer.WaitAsync(ct).ConfigureAwait(false);
+        await GameplayJob.ReserveWriterAsync(writer, ct).ConfigureAwait(false);
         reserved = true;
     }
 

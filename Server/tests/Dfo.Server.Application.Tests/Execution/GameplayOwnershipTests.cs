@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Dfo.Server.Application.Tests.Execution;
 
 [Trait("Category", "Unit")]
-public sealed class GameplayOwnershipTests
+public sealed partial class GameplayOwnershipTests
 {
     private static readonly SelectedSessionIdentity Alice = Session(1);
     private static readonly SelectedSessionIdentity Bob = Session(2);
@@ -156,11 +156,12 @@ public sealed class GameplayOwnershipTests
         await Task.WhenAll(next, global).WaitAsync(ExecutionTest.Patience);
     }
 
-    [Fact]
-    public async Task ReturnContinuesOnTownWorkerAndPublishesPartyBeforeOutboxEvenOnFailure()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReturnContinuesOnTownWorkerAndPublishesPartyBeforeOutboxEvenOnFailure(bool split)
     {
-        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
-            Layout with { RoomWrites = true, Fixed = true });
+        await using var executor = split ? Configured("C") : Start(true);
         var world = World(executor.Ownership);
         var batch = world.Begin(true);
         Enter(batch, Alice, First);
@@ -193,9 +194,10 @@ public sealed class GameplayOwnershipTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public async Task ReceivingTownDoesNotBlockAnotherDungeonOrInvalidateItsTicket(int rooms)
+    [InlineData(2, true)]
+    public async Task ReceivingTownDoesNotBlockAnotherDungeonOrInvalidateItsTicket(int rooms, bool split = false)
     {
-        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+        await using var executor = split ? Configured("C") : new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
             Layout with { Rooms = rooms, RoomWrites = true, Fixed = true });
         var world = World(executor.Ownership);
         var batch = world.Begin(true);
@@ -533,10 +535,13 @@ public sealed class GameplayOwnershipTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ForcedStopRejectsBothTheLaneBacklogAndTheGlobalJobWaitingForIt(bool fixedRouting)
+    [InlineData(true, "B")]
+    [InlineData(true, "C")]
+    public async Task ForcedStopRejectsBothTheLaneBacklogAndTheGlobalJobWaitingForIt(bool fixedRouting, string? mode = null)
     {
         await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
-            Layout with { RoomWrites = fixedRouting, Fixed = fixedRouting })
+            Layout with { RoomWrites = fixedRouting, Fixed = fixedRouting,
+                Model = mode switch { "B" => OwnerModel.Single, "C" => OwnerModel.Split, _ => OwnerModel.Legacy } })
             { DisposeTimeout = TimeSpan.FromMilliseconds(100) };
         World(executor.Ownership);
         var running = Signal();
