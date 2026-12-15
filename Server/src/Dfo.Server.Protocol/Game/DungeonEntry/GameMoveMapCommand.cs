@@ -25,6 +25,7 @@ using Microsoft.Extensions.Logging;
 namespace Dfo.Server.Protocol.Game.DungeonEntry;
 public sealed record GameMoveMapCommand(NetworkDispatchContext Dispatch, MoveMapRequest Input) : IProtocolCommand<bool>
 {
+    public GameplayAccess Access => GameplayAccess.RoomMove;
     public IClientNetworkMessage Message => Input;
     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Game(Input.Metadata);
 }

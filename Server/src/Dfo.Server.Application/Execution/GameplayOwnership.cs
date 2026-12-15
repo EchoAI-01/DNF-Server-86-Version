@@ -14,7 +14,7 @@ internal sealed record GameplayOwner(SelectedSessionIdentity Session, GameplaySc
     long Previous = 0, bool Advanced = false);
 
 /// <summary>
-/// Only the admission loop can give an exclusive job the right to replace this directory.
+/// Only one writer can publish a transition. Frozen tickets outside the departing party stay valid.
 /// A producer capturing a ticket sees a complete party before or after acceptance, never a partial roster.
 /// </summary>
 internal sealed class GameplayOwnership
@@ -31,7 +31,7 @@ internal sealed class GameplayOwnership
 
     internal GameplayOwner? Capture(NetworkConnectionId id) => Volatile.Read(ref current).Connections.GetValueOrDefault(id);
 
-    internal bool IsCurrent(GameplayOwner ticket) => Volatile.Read(ref frozen) is null
+    internal bool IsCurrent(GameplayOwner ticket) => Volatile.Read(ref frozen)?.Revokes(ticket) != true
         && Capture(ticket.Session.ConnectionId)?.Generation == ticket.Generation;
 
     internal int ChannelOf(int port) => Volatile.Read(ref current).Channels.GetValueOrDefault(port, port);
@@ -56,7 +56,8 @@ internal sealed class GameplayOwnership
 
 /// <summary>
 /// Bindings report actual session changes. Transaction participants report only committed changes.
-/// The job publishes once, before its outbox. No database work or fallible callback occurs between Take and Accept.
+/// The job publishes once before its outbox. A committed return can freeze its departing
+/// tickets until the town continuation finishes. Even a failed projection publishes the exit.
 /// </summary>
 internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwnership.Snapshot initial, bool exclusive)
 {
@@ -69,6 +70,14 @@ internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwne
     private bool finished;
     private Exception? violation;
     internal bool StaleInput { get; init; }
+    internal int Worker { get; set; }
+    internal TownHandoff? Handoff { get; set; }
+    internal bool Revokes(GameplayOwner ticket) =>
+        next.Connections.GetValueOrDefault(ticket.Session.ConnectionId)?.Generation != ticket.Generation;
+    internal bool Returning(GameplayOwner from) =>
+        next.Connections.GetValueOrDefault(from.Session.ConnectionId) is { Scene.Kind: SceneKind.Town } target
+        && from.Session == target.Session && target.Previous == from.Generation;
+
     internal long Transfers => next.Generation - before.Generation;
 
     private void DemandExclusive()
@@ -140,10 +149,11 @@ internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwne
     // The first load can run guild and entry transactions. Only ordinary subsequent loads are local.
     internal void Advanced(CharacterId character, Guid run)
     {
+        // Repeated moves within an ordinary run do not change its routing or loading eligibility.
+        if (!next.Characters.TryGetValue(character, out var id) || next.Connections[id] is not { Advanced: false } owner
+            || owner.Scene != new GameplayScene(SceneKind.Dungeon, run)) return;
         DemandExclusive();
-        if (next.Characters.TryGetValue(character, out var id) && next.Connections[id] is { Advanced: false } owner
-            && owner.Scene == new GameplayScene(SceneKind.Dungeon, run))
-            next = next with { Connections = next.Connections.SetItem(id, owner with { Advanced = true }) };
+        next = next with { Connections = next.Connections.SetItem(id, owner with { Advanced = true }) };
     }
 
     internal void Take()
@@ -161,7 +171,7 @@ internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwne
         // even if a handler swallowed the guard exception rather than run with a stale directory.
         if (violation is not null) throw violation;
         if (ReferenceEquals(before, next)) return;
-        Take();
+        if (!finished) Take();
         Accept();
     }
 }

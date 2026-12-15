@@ -211,7 +211,9 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
         internal abstract Dfo.Server.Data.Networking.NetworkConnectionContext? Source { get; }
         internal abstract GameplayAccess Access { get; }
         internal GameplayOwner? Ticket;
-        internal bool Exclusive, Stale;
+        internal bool Exclusive, Stale, Returning;
+        internal int Worker;
+        internal TownHandoff? Handoff;
         internal Task DependsOn = Task.CompletedTask;
         internal TaskCompletionSource? Finished;
         internal double QueueMs, BodyMs;
@@ -290,7 +292,12 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
                         "queued {QueueWaitMilliseconds} ms",
                         work.CommandType, chain.RootId, chain.ParentId, chain.Depth, chain.Source, queueWait);
                 token = executor.EnterJob(chain);
-                changes = executor.workers?.Directory.Begin(Exclusive, Stale);
+                changes = executor.workers?.Directory.Begin(Exclusive || Returning, Stale);
+                if (changes is not null)
+                {
+                    changes.Worker = Worker;
+                    changes.Handoff = Handoff;
+                }
                 changes?.Attach();
                 startedAt = Stopwatch.GetTimestamp();
                 value = await work.Body(callerToken).ConfigureAwait(false);

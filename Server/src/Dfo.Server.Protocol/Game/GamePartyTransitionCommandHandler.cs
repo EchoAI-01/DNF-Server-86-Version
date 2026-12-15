@@ -313,6 +313,8 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         {
             if (isGuardian)
                 await GuardianAltar.GuardianAltarProjection.RestoreInventoryAsync(session, sessions, currentViews, currentState, outbox, cancellationToken).ConfigureAwait(false);
+            if (runEnded)
+                await Dfo.Server.Application.Execution.TownHandoff.SwitchAsync().ConfigureAwait(false);
             await ReturnTownAsync(
                 returning.Where(value => sessions.IsInWorld(value.Session))
                     .Select(value => new TownAreaEntry(

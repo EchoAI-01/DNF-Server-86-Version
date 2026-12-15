@@ -30,7 +30,8 @@ public sealed class GameplayOwnershipTests
     private static NetworkConnectionContext Connection(SelectedSessionIdentity session) =>
         new(session.ConnectionId, NetworkEndpointKind.Game, session.ListenerPort);
 
-    private static GameplayExecutor Start() => new(new RecordingExecutionLogger<GameplayExecutor>(), Layout);
+    private static GameplayExecutor Start(bool fixedRouting = false) => new(new RecordingExecutionLogger<GameplayExecutor>(),
+        Layout with { RoomWrites = fixedRouting, Fixed = fixedRouting });
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static GameplayOwnership World(GameplayOwnership? directory = null)
@@ -54,6 +55,168 @@ public sealed class GameplayOwnershipTests
         Func<CancellationToken, ValueTask> body, CancellationToken ct = default) =>
         executor.RunAsync(new GameplayWork(GameplayShardKey.Protocol(access), ExecutionTest.Root(session.ConnectionId.Value),
             "test", body, Connection(session)), ct).AsTask();
+
+    [Fact]
+    public async Task RepeatMovementKeepsPartyOrderedWhileAnotherRunCanKill()
+    {
+        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+            Layout with { RoomWrites = true, Fixed = true });
+        var world = World(executor.Ownership);
+        var batch = world.Begin(true);
+        Enter(batch, Alice, First);
+        Enter(batch, Carl, First);
+        Enter(batch, Bob, Second);
+        batch.Publish();
+        Dfo.Server.Application.Commands.IProtocolCommand move = new Dfo.Server.Protocol.Game.DungeonEntry.GameMoveMapCommand(new(Connection(Alice)), null!);
+        var entered = Signal();
+        var release = Signal();
+        var first = Run(executor, Alice, move.Access, async _ =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+            OwnershipChanges.Current!.Advanced(Alice.CharacterId, First);
+            OwnershipChanges.Current!.Advanced(Carl.CharacterId, First);
+        });
+        await entered.Task.WaitAsync(ExecutionTest.Patience);
+        var peer = Run(executor, Carl, GameplayAccess.RoomReady, _ =>
+        {
+            Assert.True(release.Task.IsCompleted);
+            return ValueTask.CompletedTask;
+        });
+        try
+        {
+            await Run(executor, Bob, GameplayAccess.RoomKill, _ => ValueTask.CompletedTask)
+                .WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(peer.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+        await Task.WhenAll(first, peer).WaitAsync(ExecutionTest.Patience);
+    }
+
+    [Fact]
+    public async Task RouterKeepsReadingWhileGlobalWorkHoldsTheExecutionFence()
+    {
+        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+            Layout with { RoomWrites = true, Fixed = true });
+        World(executor.Ownership);
+        var entered = Signal();
+        var release = Signal();
+        var global = executor.RunAsync(ExecutionTest.Work(async _ =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+            return true;
+        }), default).AsTask();
+        await entered.Task.WaitAsync(ExecutionTest.Patience);
+        var next = Run(executor, Carl, GameplayAccess.TownStep, _ =>
+        {
+            Assert.True(release.Task.IsCompleted);
+            return ValueTask.CompletedTask;
+        });
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            while (executor.Routed != 2) await Task.Delay(1, timeout.Token);
+            Assert.False(next.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+        await Task.WhenAll(next, global).WaitAsync(ExecutionTest.Patience);
+    }
+
+    [Fact]
+    public async Task ReturnContinuesOnTownWorkerAndPublishesPartyBeforeOutboxEvenOnFailure()
+    {
+        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+            Layout with { RoomWrites = true, Fixed = true });
+        var world = World(executor.Ownership);
+        var batch = world.Begin(true);
+        Enter(batch, Alice, First);
+        Enter(batch, Bob, First);
+        batch.Publish();
+        var ticket = world.Capture(Alice.ConnectionId)!;
+        var outbox = false;
+        var exit = Run(executor, Alice, GameplayAccess.ReturnConfirmation, async _ =>
+        {
+            var owner = OwnershipChanges.Current!;
+            Assert.Equal(Layout.Select(world, Connection(Alice), ticket), owner.Worker);
+            owner.Dungeon(Alice.CharacterId, null);
+            owner.Dungeon(Bob.CharacterId, null);
+            GameplayJob.OnEnd("return", _ =>
+            {
+                outbox = world.Capture(Alice.ConnectionId)!.Scene.Kind == SceneKind.Town
+                    && world.Capture(Bob.ConnectionId)!.Scene.Kind == SceneKind.Town;
+                return null;
+            });
+            await TownHandoff.SwitchAsync();
+            Assert.Same(owner, OwnershipChanges.Current);
+            Assert.Equal(1, owner.Worker);
+            Assert.False(world.IsCurrent(ticket));
+            throw new IOException("projection failed after committed exit");
+        });
+        await Assert.ThrowsAsync<IOException>(() => exit.WaitAsync(ExecutionTest.Patience));
+        Assert.True(outbox);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ReceivingTownDoesNotBlockAnotherDungeonOrInvalidateItsTicket(int rooms)
+    {
+        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+            Layout with { Rooms = rooms, RoomWrites = true, Fixed = true });
+        var world = World(executor.Ownership);
+        var batch = world.Begin(true);
+        Enter(batch, Alice, First);
+        Enter(batch, Bob, First);
+        Enter(batch, Carl, Second);
+        batch.Publish();
+        var other = world.Capture(Carl.ConnectionId)!;
+        var entered = Signal();
+        var release = Signal();
+        var returning = Run(executor, Alice, GameplayAccess.ReturnConfirmation, async _ =>
+        {
+            var owner = OwnershipChanges.Current!;
+            owner.Dungeon(Alice.CharacterId, null);
+            owner.Dungeon(Bob.CharacterId, null);
+            await TownHandoff.SwitchAsync();
+            entered.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+        });
+        await entered.Task.WaitAsync(ExecutionTest.Patience);
+        try
+        {
+            await Run(executor, Carl, GameplayAccess.RoomKill, _ =>
+            {
+                Assert.False(OwnershipChanges.Current!.StaleInput);
+                Assert.True(world.IsCurrent(other));
+                return ValueTask.CompletedTask;
+            }).WaitAsync(TimeSpan.FromSeconds(2));
+            var stale = Run(executor, Bob, GameplayAccess.RoomReady, _ =>
+            {
+                Assert.True(OwnershipChanges.Current!.StaleInput);
+                Assert.Equal(SceneKind.Town, world.Capture(Bob.ConnectionId)!.Scene.Kind);
+                return ValueTask.CompletedTask;
+            });
+            var late = Run(executor, Bob, GameplayAccess.ReturnConfirmation, _ =>
+            {
+                Assert.False(OwnershipChanges.Current!.StaleInput);
+                Assert.Equal(SceneKind.Town, world.Capture(Bob.ConnectionId)!.Scene.Kind);
+                return ValueTask.CompletedTask;
+            });
+            var disconnect = executor.RunAsync(ExecutionTest.Work(_ =>
+            {
+                OwnershipChanges.Current!.Release(Bob);
+                return ValueTask.FromResult(true);
+            }), default).AsTask();
+            var stopping = executor.StopAsync(default).AsTask();
+            Assert.False(disconnect.IsCompleted);
+            Assert.False(stopping.IsCompleted);
+            release.TrySetResult();
+            await Task.WhenAll(returning, stale, late, disconnect, stopping).WaitAsync(ExecutionTest.Patience);
+            Assert.Null(world.Capture(Bob.ConnectionId));
+        }
+        finally { release.TrySetResult(); }
+    }
 
     [Fact]
     public void FrozenPartyCannotBeWrittenOrAcceptedTwiceAndOldTownTicketNeverRevives()
@@ -170,10 +333,12 @@ public sealed class GameplayOwnershipTests
         Assert.Equal(2, executor.PeakParallelism);
     }
 
-    [Fact]
-    public async Task CommittedTransferPrecedesOutboxAndQueuedOldInputIsStaleEvenAfterBodyFailure()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommittedTransferPrecedesOutboxAndQueuedOldInputIsStaleEvenAfterBodyFailure(bool fixedRouting)
     {
-        await using var executor = Start();
+        await using var executor = Start(fixedRouting);
         var world = World(executor.Ownership);
         var started = Signal();
         var release = Signal();
@@ -207,10 +372,12 @@ public sealed class GameplayOwnershipTests
         });
     }
 
-    [Fact]
-    public async Task ActualParticipationOnlyPublishesCommittedPartyAndHandlesLateReturnBeforeDisconnect()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActualParticipationOnlyPublishesCommittedPartyAndHandlesLateReturnBeforeDisconnect(bool fixedRouting)
     {
-        await using var executor = Start();
+        await using var executor = Start(fixedRouting);
         var world = World(executor.Ownership);
         var scope = TestRequired.TransactionScope();
         var store = new DungeonParticipationDomainService(scope,
@@ -257,11 +424,13 @@ public sealed class GameplayOwnershipTests
         Assert.Equal(SceneKind.Town, world.Capture(Alice.ConnectionId)!.Scene.Kind);
     }
 
-    [Fact]
-    public async Task RoomKillsOverlapAcrossRunsButNeverPassThePreviousKillOrPickupInOneRun()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoomKillsOverlapAcrossRunsButNeverPassThePreviousKillOrPickupInOneRun(bool fixedRouting)
     {
         await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
-            Layout with { RoomWrites = true });
+            Layout with { RoomWrites = true, Fixed = fixedRouting });
         var world = World(executor.Ownership);
         var batch = world.Begin(true);
         Enter(batch, Alice, First);
@@ -294,11 +463,12 @@ public sealed class GameplayOwnershipTests
     }
 
     [Theory]
-    [InlineData(GameplayAccess.CombatWrite)]
-    [InlineData(GameplayAccess.RoomKill)]
-    public async Task OnlyOneCombatWriterCanRunAndCancelledInputDoesNotStrandTheNextJob(GameplayAccess access)
+    [InlineData(GameplayAccess.CombatWrite, false)]
+    [InlineData(GameplayAccess.RoomKill, false)]
+    [InlineData(GameplayAccess.CombatWrite, true)]
+    public async Task OnlyOneCombatWriterCanRunAndCancelledInputDoesNotStrandTheNextJob(GameplayAccess access, bool fixedRouting)
     {
-        await using var executor = Start();
+        await using var executor = Start(fixedRouting);
         var world = World(executor.Ownership);
         var batch = world.Begin(true);
         Enter(batch, Alice, First);
@@ -327,10 +497,13 @@ public sealed class GameplayOwnershipTests
         await Task.WhenAll(writer, another).WaitAsync(ExecutionTest.Patience);
     }
 
-    [Fact]
-    public async Task ForcedStopRejectsBothTheLaneBacklogAndTheGlobalJobWaitingForIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForcedStopRejectsBothTheLaneBacklogAndTheGlobalJobWaitingForIt(bool fixedRouting)
     {
-        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(), Layout)
+        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+            Layout with { RoomWrites = fixedRouting, Fixed = fixedRouting })
             { DisposeTimeout = TimeSpan.FromMilliseconds(100) };
         World(executor.Ownership);
         var running = Signal();
@@ -353,10 +526,12 @@ public sealed class GameplayOwnershipTests
         await Task.WhenAll(blocked, executor.Completion).WaitAsync(ExecutionTest.Patience);
     }
 
-    [Fact]
-    public async Task UnexpectedTransferFromAParallelJobStopsAdmissionEvenIfTheGuardIsCaught()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnexpectedTransferFromAParallelJobStopsAdmissionEvenIfTheGuardIsCaught(bool fixedRouting)
     {
-        await using var executor = Start();
+        await using var executor = Start(fixedRouting);
         World(executor.Ownership);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Run(executor, Alice, GameplayAccess.TownStep, _ =>
         {
@@ -422,6 +597,10 @@ public sealed class GameplayOwnershipTests
         settings["Database:RoomWrites"] = "true";
         Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
         settings["Gameplay:Partitioned"] = "true";
+        settings["Database:RoomWrites"] = "false";
+        settings["Gameplay:FixedWorkers"] = "true";
+        Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
+        settings["Database:RoomWrites"] = "true";
         settings["Gameplay:RoomWorkers"] = "0";
         Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
     }
