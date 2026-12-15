@@ -31,7 +31,8 @@ internal sealed record SelectedCharacterEntryBatch(
 
 internal static class SelectedCharacterStateMessageFactory
 {
-    public static SelectedCharacterEntryBatch Create(SelectCharacterResult result, ManagedEventClientFrames activityFrames, byte? craneExchangeIndex)
+    public static SelectedCharacterEntryBatch Create(SelectCharacterResult result, ManagedEventClientFrames activityFrames, byte? craneExchangeIndex,
+        IReadOnlyList<IGameServerMessage>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         var opening = new List<GameStateSynchronizationMessage>(activityFrames.At(ManagedEventClientAnchor.EntryBeforeCharacter)
@@ -53,22 +54,7 @@ internal static class SelectedCharacterStateMessageFactory
             result.Character, result.CharacterEntry.Public, equipment, result.CharacterEntry.Features.Pets));
 
         var messages = new List<IGameServerMessage>(30);
-        var titleBooks = result.CharacterEntry.Features.Collections.TitleBooks
-            .OrderBy(value => value.Category).ToArray();
-        RequireAtLeast(titleBooks, 5, "title-book categories");
-        messages.AddRange(titleBooks.Take(5).Select(value => new TitleBookStateMessage(value)));
-        if (result.StoryBook is { } chapters)
-            messages.Add(new StoryBook.StoryBookInfoMessage(chapters));
-        messages.Add(new AchievementStateMessage(result.CharacterEntry.Features.Collections.Achievements));
-        messages.Add(new AvailableQuestListMessage(
-            result.Character.Progression.Level, result.World.Content.AvailableQuests));
-        messages.Add(new QuestVisibilityMessage(result.CharacterEntry.Quests.VisibilityFlags));
-        // The captured sequence carries neither of these job-specific frames, so their position
-        // relative to the skill block is left exactly where it already was rather than moved on
-        // no evidence.
-        if (result.Character.Identity.Job == KnightShieldDeck.Job
-            && result.CharacterEntry.Skills.KnightShieldDeck is { } knightDeck)
-            messages.Add(new KnightShieldDeckMessage(knightDeck));
+        messages.AddRange(progress ?? Progress(result));
         messages.AddRange(activityFrames.At(ManagedEventClientAnchor.EntryBeforeSkills));
         messages.Add(new SkillStateMessage(result.CharacterEntry.Skills));
         if (result.Character.Identity.Job == 9
@@ -177,6 +163,29 @@ internal static class SelectedCharacterStateMessageFactory
         if (result.World.Content.PetWelcome is { Lines.Count: > 0 } welcome)
             closing.Add(new PetWelcomeStateMessage(result.Character.Identity.CharacterId, welcome));
         return new SelectedCharacterEntryBatch(opening, body, throughTownReady, wallet, closing);
+    }
+
+    // This prefix depends on neither spawn placement nor the bound container lease.
+    internal static IReadOnlyList<IGameServerMessage> Progress(SelectCharacterResult result)
+    {
+        var messages = new List<IGameServerMessage>(10);
+        var titleBooks = result.CharacterEntry.Features.Collections.TitleBooks
+            .OrderBy(value => value.Category).ToArray();
+        RequireAtLeast(titleBooks, 5, "title-book categories");
+        messages.AddRange(titleBooks.Take(5).Select(value => new TitleBookStateMessage(value)));
+        if (result.StoryBook is { } chapters)
+            messages.Add(new StoryBook.StoryBookInfoMessage(chapters));
+        messages.Add(new AchievementStateMessage(result.CharacterEntry.Features.Collections.Achievements));
+        messages.Add(new AvailableQuestListMessage(
+            result.Character.Progression.Level, result.World.Content.AvailableQuests));
+        messages.Add(new QuestVisibilityMessage(result.CharacterEntry.Quests.VisibilityFlags));
+        // The captured sequence carries neither of these job-specific frames, so their position
+        // relative to the skill block is left exactly where it already was rather than moved on
+        // no evidence.
+        if (result.Character.Identity.Job == KnightShieldDeck.Job
+            && result.CharacterEntry.Skills.KnightShieldDeck is { } knightDeck)
+            messages.Add(new KnightShieldDeckMessage(knightDeck));
+        return messages;
     }
 
     private static void AddInventorySnapshots(

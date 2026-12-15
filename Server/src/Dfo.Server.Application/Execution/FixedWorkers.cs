@@ -120,6 +120,8 @@ public sealed partial class GameplayExecutor
         private async Task DeliverAsync(Task ready, Lane lane, Job job)
         {
             await ready.ConfigureAwait(false);
+            if (job.Group is { } group)
+                await group.Admit(job.Prepared?.Task ?? job.Finished!.Task).ConfigureAwait(false);
             if ((job.Exclusive || job.Returning) && job.Source is { } source)
             {
                 // An immediately preceding group departure may have moved this confirmation
@@ -134,6 +136,7 @@ public sealed partial class GameplayExecutor
             if (lane.Queue.Writer.TryWrite(job)) return;
             pending.TryRemove(job, out _);
             job.Abandon(null);
+            job.Prepared?.TrySetResult();
             job.Finished!.TrySetResult();
         }
 
@@ -217,6 +220,7 @@ public sealed partial class GameplayExecutor
                 if (!forwarded)
                 {
                     pending.TryRemove(job, out _);
+                    job.Prepared?.TrySetResult();
                     job.Finished!.TrySetResult();
                 }
                 if (layout.Model != OwnerModel.Legacy) lane.Turn.Release();

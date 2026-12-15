@@ -139,6 +139,7 @@ updated: 2026-12-13
 - **会话期角色归属信任**：角色所属账号建角即定不可改写，删角在账号存在任何未释放选中会话时一律拒绝（`CharacterDeletionStatus.CharacterSelected`）。因此通过 `IsInWorld` 或精确会话守卫的在线路径可直接信任会话中的账号与角色归属，无需反复查库。
 - **一次性入场快照 vs 现查当前视图**：
   - `SelectCharacterResult` 仅在选角组包期间存在，不得存入会话运行目录。
+  - 仅当[选角只读准备实验](../../architecture/runtime-and-clock.md)开启时，先提交快照前修正并读取角色和账号容器。旧穿戴数据可能需要修正，容器还会访问运行态，不能在离开分区后再读。随后只读加载角色、账号等快照并预校验称号、成就、任务等帧。回到分区后核验选中会话、连接实例、账号与代次，重新读取城镇和大厅等现场数据，完成出生点和补给等写入。帧在最后提交和复核后才登记。读取、编码或最后写入失败时，先前已提交的修正保留，未登记的帧丢弃。默认仍在同一发布前事务中完成。
   - 运行期需要完整角色投影时，调用 `ISelectedCharacterCurrentViewDomainService.TryLoadAsync`：在读取前后双重校验精确会话，经 `ICharacterCurrentStateQueryDomainService.ReadAsync` 从角色、物品、账号、任务、世界规则与在线位置各自的主人实时组装（不触发登录恢复、技能调整、过期清理或出生点计算）。
   - 在线短期运行态（当前位置、队伍血蓝百分比、灵药加成等）归 `IOnlineCharacterRuntimeDomainService` 按会话代次隔离保存；副本中完整刷新通过 `CharacterStateProjection.CompleteRuntimeIdentityProjection` 将公开身份 `UserState` 投影为 `1`（不修改持久化资料）。
   - 城镇移动只替换当前成员的位置。区域按角色 ID 维护有序成员数组，成员变化时才重建共享会话名单。广播仍逐人检查会话代次和可见性。

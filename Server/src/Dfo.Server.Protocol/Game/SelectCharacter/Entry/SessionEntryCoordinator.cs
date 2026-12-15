@@ -9,6 +9,8 @@ using Dfo.Server.Abstractions.Notifications;
 using Dfo.Server.Abstractions.OnlineUsers;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Application.Commands;
+using Dfo.Server.Application.Characters;
+using Dfo.Server.Application.Execution;
 using Dfo.Server.Application.Transactions;
 using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Channel;
@@ -30,8 +32,8 @@ namespace Dfo.Server.Protocol.Game.SelectCharacter.Entry;
 /// previous session's departure, selecting the new session, the pre-publication stage, publication, the
 /// post-publication stage and the closes (<see cref="EnterAsync"/>).
 /// <list type="bullet">
-/// <item>Before publication, every participant shares one write transaction with the snapshot read and the body;
-/// what they hand over is kept and registered after the commit, in slot order, and dropped with a rollback.</item>
+/// <item>Before publication, the default path shares one transaction. With selection preparation enabled the
+/// corrections commit before a read-only snapshot and a final write unit. Frames wait for the final commit.</item>
 /// <item>After publication, a write slot's participant runs in a transaction of its own, and its frames, notices and
 /// next steps follow its commit. A steps slot's participant runs without one and only hands over next steps, each in a
 /// transaction of its own. A slot without a transaction registers at once, so other people's frames follow the
@@ -48,7 +50,7 @@ namespace Dfo.Server.Protocol.Game.SelectCharacter.Entry;
 /// </remarks>
 internal sealed class SessionEntryCoordinator
 {
-    /// <summary>The unit name of the one pre-publication transaction.</summary>
+    /// <summary>The first pre-publication write unit.</summary>
     internal const string PrePublicationUnitName = "PrepareSelectedCharacterEntry";
 
     private readonly FrozenDictionary<SessionEntrySlot, ImmutableArray<ISessionEntryParticipant>> participants;
@@ -143,8 +145,7 @@ internal sealed class SessionEntryCoordinator
         try
         {
             await SelectAsync(execution, entry, online.Generation, closes, cancellationToken).ConfigureAwait(false);
-            // Everything from the expired items through the supplement frames is one transaction; its frames are
-            // registered once it committed, in slot order.
+            // All pre-publication frames wait for the final commit, in slot order.
             await RunPrePublicationAsync(execution, entry,
                 (character, token) => preparation.ReadSnapshotAsync(character, account, channel, token), body,
                 cancellationToken).ConfigureAwait(false);
@@ -321,11 +322,12 @@ internal sealed class SessionEntryCoordinator
 
     /// <summary>
     /// Runs the participants before the snapshot, reads the snapshot, runs the participants and body segments after
-    /// it, all in one write transaction, then registers everything they handed over in slot order.
+    /// it, then registers frames in slot order. The default uses one write transaction. The opt-in
+    /// selection reader commits corrections before the read and finishes in a second write transaction.
     /// </summary>
     /// <param name="readSnapshot">The snapshot read, given the character as the participants before it left it.</param>
     /// <param name="body">The entry body, written at its slots from the snapshot as it stands there.</param>
-    /// <exception cref="SessionEntryRefusedException">A participant refused; the transaction has rolled back.</exception>
+    /// <exception cref="SessionEntryRefusedException">A participant refused. Only the current write unit rolls back.</exception>
     public async ValueTask RunPrePublicationAsync(CommandExecutionContext execution, SessionEntryState entry,
         Func<ActiveCharacterState, CancellationToken, ValueTask<SelectCharacterResult>> readSnapshot, ISessionEntryBody body,
         CancellationToken cancellationToken)
@@ -337,18 +339,66 @@ internal sealed class SessionEntryCoordinator
         var session = entry.Session;
         if (entry.HasSnapshot) throw new InvalidOperationException("The pre-publication stage has already run.");
         var kept = new KeptFrames(outbox, projections, session.ConnectionId);
+        var preparationTurn = SelectionPreparation.Current;
+        var view = preparation as ISelectionWorldView;
+        SelectionInventory? inventory = null;
         _ = await units.WriteAsync(execution, new(PrePublicationUnitName, []), async (_, token) =>
         {
             foreach (var slot in Slots(SessionEntryStage.BeforeSnapshot))
                 await RunPrePublicationSlotAsync(execution, entry, slot, body, kept, token).ConfigureAwait(false);
-            entry.Prepare(await readSnapshot(entry.Character, token).ConfigureAwait(false));
-            foreach (var slot in Slots(SessionEntryStage.AfterSnapshot))
-                await RunPrePublicationSlotAsync(execution, entry, slot, body, kept, token).ConfigureAwait(false);
+            if (preparationTurn is not null && view is not null)
+                inventory = await view.CaptureAsync(entry.Account, session.CharacterId, token).ConfigureAwait(false);
+            if (preparationTurn is null)
+                await FinishAsync(await readSnapshot(entry.Character, token).ConfigureAwait(false), token).ConfigureAwait(false);
             return true;
         }, cancellationToken).ConfigureAwait(false);
 
-        EnsureCurrent(session);
+        if (preparationTurn is not null)
+        {
+            // The durable unit above also drains any previous room batch for this character.
+            // Keep every frame private until the final write (including refill) commits.
+            EnsureCurrent(session);
+            var character = entry.Character;
+            var snapshot = await preparationTurn.ReadAsync(session, async () =>
+            {
+                var prepared = await units.ReadOnlyAsync(execution, new("ReadSelectedCharacterSnapshot", []),
+                    token => view is null ? readSnapshot(character, token)
+                        : view.ReadOfflineAsync(character, entry.Account, entry.Channel, inventory!, token),
+                    cancellationToken).ConfigureAwait(false);
+                body.PrepareProgress(entry, prepared);
+                return prepared;
+            }).ConfigureAwait(false);
+            EnsureGeneration();
+            execution.Request!.DemandCurrent();
+            cancellationToken.ThrowIfCancellationRequested();
+            _ = await units.WriteAsync(execution, new("FinishSelectedCharacterEntry", []), async (_, token) =>
+            {
+                if (view is not null)
+                    snapshot = await view.CompleteAsync(snapshot, entry.Channel, token).ConfigureAwait(false);
+                await FinishAsync(snapshot, token).ConfigureAwait(false);
+                return true;
+            }, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (preparationTurn is null) EnsureCurrent(session);
+        else EnsureGeneration();
         await kept.RegisterAsync(cancellationToken).ConfigureAwait(false);
+
+        void EnsureGeneration()
+        {
+            EnsureCurrent(session);
+            if (!users.TryGetByConnection(session.ConnectionId, out var online)
+                || online?.AccountId != session.AccountId || online.Generation != session.ConnectionGeneration
+                || !ReferenceEquals(online.Connection, entry.Connection))
+                throw new InvalidOperationException("Selection connection changed during snapshot preparation.");
+        }
+
+        async ValueTask FinishAsync(SelectCharacterResult result, CancellationToken token)
+        {
+            entry.Prepare(result);
+            foreach (var slot in Slots(SessionEntryStage.AfterSnapshot))
+                await RunPrePublicationSlotAsync(execution, entry, slot, body, kept, token).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Runs every post-publication slot in order: participants in their boundaries, body segments at once.</summary>

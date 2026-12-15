@@ -105,12 +105,21 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 
 #### 按副本保序的执行分区实验
 
-未配置 `Gameplay:OwnerWorkers` 时沿用原调度。试验时要求开启 `Gameplay:Partitioned`、`Gameplay:FixedWorkers` 和 `Database:RoomWrites`，关闭 `Database:BufferedWrites`。两个 worker 数配置均可省略，指定时只能是 2。停服排空后移除 `Gameplay:OwnerWorkers` 可回退至旧固定队列。
+未配置 `Gameplay:OwnerWorkers` 时沿用原调度。试验时要求开启 `Gameplay:Partitioned`、`Gameplay:FixedWorkers` 和 `Database:RoomWrites`，关闭 `Database:BufferedWrites`。两个 worker 数配置均可省略，指定时只能是 2。停服排空后移除 `Gameplay:SelectionPreparation` 和 `Gameplay:OwnerWorkers` 可回退至旧固定队列。
 
 - `B` 由一个玩法分区执行全部命令，回城在本分区完成。`C` 的两个城镇分区由频道号选定，两个副本分区由整场 RunId 选定。分区是逻辑执行权，异步恢复时线程可以变化。日志 B 只用 0 号，C 使用 1、2 和 3、4 号，无来源独占作业也复用 1 号。
 - 同场成员、房间投影及离场共享同一个前序作业。独占作业收齐所有未完成的副本和城镇作业。普通回城保留来源副本及目标城镇直到发布，C 仍由目标城镇接续。拾取仍等待先前的击杀、换房及回城。未核准的业务继续独占。
 - 只有允许局部执行的副本作业可在等待首次 SQLite 写许可时让出执行权。同场后续作业仍被挂起。取消或异常也先取回执行权再走清理。许可到达时分区仍忙则先归还许可，重新进入分区再申请。业务中的一般异步等待不会自动放行。
 - 当前仍在作业内提交，选角及可靠事件仍有共享屏障。峰值包括等待中的作业，详见[阶段契约](../../Document/tasks/owner-workers/TaskContract.md)。
+
+#### 选角只读准备实验
+
+`Gameplay:SelectionPreparation=true` 要求 B 或 C，默认关闭。只在选角的修正事务完成后临时交还分区，沿用原命令及其帧顺序。
+
+- 入队端为最多四个不同连接保留一组选角。同连接再次选角、超出上限、共享独占作业和停服会等待该组结束。回城也等待已登记的选角，避免与目录交接并发写。读取期间其他已获准的城镇和副本局部作业可继续。
+- 先发布旧会话退场及频道变化，再让出分区。只读工作单元不申请写许可。完成或失败均先阻止新的局部作业进入，等已获准的作业结束，重新取得分区并从最新目录继续。多次选角按实际返回次序互斥发布。
+- 读前和恢复后检查本角色无待写房间数据。此处依赖同步写单元完成和旧会话收尾，没有异步组提交序号。接入组提交后须重新定义该检查。
+- 关闭本开关并正常重启即可恢复原选角事务。已提交修正不会随开关回退。详见[选角准备](../domains/character/README.md)。
 
 ### 显式工作单元与领域事务
 

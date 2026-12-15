@@ -13,14 +13,32 @@ namespace Dfo.Server.Protocol.Game.SelectCharacter;
 /// <remarks>
 /// The entry batch is composed from the snapshot before the daily refill. The supplement reads the refilled
 /// snapshot and the premium service state reads it after the quest synchronization
-/// and pet revival replaced it, while the trailing equipment lock reads it before them. Every frame is encoded when it
-/// is handed over, inside the pre-publication transaction, so a frame that cannot be encoded rolls the entry back
-/// before anything of it is registered. The batch goes out whatever the delivery options say; the supplement, the
+/// and pet revival replaced it, while the trailing equipment lock reads it before them. Frames are validated
+/// before registration. The preparation experiment can validate the pure progress prefix during its read-only
+/// interval. A failure leaves previously committed corrections intact. The batch goes out whatever the delivery options say; the supplement, the
 /// trailing equipment lock and the premium service state only when the frames after the completion marker are sent.
 /// </remarks>
 internal sealed class SelectedCharacterEntryBody(ManagedEventClientProjection managedEvents, ICraneMinigameDomainService crane) : ISessionEntryBody
 {
     private readonly ConditionalWeakTable<SessionEntryState, CachedBatch> batches = new();
+
+    private readonly ConditionalWeakTable<SessionEntryState, PreparedProgress> progress = new();
+
+    public void PrepareProgress(SessionEntryState entry, SelectCharacterResult snapshot)
+    {
+        var frames = SelectedCharacterStateMessageFactory.Progress(snapshot);
+        progress.Add(entry, new(snapshot, ValidateBatchSegment(frames)));
+    }
+
+    private sealed record PreparedProgress(SelectCharacterResult Source, IReadOnlyList<IGameServerMessage> Frames)
+    {
+        internal bool Matches(SelectCharacterResult current) =>
+            ReferenceEquals(Source.CharacterEntry, current.CharacterEntry)
+            && ReferenceEquals(Source.World.Content, current.World.Content)
+            && ReferenceEquals(Source.StoryBook, current.StoryBook)
+            && Source.Character.Progression.Level == current.Character.Progression.Level
+            && Source.Character.Identity.Job == current.Character.Identity.Job;
+    }
 
     public async ValueTask WriteAsync(SessionEntrySlot slot, SessionEntryState entry, ISessionEntryFrames frames,
         CancellationToken cancellationToken)
@@ -31,12 +49,16 @@ internal sealed class SelectedCharacterEntryBody(ManagedEventClientProjection ma
             var snapshot = entry.Snapshot;
             if (!batches.TryGetValue(entry, out var cached) || !ReferenceEquals(cached.Snapshot, snapshot))
             {
-                var batch = await ComposeBatchAsync(snapshot, entry.Session, cancellationToken).ConfigureAwait(false);
-                cached = new CachedBatch(snapshot, batch);
+                var prefix = progress.TryGetValue(entry, out var prepared) && prepared.Matches(snapshot)
+                    ? prepared.Frames : null;
+                var batch = await ComposeBatchAsync(snapshot, entry.Session, cancellationToken, prefix).ConfigureAwait(false);
+                cached = new CachedBatch(snapshot, batch, prefix);
                 batches.AddOrUpdate(entry, cached);
             }
 
-            foreach (var message in ValidateBatchSegment(segment(cached.Batch)))
+            var framesInSlot = segment(cached.Batch);
+            var prefixInSlot = ReferenceEquals(slot, SessionEntrySlots.BatchBody) ? cached.Validated : null;
+            foreach (var message in ValidateBatchSegment(framesInSlot, prefixInSlot))
                 await frames.RegisterAsync(message, cancellationToken).ConfigureAwait(false);
             if (ReferenceEquals(slot, SessionEntrySlots.BatchClosing)) batches.Remove(entry);
             return;
@@ -93,17 +115,23 @@ internal sealed class SelectedCharacterEntryBody(ManagedEventClientProjection ma
     }
 
     internal async ValueTask<SelectedCharacterEntryBatch> ComposeBatchAsync(SelectCharacterResult snapshot,
-        SelectedSessionIdentity session, CancellationToken cancellationToken)
+        SelectedSessionIdentity session, CancellationToken cancellationToken,
+        IReadOnlyList<IGameServerMessage>? progressFrames = null)
     {
         var activityFrames = snapshot.Events is null ? ManagedEventClientFrames.Empty
             : await managedEvents.ComposeAsync(new ManagedEventClientContext.Entry(session, snapshot), cancellationToken).ConfigureAwait(false);
-        return SelectedCharacterStateMessageFactory.Create(snapshot, activityFrames, crane.ReadExchangeIndex());
+        return SelectedCharacterStateMessageFactory.Create(snapshot, activityFrames, crane.ReadExchangeIndex(), progressFrames);
     }
 
-    internal static IReadOnlyList<IGameServerMessage> ValidateBatchSegment(IReadOnlyList<IGameServerMessage> messages)
+    internal static IReadOnlyList<IGameServerMessage> ValidateBatchSegment(IReadOnlyList<IGameServerMessage> messages,
+        IReadOnlyList<IGameServerMessage>? validated = null)
     {
         // Kept entry frames are registered after commit, so validate their bodies before handing them over.
-        foreach (var message in messages.OfType<GameStateSynchronizationMessage>()) _ = message.EncodeBody();
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (validated is not null && i < validated.Count && ReferenceEquals(messages[i], validated[i])) continue;
+            if (messages[i] is GameStateSynchronizationMessage message) _ = message.EncodeBody();
+        }
         return messages;
     }
 
@@ -117,7 +145,8 @@ internal sealed class SelectedCharacterEntryBody(ManagedEventClientProjection ma
         : ReferenceEquals(slot, SessionEntrySlots.BatchClosing) ? batch => batch.Closing
         : null;
 
-    private sealed record CachedBatch(SelectCharacterResult Snapshot, SelectedCharacterEntryBatch Batch);
+    private sealed record CachedBatch(SelectCharacterResult Snapshot, SelectedCharacterEntryBatch Batch,
+        IReadOnlyList<IGameServerMessage>? Validated);
 
     private static IReadOnlyList<IGameServerMessage> PrePublicationMessages(
         SelectedSessionIdentity session, SelectCharacterResult result, bool refreshRoster)

@@ -1,4 +1,8 @@
+using Dfo.Server.Abstractions.World;
 using System.Runtime.CompilerServices;
+using Dfo.Server.Application.Tests.Execution;
+using Dfo.Server.Abstractions.Execution;
+using Dfo.Server.Application.Execution;
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.Notifications;
@@ -39,6 +43,65 @@ public sealed class SessionEntryCoordinatorTests
 {
     private static readonly SelectedSessionIdentity Entering =
         SelectedSessionIdentity.Create(new(7), new(70), new("entry:7"), 1, 10011);
+
+    [Theory]
+    [InlineData("B", "success")]
+    [InlineData("C", "success")]
+    [InlineData("C", "replacement")]
+    [InlineData("C", "generation")]
+    [InlineData("C", "disconnect")]
+    public async Task Preparing_selection_yields_to_another_run_but_never_publishes_a_replaced_session(string mode, string scenario)
+    {
+        await using var executor = GameplayOwnershipTests.Configured(mode, "Gameplay:SelectionPreparation", "true");
+        var world = new Entries();
+        var coordinator = world.Coordinator();
+        var other = SelectedSessionIdentity.Create(new(8), new(80), new("other"), 1, 10011);
+        var batch = executor.Ownership!.Begin(true);
+        batch.Bind(other);
+        var run = Guid.NewGuid();
+        batch.Dungeon(other.CharacterId, new(DungeonParticipationMode.Ordinary, run));
+        batch.Advanced(other.CharacterId, run);
+        batch.Publish();
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IProtocolCommand command = new GameSelectCharacterCommand(new(world.Connection), new(GameMessageMetadata.Empty, 3));
+        var selection = executor.RunAsync(new GameplayWork(GameplayShardKey.Protocol(command.Access),
+            ExecutionTest.Root(Entering.ConnectionId.Value), "select", _ => new ValueTask(world.InJobAsync(async (execution, entry) =>
+            {
+                entry.Select(Entering, Opaque<ActiveCharacterState>());
+                await coordinator.RunPrePublicationAsync(execution, entry, async (_, ct) =>
+                {
+                    reading.SetResult();
+                    await release.Task.WaitAsync(ExecutionTest.Patience, ct);
+                    Assert.True(world.Scope.Current!.IsReadOnly);
+                    return Opaque<SelectCharacterResult>();
+                }, world.Body, default);
+            })), world.Connection), default).AsTask();
+        await reading.Task.WaitAsync(ExecutionTest.Patience);
+        var kill = executor.RunAsync(new GameplayWork(GameplayShardKey.Protocol(GameplayAccess.RoomKill),
+            ExecutionTest.Root(other.ConnectionId.Value), "kill", _ => ValueTask.CompletedTask,
+            new(other.ConnectionId, NetworkEndpointKind.Game, 10011)), default).AsTask();
+        try
+        {
+            await kill.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(selection.IsCompleted);
+            Assert.Contains("commit " + SessionEntryCoordinator.PrePublicationUnitName, world.Log);
+            if (scenario == "replacement") world.Current = false;
+            if (scenario == "generation") world.Generation++;
+            if (scenario == "disconnect") world.Connected = false;
+        }
+        finally { release.TrySetResult(); }
+        if (scenario != "success")
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => selection);
+            Assert.Empty(world.BodySnapshots);
+        }
+        else
+        {
+            await selection.WaitAsync(ExecutionTest.Patience);
+            Assert.NotEmpty(world.BodySnapshots);
+        }
+    }
 
     // ---- before publication ---------------------------------------------------------------------------------------
 
@@ -910,6 +973,8 @@ public sealed class SessionEntryCoordinatorTests
 
         public HashSet<string> CommitFails { get; } = [];
 
+        public bool Connected { get; set; } = true;
+        public int Generation { get; set; } = 1;
         public bool Current { get; set; } = true;
 
         public NetworkConnectionContext Connection { get; } = new(Entering.ConnectionId, NetworkEndpointKind.Game, 10011);
@@ -922,7 +987,7 @@ public sealed class SessionEntryCoordinatorTests
         public ISessionEntryBody Body => new BodyStandIn(this);
 
         public SessionEntryCoordinator Coordinator(params ISessionEntryParticipant[] participants) =>
-            new(participants, new CountingUnits(this), Scope, new Users(Connection),
+            new(participants, new CountingUnits(this), Scope, new Users(this),
                 TestRequired.Absent<ISelectedSessionDomainService>((method, _) =>
                     method.Name == nameof(ISelectedSessionDomainService.IsSelected) ? Current : null),
                 new Outbox(this), new Projections(this),
@@ -938,8 +1003,10 @@ public sealed class SessionEntryCoordinatorTests
 
         /// <summary>One selection request on one gameplay job, with the entry state the fixed steps would carry.</summary>
         public Task RunAsync(Func<CommandExecutionContext, SessionEntryState, Task> body) =>
-            TestGameplay.RunAsync(async () =>
-            {
+            TestGameplay.RunAsync(() => InJobAsync(body));
+
+        public async Task InJobAsync(Func<CommandExecutionContext, SessionEntryState, Task> body)
+        {
                 var request = new CommandRequestContext.ProtocolNonEffect(new NetworkDispatchContext(Connection),
                     new SelectCharacterRequest(GameMessageMetadata.Empty, 3), new ProtocolFrameMetadata.Game(GameMessageMetadata.Empty),
                     () => true);
@@ -947,7 +1014,7 @@ public sealed class SessionEntryCoordinatorTests
                     typeof(SessionEntryCoordinatorTests)) { Request = request };
                 await body(execution, new SessionEntryState(Connection, new AccountId(7), 3,
                     new ChannelEntryIdentity(1, 10011, ChannelEntryKind.General), sendsTrailingFrames: true));
-            });
+        }
 
         public Task RunPrePublicationAsync(SessionEntryCoordinator coordinator) =>
             RunAsync((execution, entry) =>
@@ -1000,7 +1067,17 @@ public sealed class SessionEntryCoordinatorTests
 
         public ValueTask<T> ReadOnlyAsync<T>(CommandExecutionContext context, CommandWorkUnitDeclaration declaration,
             Func<CancellationToken, ValueTask<T>> action, CancellationToken cancellationToken = default) where T : notnull =>
-            throw new InvalidOperationException("The entry coordinator opens no read-only unit.");
+            ReadAsync(declaration, action, cancellationToken);
+
+        private async ValueTask<T> ReadAsync<T>(CommandWorkUnitDeclaration declaration,
+            Func<CancellationToken, ValueTask<T>> action, CancellationToken cancellationToken)
+        {
+            world.Units.Add(declaration);
+            await using var lease = world.Scope.Begin(readOnly: true);
+            var result = await action(cancellationToken);
+            await lease.CommitAsync(cancellationToken);
+            return result;
+        }
 
         private async ValueTask<CommandWriteResult<T>> RunAsync<T>(CommandExecutionContext context,
             CommandWorkUnitDeclaration declaration, Func<CommandWorkUnit, CancellationToken, ValueTask<T>> action, bool recover,
@@ -1045,14 +1122,14 @@ public sealed class SessionEntryCoordinatorTests
         }
     }
 
-    private sealed class Users(NetworkConnectionContext connection) : IOnlineUserQueryDomainService
+    private sealed class Users(Entries world) : IOnlineUserQueryDomainService
     {
         public OnlineUserSnapshot GetRequired(OnlineUserId onlineUserId) => throw new NotSupportedException();
 
         public bool TryGetByConnection(NetworkConnectionId connectionId, out OnlineUserSnapshot? onlineUser)
         {
-            onlineUser = connectionId == connection.ConnectionId
-                ? new(new OnlineUserId(Guid.Empty), connection, new AccountId(7), null, default, 1)
+            onlineUser = world.Connected && connectionId == world.Connection.ConnectionId
+                ? new(new OnlineUserId(Guid.Empty), world.Connection, new AccountId(7), null, default, world.Generation)
                 : null;
             return onlineUser is not null;
         }

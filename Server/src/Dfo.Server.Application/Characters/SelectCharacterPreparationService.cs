@@ -16,6 +16,16 @@ using Dfo.Server.Application.Inventory;
 
 namespace Dfo.Server.Application.Characters;
 
+public sealed record SelectionInventory(CharacterInventoryEntryState Character, AccountInventoryEntryState Account);
+
+public interface ISelectionWorldView
+{
+    ValueTask<SelectionInventory> CaptureAsync(AccountId account, CharacterId character, CancellationToken ct);
+    ValueTask<SelectCharacterResult> ReadOfflineAsync(ActiveCharacterState character, AccountId account,
+        ChannelEntryIdentity channel, SelectionInventory inventory, CancellationToken ct);
+    ValueTask<SelectCharacterResult> CompleteAsync(SelectCharacterResult result, ChannelEntryIdentity channel, CancellationToken ct);
+}
+
 public sealed class SelectCharacterPreparationService(
     ICharacterRosterDomainService rosters,
     ICharacterInventoryEntryDomainService characterInventoryEntries,
@@ -43,7 +53,7 @@ public sealed class SelectCharacterPreparationService(
     IAccountStrikerSelectionDomainService strikerSelections,
     IMercenaryExpeditionDomainService mercenaries,
     IStoryBookDomainService storyBooks,
-    ICeraShopPurchaseRestrictionDomainService purchaseRestrictions) : ISelectCharacterPreparationDomainService
+    ICeraShopPurchaseRestrictionDomainService purchaseRestrictions) : ISelectCharacterPreparationDomainService, ISelectionWorldView
 {
     public async ValueTask<ActiveCharacterState> PreflightAsync(
         AccountId accountId, ushort rosterIndex, ChannelEntryIdentity channel,
@@ -74,8 +84,22 @@ public sealed class SelectCharacterPreparationService(
     /// the expert skill reconciliation and the skill group seeding. What follows only reads what they left, so the
     /// inventory, the achievements, the title books, the skills and the skill group pages below are theirs.
     /// </remarks>
-    public async ValueTask<SelectCharacterResult> ReadSnapshotAsync(
+    public ValueTask<SelectCharacterResult> ReadSnapshotAsync(
         ActiveCharacterState character, AccountId accountId, ChannelEntryIdentity channel,
+        CancellationToken cancellationToken) =>
+        ReadCoreAsync(character, accountId, channel, null, cancellationToken);
+
+    // Legacy equipment normalization can write. Current container bindings are gameplay state.
+    public async ValueTask<SelectionInventory> CaptureAsync(AccountId account, CharacterId character, CancellationToken ct) =>
+        new(await characterInventoryEntries.LoadAsync(account, character, ct).ConfigureAwait(false),
+            await accountInventoryEntries.LoadAsync(account, character, ct).ConfigureAwait(false));
+
+    public ValueTask<SelectCharacterResult> ReadOfflineAsync(ActiveCharacterState character, AccountId account,
+        ChannelEntryIdentity channel, SelectionInventory inventory, CancellationToken ct) =>
+        ReadCoreAsync(character, account, channel, inventory, ct);
+
+    private async ValueTask<SelectCharacterResult> ReadCoreAsync(ActiveCharacterState character,
+        AccountId accountId, ChannelEntryIdentity channel, SelectionInventory? inventory,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);
@@ -89,12 +113,8 @@ public sealed class SelectCharacterPreparationService(
             throw new InvalidDataException("Selected character is absent from the account roster.");
         }
 
-        var characterInventory = await characterInventoryEntries.LoadAsync(accountId, character.Identity.CharacterId, cancellationToken)
-            .ConfigureAwait(false);
-        var accountInventory = await accountInventoryEntries.LoadAsync(
-            accountId,
-            character.Identity.CharacterId,
-            cancellationToken).ConfigureAwait(false);
+        var (characterInventory, accountInventory) = inventory ?? await CaptureAsync(
+            accountId, character.Identity.CharacterId, cancellationToken).ConfigureAwait(false);
         // Premium expiry and daily counters form one client snapshot across both repositories.
         var premiumAt = timeProvider.GetUtcNow();
         var characterEntry = await characterEntries.LoadAsync(
@@ -145,14 +165,10 @@ public sealed class SelectCharacterPreparationService(
         }
         characterEntry = await CharacterStateProjection.CompleteSkillProjectionAsync(
             character, characterEntry, preparationRules, cancellationToken).ConfigureAwait(false);
-        var adjacent = await sessionAdjacent.LoadAsync(
-            new SessionAdjacentSubject(
-                character.Identity.CharacterId,
-                accountId,
-                channel,
-                channelPolicy.Spawn.TownId,
-                channelPolicy.Spawn.AreaId),
-            cancellationToken).ConfigureAwait(false);
+        var adjacent = inventory is null
+            ? await ReadAdjacentAsync(accountId, character.Identity.CharacterId, channel, channelPolicy.Spawn.TownId,
+                channelPolicy.Spawn.AreaId, cancellationToken).ConfigureAwait(false)
+            : SessionAdjacentEntryState.Empty;
 
         characterEntry = CharacterStateProjection.CompleteCollectionBoxProjection(characterEntry, content, preparedAt);
 
@@ -199,4 +215,18 @@ public sealed class SelectCharacterPreparationService(
                 character.Identity.CharacterId, preparedAt, cancellationToken).ConfigureAwait(false)).Entries,
         };
     }
+
+    // Town membership, trade presence and the lobby belong to the resumed owner.
+    public async ValueTask<SelectCharacterResult> CompleteAsync(SelectCharacterResult result,
+        ChannelEntryIdentity channel, CancellationToken ct)
+    {
+        var spawn = result.World.Channel.Spawn;
+        var adjacent = await ReadAdjacentAsync(result.Session.AccountId, result.Character.Identity.CharacterId,
+            channel, spawn.TownId, spawn.AreaId, ct).ConfigureAwait(false);
+        return result with { Session = result.Session with { Adjacent = adjacent } };
+    }
+
+    private ValueTask<SessionAdjacentEntryState> ReadAdjacentAsync(AccountId account, CharacterId character,
+        ChannelEntryIdentity channel, byte town, byte area, CancellationToken ct) =>
+        sessionAdjacent.LoadAsync(new SessionAdjacentSubject(character, account, channel, town, area), ct);
 }

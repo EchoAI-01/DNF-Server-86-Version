@@ -1,3 +1,6 @@
+using Dfo.Server.Application.Tests.Execution;
+using Dfo.Server.Application.Execution;
+using Dfo.Server.Abstractions.Execution;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Reflection;
@@ -78,6 +81,11 @@ namespace Dfo.Server.Application.Tests.Sessions;
 /// </remarks>
 internal sealed partial class SessionDepartureHarness : IAsyncDisposable
 {
+    public Task ExecuteAsync(NetworkConnectionContext connection, GameplayAccess access, Func<Task> body) =>
+        Xo.Services.GetRequiredService<GameplayExecutor>().RunAsync(new GameplayWork(GameplayShardKey.Protocol(access),
+            ExecutionTest.Root(connection.ConnectionId.Value), access.ToString(), _ => new ValueTask(body()), connection),
+            default).AsTask();
+
     /// <summary>The account whose selections the selection entry makes.</summary>
     public static readonly AccountId SelectingAccount = new(501);
 
@@ -90,7 +98,10 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
     private readonly Dictionary<CharacterId, IReadOnlyList<GuildRosterEntry>> guildRosters = [];
     private readonly Dictionary<SelectedSessionIdentity, AntonRaidRecruitmentChange> raidDepartures = [];
 
-    private SessionDepartureHarness()
+    private readonly bool prepare;
+    public Func<Task>? DuringSnapshot { get; set; }
+
+    private SessionDepartureHarness(bool prepare)
     {
         // Absent, as a world without creatures has them; only the calls that begin or end a session's creatures are
         // kept, so that a departure's hand-over to them can be read back.
@@ -101,7 +112,12 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
                 CreatureCalls.Add((method.Name, (SelectedSessionIdentity)args![0]!));
             return null;
         });
-        Xo = new XoDelivery();
+        this.prepare = prepare;
+        Xo = new XoDelivery(configure: services =>
+        {
+            if (prepare)
+                services.AddSingleton(_ => GameplayOwnershipTests.Configured("C", "Gameplay:SelectionPreparation", "true"));
+        });
         Scope = new DomainTransactionScope(NullLogger<DomainTransaction>.Instance,
             Xo.Services.GetRequiredService<GameplayOutboxes>());
         State = new OnlineStateRegistry(Scope);
@@ -182,9 +198,9 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
 
     public static int ListenerPort => StubChannelEntryPolicy.GeneralChannel.ListenerPort;
 
-    public static async Task<SessionDepartureHarness> CreateAsync()
+    public static async Task<SessionDepartureHarness> CreateAsync(bool prepare = false)
     {
-        var harness = new SessionDepartureHarness();
+        var harness = new SessionDepartureHarness(prepare);
         await harness.RunAsync(async () =>
             harness.Result = await CharacterEntryInventoryTests.CreateLifecycleResultAsync(
                 SelectingAccount, SelectedCharacter.Value, RosterIndex));
@@ -354,7 +370,11 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
     /// in call order, in <see cref="EntryLedger"/>.
     /// </remarks>
     public Task SelectAsync(NetworkConnectionContext connection, bool failSelection = false,
-        SessionEntryOptions? entry = null) => RunAsync(async () =>
+        SessionEntryOptions? entry = null) => prepare
+        ? ExecuteAsync(connection, GameplayAccess.SelectCharacter, () => SelectCoreAsync(connection, failSelection, entry))
+        : RunAsync(() => SelectCoreAsync(connection, failSelection, entry));
+
+    private async Task SelectCoreAsync(NetworkConnectionContext connection, bool failSelection, SessionEntryOptions? entry)
     {
         entryOptions = entry ?? SessionEntryOptions.Plain;
         var departure = ComposeDeparture();
@@ -369,7 +389,7 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
         var handler = ProtocolAlgorithmFixture.Create<GameSelectCharacterCommandHandler>(
         [
             Users, Sessions, Channels, Xo.Game, Projections, Xo.Closer, departure, Units, Scope,
-            new FixedPreparation(result, EntryLedger), options.Spawn ?? new FixedSpawn(options.DurableEntryWrites ? Positions : null),
+            new FixedPreparation(result, EntryLedger, DuringSnapshot), options.Spawn ?? new FixedSpawn(options.DurableEntryWrites ? Positions : null),
             .. SelectionPreparationWrites.Absent(),
             options.Inventory ?? new FixedEntryInventory(RecordWrite, options.RefillCommits, options.DurableEntryWrites ? Containers : null),
             options.RealEntryBatch ? ProtocolAlgorithmFixture.EntryBody() : new FixedEntryBody(),
@@ -401,7 +421,7 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
         var dispatch = new NetworkDispatchContext(connection);
         await HandleAsync(dispatch, input, typeof(GameSelectCharacterCommand), handler.GetType(), async context =>
             await handler.HandleAsync(context, new GameSelectCharacterCommand(dispatch, input), CancellationToken.None));
-    });
+    }
 
     private static async Task HandleAsync(NetworkDispatchContext dispatch, IClientNetworkMessage input, Type command,
         Type handler, Func<CommandExecutionContext, Task> handle)
@@ -697,17 +717,18 @@ internal sealed partial class SessionDepartureHarness : IAsyncDisposable
     /// The writes the preparation made before its snapshot are participants of their own now; they stand absent here,
     /// as the whole preparation stood fixed before, so the ledger's <c>prepare</c> still marks the one read.
     /// </remarks>
-    private sealed class FixedPreparation(SelectCharacterResult result, List<string> ledger) : ISelectCharacterPreparationDomainService
+    private sealed class FixedPreparation(SelectCharacterResult result, List<string> ledger, Func<Task>? duringSnapshot) : ISelectCharacterPreparationDomainService
     {
         public ValueTask<ActiveCharacterState> PreflightAsync(AccountId accountId, ushort rosterIndex,
             Dfo.Server.Data.Channel.ChannelEntryIdentity channel, CancellationToken cancellationToken) =>
             ValueTask.FromResult(result.Character);
 
-        public ValueTask<SelectCharacterResult> ReadSnapshotAsync(ActiveCharacterState selected, AccountId accountId,
+        public async ValueTask<SelectCharacterResult> ReadSnapshotAsync(ActiveCharacterState selected, AccountId accountId,
             Dfo.Server.Data.Channel.ChannelEntryIdentity channel, CancellationToken cancellationToken)
         {
             ledger.Add("prepare");
-            return ValueTask.FromResult(result);
+            if (duringSnapshot is not null) await duringSnapshot();
+            return result;
         }
     }
 

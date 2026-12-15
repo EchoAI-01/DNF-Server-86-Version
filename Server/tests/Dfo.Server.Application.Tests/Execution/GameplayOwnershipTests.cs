@@ -195,9 +195,10 @@ public sealed partial class GameplayOwnershipTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(2, true)]
-    public async Task ReceivingTownDoesNotBlockAnotherDungeonOrInvalidateItsTicket(int rooms, bool split = false)
+    [InlineData(2, true, true)]
+    public async Task ReceivingTownDoesNotBlockAnotherDungeonOrInvalidateItsTicket(int rooms, bool split = false, bool prepare = false)
     {
-        await using var executor = split ? Configured("C") : new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+        await using var executor = split ? Configured("C", "Gameplay:SelectionPreparation", prepare.ToString()) : new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
             Layout with { Rooms = rooms, RoomWrites = true, Fixed = true });
         var world = World(executor.Ownership);
         var batch = world.Begin(true);

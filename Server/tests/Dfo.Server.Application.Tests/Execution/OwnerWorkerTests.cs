@@ -11,10 +11,13 @@ namespace Dfo.Server.Application.Tests.Execution;
 
 public sealed partial class GameplayOwnershipTests
 {
-    private static GameplayExecutor Configured(string mode, string? key = null, string? value = null)
+    internal static GameplayExecutor Configured(string mode, string? key = null, string? value = null,
+        Dfo.Server.Abstractions.Persistence.IBufferedPersistence? buffer = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILogger<GameplayExecutor>>(new RecordingExecutionLogger<GameplayExecutor>());
+        services.AddSingleton<Dfo.Server.Abstractions.Persistence.IBufferedPersistence>(
+            buffer ?? new SqliteWriteBuffer(null!, TimeProvider.System, rooms: true));
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Gameplay:Partitioned"] = "true",

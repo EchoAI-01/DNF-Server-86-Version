@@ -25,6 +25,7 @@ internal sealed class GameplayOwnership
         ImmutableDictionary<int, int> Channels,
         long Generation);
 
+    internal Snapshot Current => Volatile.Read(ref current);
     private Snapshot current = new(ImmutableDictionary<NetworkConnectionId, GameplayOwner>.Empty,
         ImmutableDictionary<CharacterId, NetworkConnectionId>.Empty, ImmutableDictionary<int, int>.Empty, 0);
     private OwnershipChanges? frozen;
@@ -65,7 +66,19 @@ internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwne
     internal static OwnershipChanges? Current => Slot.Current;
     internal void Attach() => Slot.GetOrCreate("Starting gameplay routing", () => this);
 
-    private readonly GameplayOwnership.Snapshot before = initial;
+    private GameplayOwnership.Snapshot before = initial;
+    internal SelectionPreparation? Preparation { get; set; }
+
+    // The departure and channel mapping have already been published. Do not restore
+    // their old directory over another selection's binding when the reader returns.
+    internal void PauseSelection() => finished = true;
+
+    internal void ResumeSelection()
+    {
+        before = next = directory.Current;
+        finished = false;
+        Preparation = null;
+    }
     private GameplayOwnership.Snapshot next = initial;
     private bool finished;
     private Exception? violation;

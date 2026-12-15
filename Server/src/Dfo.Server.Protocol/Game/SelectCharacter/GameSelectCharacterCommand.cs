@@ -7,6 +7,8 @@ namespace Dfo.Server.Protocol.Game.SelectCharacter;
 
 public sealed record GameSelectCharacterCommand(NetworkDispatchContext Dispatch, SelectCharacterRequest Input) : IProtocolCommand<bool>
 {
+    public Dfo.Server.Abstractions.Execution.GameplayAccess Access =>
+        Dfo.Server.Abstractions.Execution.GameplayAccess.SelectCharacter;
     public IClientNetworkMessage Message => Input;
     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Game(Input.Metadata);
 }

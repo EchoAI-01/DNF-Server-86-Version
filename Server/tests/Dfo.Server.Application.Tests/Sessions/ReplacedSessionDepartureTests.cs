@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Characters;
@@ -17,6 +18,42 @@ namespace Dfo.Server.Application.Tests.Sessions;
 public sealed class ReplacedSessionDepartureTests
 {
     private static readonly CharacterId PreviousCharacter = new(500);
+
+    [Fact]
+    public async Task Replacement_commits_the_old_departure_and_allows_a_peer_to_move_during_the_snapshot()
+    {
+        await using var world = await SessionDepartureHarness.CreateAsync(prepare: true);
+        var (leaver, peer) = await StandAsync(world);
+        NetworkConnectionContext next = null!;
+        await world.RunAsync(() => next = world.Connect("Game:replacement", SelectingAccount));
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.DuringSnapshot = () =>
+        {
+            reading.SetResult();
+            return resume.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        };
+        var replacement = world.SelectAsync(next);
+        try
+        {
+            await Task.WhenAny(reading.Task, replacement).WaitAsync(TimeSpan.FromSeconds(5));
+            if (replacement.IsCompleted) await replacement;
+            Assert.True(reading.Task.IsCompletedSuccessfully);
+            await world.ExecuteAsync(world.ConnectionOf(peer), GameplayAccess.TownStep, () =>
+            {
+                Assert.Equal(leaver.CharacterId, Assert.Single(world.Positions.Committed).Character);
+                Assert.Null(world.Sessions.StandingOf(leaver));
+                return Task.CompletedTask;
+            }).WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.False(replacement.IsCompleted);
+        }
+        finally { resume.TrySetResult(); }
+        await replacement.WaitAsync(TimeSpan.FromSeconds(5));
+        await world.Xo.SettledAsync();
+        Assert.True(world.Xo.CloseRegistered(leaver.ConnectionId));
+        Assert.False(world.Xo.CloseRegistered(next.ConnectionId));
+        Assert.Equal(next.ConnectionId, world.Sessions.Find(SelectingAccount)!.ConnectionId);
+    }
 
     [Fact]
     public async Task A_cross_connection_displacement_keeps_the_stored_position_when_the_selection_then_fails()

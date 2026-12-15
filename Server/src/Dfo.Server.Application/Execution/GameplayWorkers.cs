@@ -11,6 +11,8 @@ internal enum OwnerModel { Legacy, Single, Split }
 
 internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = false, bool Fixed = false)
 {
+    internal bool SelectionPreparation { get; init; }
+    internal Dfo.Server.Abstractions.Persistence.IBufferedPersistence? Buffer { get; init; }
     internal OwnerModel Model { get; init; }
     internal static void Configure(IServiceCollection services, IConfiguration config)
     {
@@ -21,6 +23,11 @@ internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = fals
             "C" => OwnerModel.Split,
             _ => throw new InvalidOperationException("Gameplay:OwnerWorkers must be B or C.")
         };
+        var prepare = config["Gameplay:SelectionPreparation"] is { } flag
+            && (bool.TryParse(flag, out var enabledFlag) ? enabledFlag
+                : throw new InvalidOperationException("Gameplay:SelectionPreparation must be true or false."));
+        if (prepare && model == OwnerModel.Legacy)
+            throw new InvalidOperationException("Gameplay:SelectionPreparation requires Gameplay:OwnerWorkers.");
         var rooms = bool.TryParse(config["Database:RoomWrites"], out var value) && value;
         var fixedWorkers = bool.TryParse(config["Gameplay:FixedWorkers"], out var useFixed) && useFixed;
         if (model != OwnerModel.Legacy && !fixedWorkers)
@@ -39,7 +46,11 @@ internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = fals
         if (model != OwnerModel.Legacy && (Count("TownWorkers", 2) != 2 || Count("RoomWorkers", 2) != 2))
             throw new InvalidOperationException("Owner workers use a fixed 2+2 routing layout.");
         services.AddSingleton(provider => new GameplayExecutor(
-            provider.GetRequiredService<ILogger<GameplayExecutor>>(), layout));
+            provider.GetRequiredService<ILogger<GameplayExecutor>>(), prepare ? layout with
+            {
+                SelectionPreparation = true,
+                Buffer = provider.GetRequiredService<Dfo.Server.Abstractions.Persistence.IBufferedPersistence>()
+            } : layout));
 
         int Count(string name, int fallback) => config["Gameplay:" + name] is not { } raw ? fallback
             : int.TryParse(raw, out var value) && value is >= 1 and <= 64 ? value

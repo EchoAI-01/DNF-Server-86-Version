@@ -215,6 +215,8 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
         internal bool Exclusive, Stale, Returning;
         internal int Worker;
         internal SemaphoreSlim? Turn;
+        internal SelectionGroup? Group;
+        internal TaskCompletionSource? Prepared;
         internal TownHandoff? Handoff;
         internal Task DependsOn = Task.CompletedTask;
         internal TaskCompletionSource? Finished;
@@ -301,6 +303,8 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
                 {
                     changes.Worker = Worker;
                     changes.Handoff = Handoff;
+                    if (Prepared is not null)
+                        changes.Preparation = executor.workers!.SelectionFor(this);
                 }
                 changes?.Attach();
                 startedAt = Stopwatch.GetTimestamp();

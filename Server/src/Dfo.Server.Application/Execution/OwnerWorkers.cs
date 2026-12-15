@@ -11,19 +11,38 @@ public sealed partial class GameplayExecutor
         private readonly Dictionary<Guid, Task> combat = new();
         private int sweepAt = 256;
 
-        private Task OwnerFence() =>
-            Task.WhenAll(runs.Values.Concat(lanes.Select(lane => lane.Tail)).Append(global).Append(writer).Append(lastReturn));
+        private SelectionGroup? preparing;
+
+        private Task OwnerFence(bool drainSelections = true)
+        {
+            var prior = Task.WhenAll(runs.Values.Concat(lanes.Select(lane => lane.Tail))
+                .Append(global).Append(writer).Append(lastReturn));
+            return drainSelections && preparing is not null ? Both(prior, preparing.Drain()) : prior;
+        }
+
+        internal SelectionPreparation SelectionFor(Job job) => new(job.Group!, job.Prepared!, job.Finished!.Task,
+            () => lanes[job.Worker].Turn.Release(), () => lanes[job.Worker].Turn.WaitAsync(), Publish, layout.Buffer!);
 
         private void RouteOwner(Job job, Lane lane, GameplayAccess access, Task end)
         {
             Task after;
             if (job.Exclusive)
             {
-                after = OwnerFence();
+                var select = layout.SelectionPreparation && job.Access == GameplayAccess.SelectCharacter
+                    && job.Source is { EndpointKind: Data.Networking.NetworkEndpointKind.Game };
+                var join = select && preparing is not null && preparing.CanAdd(job.Source!.ConnectionId);
+                after = OwnerFence(drainSelections: !join);
+                if (!join) preparing = null;
+                if (select)
+                {
+                    preparing ??= new();
+                    preparing.Add(job.Source!.ConnectionId, end);
+                    job.Prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
                 runs.Clear();
                 combat.Clear();
                 writer = lastReturn = Task.CompletedTask;
-                global = end;
+                global = job.Prepared?.Task ?? end;
             }
             else if (access == GameplayAccess.TownStep)
             {
@@ -70,6 +89,9 @@ public sealed partial class GameplayExecutor
                 }
             }
 
+            if (job.Returning && preparing is not null)
+                after = Both(after, preparing.Drain());
+            job.Group = preparing;
             pending.TryAdd(job, 0);
             if (executor.abandoned) job.Abandon(null);
             _ = DeliverAsync(after, lane, job);

@@ -143,6 +143,8 @@ internal interface ISessionEntryFrames
 /// </remarks>
 internal interface ISessionEntryBody
 {
+    void PrepareProgress(SessionEntryState entry, SelectCharacterResult snapshot) { }
+
     /// <summary>Hands over the body segment for <paramref name="slot"/>, an entry body slot.</summary>
     ValueTask WriteAsync(SessionEntrySlot slot, SessionEntryState entry, ISessionEntryFrames frames,
         CancellationToken cancellationToken);
