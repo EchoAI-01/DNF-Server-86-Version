@@ -35,7 +35,10 @@ public sealed class GameLearnSkillCommandHandler(IOnlineUserQueryDomainService o
         {
             if (request is not CommandRequestContext.ProtocolEffectSelected selected || selected.Recipient.Session != session)
                 throw new InvalidOperationException("Skill learning requires its originally selected actor.");
-            result = await units.WriteAsync(context, new("LearnSkill", [selected.Recipient], CommandWorkUnitKind.MainSettlement),
+            result = await units.WriteAsync(context, new("LearnSkill", [selected.Recipient], CommandWorkUnitKind.MainSettlement)
+                { WriteIntent = message.Changes.Any(change => change.Refund != 0)
+                    ? Dfo.Server.Abstractions.Persistence.WriteIntent.Durable
+                    : Dfo.Server.Abstractions.Persistence.WriteIntent.LearnSkill },
                 async (unit, token) =>
                 {
                     var footprint=unit.Footprint;

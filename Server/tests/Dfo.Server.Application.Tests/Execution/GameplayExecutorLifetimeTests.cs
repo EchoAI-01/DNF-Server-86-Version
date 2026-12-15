@@ -39,7 +39,7 @@ public sealed class GameplayExecutorLifetimeTests
             steps.Enqueue("second drain");
             return ValueTask.CompletedTask;
         });
-        var lifetime = new GameplayExecutorLifetime(executor, [first, second], new RecordingExecutionLogger<GameplayExecutorLifetime>());
+        var lifetime = new GameplayExecutorLifetime(executor, [first, second], new RecordingExecutionLogger<GameplayExecutorLifetime>(), []);
 
         await lifetime.StoppedAsync(CancellationToken.None).WaitAsync(ExecutionTest.Patience);
 
@@ -60,7 +60,7 @@ public sealed class GameplayExecutorLifetimeTests
         {
             drained++;
             return ValueTask.CompletedTask;
-        })], new RecordingExecutionLogger<GameplayExecutorLifetime>());
+        })], new RecordingExecutionLogger<GameplayExecutorLifetime>(), []);
 
         await lifetime.StartingAsync(CancellationToken.None);
         await lifetime.StartAsync(CancellationToken.None);
@@ -89,7 +89,7 @@ public sealed class GameplayExecutorLifetimeTests
                 secondRan = true;
                 return ValueTask.CompletedTask;
             }),
-        ], log);
+        ], log, []);
 
         await lifetime.StoppedAsync(CancellationToken.None).WaitAsync(ExecutionTest.Patience);
 

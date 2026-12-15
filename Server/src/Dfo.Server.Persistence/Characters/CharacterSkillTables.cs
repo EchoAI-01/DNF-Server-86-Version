@@ -25,7 +25,7 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
         await Move(first, -1);
         await Move(second, first);
         await Move(-1, second);
-        async ValueTask Move(int from, int to) => _ = await database.ExecuteAsync(
+        async ValueTask Move(int from, int to) => _ = await WriteAsync(characterId,
             "UPDATE character_skills SET slot=@to WHERE character_id=@cid AND mode=@mode AND page_index=@page AND slot=@from",
             p =>
             {
@@ -38,9 +38,17 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
     }
 
 
-    public ValueTask<IReadOnlyList<CharacterSkillLevelRow>> ReadLevelsAsync(
-        CharacterId characterId, CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve) =>
-        database.ReadAllAsync(
+    public bool TryStageLearning(CharacterId id, int page, IReadOnlyList<CharacterSkillState> current,
+        IReadOnlyList<CharacterSkillState> learned) =>
+        database.Buffer is not null && database.WritableParticipant().BufferUnit?.TryLearn(id, page, current, learned) == true;
+
+    public async ValueTask<IReadOnlyList<CharacterSkillLevelRow>> ReadLevelsAsync(
+        CharacterId characterId, CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve)
+    {
+        if (group == SkillGroup.Pve && database.Buffer?.Visible(characterId) is { Skills.IsEmpty: false })
+            return (await ReadEntryAsync(characterId, cancellationToken, group).ConfigureAwait(false))
+                .Select(row => new CharacterSkillLevelRow(row.PageIndex, row.Slot, row.SkillId, row.Level)).ToArray();
+        return await database.ReadAllAsync(
             "SELECT page_index,slot,skill_id,level FROM character_skills "
             + "WHERE character_id=@cid AND mode=@mode",
             parameters =>
@@ -50,11 +58,13 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
             },
             reader => new CharacterSkillLevelRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3)),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+    }
 
-    public ValueTask<IReadOnlyList<CharacterSkillEntryRow>> ReadEntryAsync(
-        CharacterId characterId, CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve) =>
-        database.ReadAllAsync(
+    public async ValueTask<IReadOnlyList<CharacterSkillEntryRow>> ReadEntryAsync(
+        CharacterId characterId, CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve)
+    {
+        var rows = await database.ReadAllAsync(
             "SELECT page_index, slot, skill_id, level, extra_values FROM character_skills "
             + "WHERE character_id=@cid AND mode=@mode ORDER BY page_index, slot",
             parameters =>
@@ -63,12 +73,25 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
                 parameters.AddWithValue("@mode", Mode(group));
             },
             Skill,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (group != SkillGroup.Pve || database.Buffer?.Visible(characterId) is not { Skills.IsEmpty: false } batch)
+            return rows;
+        var result = rows.ToDictionary(row => (row.PageIndex, row.Slot));
+        foreach (var edit in batch.Skills)
+        {
+            var key = (edit.Page, edit.Slot);
+            var old = result.GetValueOrDefault(key);
+            if (old?.Level != edit.Before || old is not null && old.SkillId != edit.SkillId)
+                throw new InvalidOperationException("Buffered skill no longer matches the stored slot.");
+            result[key] = new(edit.Page, edit.Slot, edit.SkillId, edit.Level, old?.ExtraValues ?? []);
+        }
+        return result.Values.OrderBy(row => row.PageIndex).ThenBy(row => row.Slot).ToArray();
+    }
 
     public async ValueTask InsertAsync(
         CharacterId characterId, int pageIndex, int slot, int skillId, int level,
         CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve, byte[]? extraValues = null) =>
-        _ = await database.ExecuteAsync(
+        _ = await WriteAsync(characterId,
             """
             INSERT INTO character_skills (character_id, mode, page_index, slot, skill_id, level, extra_values)
             VALUES (@cid, @mode, @page, @slot, @skill, @level, @extra);
@@ -88,7 +111,7 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
     public ValueTask<int> SetLevelAsync(
         CharacterId characterId, int pageIndex, int slot, int level, CancellationToken cancellationToken,
         SkillGroup group = SkillGroup.Pve) =>
-        database.ExecuteAsync(
+        WriteAsync(characterId,
             "UPDATE character_skills SET level=@level "
             + "WHERE character_id=@cid AND mode=@mode AND page_index=@page AND slot=@slot",
             parameters =>
@@ -104,7 +127,7 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
     public ValueTask<int> RemoveAsync(
         CharacterId characterId, int pageIndex, int slot, CancellationToken cancellationToken,
         SkillGroup group = SkillGroup.Pve) =>
-        database.ExecuteAsync(
+        WriteAsync(characterId,
             "DELETE FROM character_skills "
             + "WHERE character_id=@cid AND mode=@mode AND page_index=@page AND slot=@slot",
             parameters =>
@@ -118,7 +141,7 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
 
     public ValueTask<int> SetCommandAsync(CharacterId characterId, int pageIndex, int skillId, byte[] keys,
         CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve) =>
-        database.ExecuteAsync(
+        WriteAsync(characterId,
             "UPDATE character_skills SET extra_values=@keys "
             + "WHERE character_id=@cid AND mode=@mode AND page_index=@page AND skill_id=@skill",
             parameters =>
@@ -133,7 +156,7 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
 
     public async ValueTask ClearCommandsAsync(CharacterId characterId, int pageIndex,
         CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve) =>
-        _ = await database.ExecuteAsync(
+        _ = await WriteAsync(characterId,
             "UPDATE character_skills SET extra_values=NULL "
             + "WHERE character_id=@cid AND mode=@mode AND page_index=@page AND extra_values IS NOT NULL",
             parameters =>
@@ -143,6 +166,14 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
                 parameters.AddWithValue("@page", pageIndex);
             },
             cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask<int> WriteAsync(CharacterId characterId, string sql,
+        Action<Microsoft.Data.Sqlite.SqliteParameterCollection> bind, CancellationToken ct)
+    {
+        if (database.Buffer is { } store)
+            await store.BeforeDirectWriteAsync(characterId, ct).ConfigureAwait(false);
+        return await database.ExecuteAsync(sql, bind, ct).ConfigureAwait(false);
+    }
 
     private static string Mode(SkillGroup group) => group switch
     {

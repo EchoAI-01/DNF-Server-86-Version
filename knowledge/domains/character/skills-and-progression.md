@@ -124,6 +124,8 @@ updated: 2026-12-13
 
 ## 数据模型与持久化
 
+开启[分级持久化](../../architecture/runtime-and-clock.md#可选的分级持久化)后，普通 PvE 纯加点可以延迟落库。角色入场技能与点数计算均读取最新技能覆盖值。洗点、技能重置、转职、觉醒和决斗场变更继续即时提交。
+
 - `character_skills`：`(character_id, page_index, skill_id)` 为键，保存 `level`、`slot` 与 `extra_values`。
 - `character_skill_builds`：保存各 `SkillBuildId` 的存在与解锁状态；`characters.active_skill_build` 保存当前激活配置号。
 - `character_dark_knight_combos`：保存暗黑武士连招段定义。

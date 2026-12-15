@@ -44,6 +44,9 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
     private SqliteTransaction? pending;
 
     private bool prepared;
+    internal BufferedWriteUnit? BufferUnit { get; set; }
+    private int initialChanges;
+    internal bool HasSqlChanges => connection is not null && SQLitePCL.raw.sqlite3_total_changes(connection.Handle) != initialChanges;
 
     public bool CommitCanFail => true;
 
@@ -120,6 +123,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             throw;
         }
 
+        this.initialChanges = SQLitePCL.raw.sqlite3_total_changes(link.Handle);
         this.connection = link;
         return link;
     }
@@ -142,7 +146,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             catch (Exception cause)
             { LastFailure = new(this, cause, TransactionFailurePhase.Prepare, TransactionFailureKind.Guard); throw; }
         }
-        if (!this.order.Any(facet => facet.HasStagedWork))
+        if (BufferUnit is null && !this.order.Any(facet => facet.HasStagedWork))
         {
             this.prepared = true;
             return;
@@ -160,6 +164,9 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             {
                 await facet.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
+            // Only now are all immediate and staged durable changes visible.
+            if (BufferUnit is not null)
+                await BufferUnit.PrepareAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (SqliteException cause)
         { LastFailure = new(this, cause, TransactionFailurePhase.Prepare, TransactionFailureKind.KnownStorage); throw; }
@@ -185,7 +192,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         var durableCommitted = false;
         try
         {
-            if (commit && !this.prepared && this.order.Any(facet => facet.HasStagedWork))
+            if (commit && !this.prepared && (BufferUnit is not null || this.order.Any(facet => facet.HasStagedWork)))
                 throw Guard("The database was committed before it was prepared, so it wrote nothing.", TransactionFailurePhase.FallibleCommit);
             if (this.pending is not null)
             {
@@ -195,6 +202,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
                     catch (SqliteException cause)
                     { LastFailure = new(this, cause, TransactionFailurePhase.FallibleCommit, TransactionFailureKind.KnownStorage); throw; }
                     durableCommitted = true;
+                    BufferUnit?.Publish();
                 }
                 else
                     await this.pending.RollbackAsync(cancellationToken).ConfigureAwait(false);

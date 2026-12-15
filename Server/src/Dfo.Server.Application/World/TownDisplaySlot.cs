@@ -131,8 +131,8 @@ internal sealed class TownDisplaySlot
 internal sealed class TownDisplayInvalidation(ITownDisplayDirectory locations,
     ISelectedSessionDomainService sessions) : ICommandWriteObserver
 {
-    public void Register(IDomainTransaction transaction, CommandRequestContext request,
-        CommandWorkUnitDeclaration declaration)
+    public ValueTask RegisterAsync(IDomainTransaction transaction, CommandRequestContext request,
+        CommandWorkUnitDeclaration declaration, CancellationToken ct)
     {
         var dispatch = request switch
         {
@@ -148,5 +148,6 @@ internal sealed class TownDisplayInvalidation(ITownDisplayDirectory locations,
         if (declaration.FootprintOwners is { } owners)
             foreach (var owner in owners)
                 locations.DisplayOf(owner)?.InvalidateOnCommit(transaction, declaration.DisplayChanges);
+        return ValueTask.CompletedTask;
     }
 }

@@ -223,6 +223,10 @@ public sealed record CharacterSkillEntryRow(
 /// </remarks>
 public interface ICharacterSkillTable
 {
+    /// <summary>Only ordinary positive learning may use this path. False retains the immediate row writes.</summary>
+    bool TryStageLearning(CharacterId id, int page, IReadOnlyList<CharacterSkillState> current,
+        IReadOnlyList<CharacterSkillState> learned) => false;
+
     ValueTask SwapSlotsAsync(CharacterId characterId, int pageIndex, int first, int second,
         CancellationToken cancellationToken, SkillGroup group = SkillGroup.Pve);
 

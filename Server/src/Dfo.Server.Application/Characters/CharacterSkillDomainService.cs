@@ -183,6 +183,10 @@ internal sealed class CharacterSkillDomainService(
         if (ledger.For(build) is { Sp: < 0 } or { Tp: < 0 })
             return new(CharacterSkillLearningRejection.InsufficientPoints);
 
+        footprint.DemandEffects(new(session.AccountId, characterId, session));
+        if (group == SkillGroup.Pve && skills.TryStageLearning(characterId, build.Value, current, changed))
+            return new(CharacterSkillLearningRejection.None, new(session, build.Value, changed.AsReadOnly(), ledger));
+
         // Storage failures must roll back the entire accepted batch.
         foreach (var learned in changed)
         {

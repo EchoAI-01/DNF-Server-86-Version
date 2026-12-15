@@ -15,6 +15,7 @@ public sealed record CommandWorkUnitDeclaration(string Name, IReadOnlyList<Selec
     IReadOnlyList<Dfo.Server.Data.World.SelectedSessionIdentity>? FootprintOwners = null,
     CommandFailureAuditRole FailureAudit = CommandFailureAuditRole.None)
 {
+    public Dfo.Server.Abstractions.Persistence.WriteIntent WriteIntent { get; init; }
     public DisplayChanges DisplayChanges { get; init; } = DisplayChanges.All;
 }
 

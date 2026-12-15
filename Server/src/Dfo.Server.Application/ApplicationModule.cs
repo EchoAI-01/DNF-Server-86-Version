@@ -74,6 +74,8 @@ public sealed class ApplicationModule : IServerModule
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddTaskScheduling();
+        Dfo.Server.Application.Transactions.BufferedPersistenceRegistration.Add(services,
+            bool.TryParse(configuration["Database:BufferedWrites"], out var buffered) && buffered);
         services.AddOnlineExpiredItemCleanup();
         services.AddCharacterNameTags();
         services.AddSingleton<Dfo.Server.Application.Characters.MercenaryExpeditionRuleService>();

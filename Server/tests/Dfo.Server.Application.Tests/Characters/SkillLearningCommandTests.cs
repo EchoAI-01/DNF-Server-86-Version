@@ -1,4 +1,7 @@
 using Dfo.Server.Application.Tests.Support;
+using Dfo.Server.Abstractions.Persistence;
+using Dfo.Server.Abstractions.Sessions.Lifecycle;
+using Dfo.Server.Application.Transactions;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.OnlineUsers;
 using Dfo.Server.Application.Commands;
@@ -96,9 +99,71 @@ public sealed class SkillLearningCommandTests
         Assert.Equal(4, fixture.Scalar("SELECT level FROM character_skills WHERE character_id=71 AND mode='pve' AND page_index=0 AND skill_id=1"));
     }
 
-    private static LearningFixture Fixture(LearningSender sender) => new(configure: services =>
+    [Fact]
+    public async Task Buffered_learning_is_visible_before_flush_and_rechecked_on_the_next_command()
+    {
+        var sender = new LearningSender();
+        await using var fixture = Fixture(sender, buffered: true);
+        await fixture.SeedAsync();
+        const string query = "SELECT level FROM character_skills WHERE character_id=71 AND mode='pve' AND page_index=0 AND skill_id=1";
+        var store = fixture.Services.GetRequiredService<Dfo.Server.Abstractions.Persistence.IBufferedPersistence>();
+        await Handle(fixture, [new(1, 0, 1)]);
+        Assert.True(store.HasPending(fixture.Session.CharacterId));
+        Assert.Equal(2, fixture.Scalar(query));
+        Assert.Equal(3, Assert.Single(Assert.IsType<LearnSkillResponse>(Assert.Single(sender.Messages)).Receipt!.Skills).Level);
+        await Handle(fixture, [new(1, 0, 1)], 2);
+        Assert.Equal(4, Assert.Single(sender.Messages.OfType<LearnSkillResponse>().Last().Receipt!.Skills).Level);
+        await store.DrainAfterStopAsync(default);
+        Assert.Equal(4, fixture.Scalar(query));
+    }
+
+    [Fact]
+    public async Task Refund_of_a_pending_skill_persists_the_payment_and_skill_before_ack()
+    {
+        var sender = new LearningSender();
+        await using var f = Fixture(sender, buffered: true, withWater: true);
+        await f.SeedAsync();
+        SkillBuildResetTests.RegisterWater(f);
+        await Handle(f, [new(1, 0, 1)]);
+        var store = f.Services.GetRequiredService<IBufferedPersistence>();
+        Assert.True(store.HasPending(f.Session.CharacterId));
+        sender.BeforeSend = () =>
+        {
+            Assert.False(store.HasPending(f.Session.CharacterId));
+            Assert.Equal(2, f.Scalar("SELECT bonus_tp FROM characters WHERE character_id=71"));
+            Assert.Equal(0, f.Scalar("SELECT count(*) FROM character_skills WHERE character_id=71 AND page_index=0 AND skill_id=1"));
+        };
+        await Handle(f, [new(1, 1, 3)], 2);
+        Assert.NotNull(sender.Messages.OfType<LearnSkillResponse>().Last().Receipt);
+        Assert.Equal(2, sender.Messages.OfType<LearnSkillResponse>().Count());
+    }
+
+    [Fact]
+    public async Task Leaving_the_character_drains_its_pending_learning()
+    {
+        await using var f = Fixture(new LearningSender(), buffered: true);
+        await f.SeedAsync();
+        await Handle(f, [new(1, 0, 1)]);
+        var participant = new BufferedDeparture([f.Services.GetRequiredService<IBufferedPersistence>()]);
+        var capture = new SessionDepartureCapture(f.Session, false);
+        var context = TestRequired.Absent<ISessionDepartureContext>((method, _) =>
+            method.Name == "get_Session" ? f.Session : null);
+        await TestGameplay.RunAsync(f.Services, async () =>
+        {
+            var action = await participant.CaptureAsync(capture, default);
+            Assert.NotNull(action);
+            await using var tx = f.Scope.Begin();
+            await action.DepartAsync(context, default);
+            await tx.CommitAsync(default);
+        });
+        Assert.Null(await participant.CaptureAsync(capture, default));
+        Assert.Equal(3, f.Scalar("SELECT level FROM character_skills WHERE character_id=71 AND page_index=0 AND skill_id=1"));
+    }
+
+    private static LearningFixture Fixture(LearningSender sender, bool buffered = false, bool withWater = false) => new(buffered: buffered, configure: services =>
     {
         new ProtocolModule().ConfigureServices(services, new ConfigurationBuilder().Build());
+        if (withWater) SkillBuildResetTests.AddWater(services);
         sender.Use(RecordedOutbound.AddTo(services));
     });
 

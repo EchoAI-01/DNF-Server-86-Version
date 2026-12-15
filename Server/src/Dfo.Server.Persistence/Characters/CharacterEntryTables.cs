@@ -185,13 +185,21 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
             reader => (object)new AccountId(reader.GetInt32(0)),
             cancellationToken).ConfigureAwait(false) is AccountId owner ? owner : null;
 
-    public ValueTask<CharacterProgressRow?> FindProgressAsync(
-        CharacterId characterId, CancellationToken cancellationToken) =>
-        database.ReadFirstAsync(
+    public async ValueTask<CharacterProgressRow?> FindProgressAsync(
+        CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var unit = database.Buffer is null ? null : database.Participant()?.BufferUnit;
+        if (unit?.Progress(characterId) is { } current) return current;
+        if (unit is null && database.Buffer?.Committed(characterId)?.Progress.GetValueOrDefault(characterId) is { } prior)
+            return prior.After;
+        var row = await database.ReadFirstAsync(
             "SELECT level,exp FROM characters WHERE character_id=@cid",
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterProgressRow(reader.GetInt32(0), reader.GetInt64(1)),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (row is not null) unit?.Remember(characterId, row);
+        return row;
+    }
 
     public ValueTask<CharacterStandingRow?> FindStandingAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>
@@ -301,7 +309,9 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
             }, cancellationToken);
 
     public ValueTask<SkillPointVersion?> FindSkillPointVersionAsync(CharacterId characterId, CancellationToken ct) =>
-        database.ReadFirstAsync(
+        database.Buffer?.Visible(characterId) is { Skills.IsEmpty: false }
+            ? ValueTask.FromResult<SkillPointVersion?>(null)
+            : database.ReadFirstAsync(
             """
             SELECT c.job,c.grow_type,c.level,c.bonus_sp,c.bonus_tp,COALESCE(c.active_skill_build,0),COALESCE(r.revision,0)
             FROM characters c LEFT JOIN character_skill_revisions r ON r.character_id=c.character_id
@@ -311,8 +321,15 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
             reader => new SkillPointVersion(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2),
                 reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5), reader.GetInt64(6)), ct);
 
-    public ValueTask<int> SetExperienceAsync(CharacterId characterId, CharacterProgressRow before, long experience, CancellationToken ct) =>
-        database.ExecuteAsync(
+    public async ValueTask<int> SetExperienceAsync(CharacterId characterId, CharacterProgressRow before, long experience, CancellationToken ct)
+    {
+        if (database.Buffer is { } store)
+        {
+            var unit = store.Unit();
+            if (unit.TryAddExperience(characterId, before, experience)) return 1;
+            await unit.FlushAsync(characterId, ct).ConfigureAwait(false);
+        }
+        return await database.ExecuteAsync(
             "UPDATE characters SET exp=@exp WHERE character_id=@cid AND level=@level AND exp=@before",
             parameters =>
             {
@@ -320,11 +337,15 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
                 parameters.AddWithValue("@level", before.Level);
                 parameters.AddWithValue("@before", before.Experience);
                 parameters.AddWithValue("@exp", experience);
-            }, ct);
+            }, ct).ConfigureAwait(false);
+    }
 
-    public ValueTask<int> SetProgressAsync(
-        CharacterId characterId, int level, long experience, CancellationToken cancellationToken) =>
-        database.ExecuteAsync(
+    public async ValueTask<int> SetProgressAsync(
+        CharacterId characterId, int level, long experience, CancellationToken cancellationToken)
+    {
+        if (database.Buffer is { } store)
+            await store.Unit().FlushAsync(characterId, cancellationToken).ConfigureAwait(false);
+        return await database.ExecuteAsync(
             "UPDATE characters SET level=@level,exp=@exp,highest_level=MAX(highest_level,level,@level) WHERE character_id=@cid",
             parameters =>
             {
@@ -332,14 +353,19 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
                 parameters.AddWithValue("@level", level);
                 parameters.AddWithValue("@exp", experience);
             },
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+    }
 
     public async ValueTask<bool> MarkDeletedAsync(
-        CharacterId characterId, CancellationToken cancellationToken) =>
-        await database.ExecuteAsync(
+        CharacterId characterId, CancellationToken cancellationToken)
+    {
+        if (database.Buffer is { } store)
+            await store.BeforeDirectWriteAsync(characterId, cancellationToken).ConfigureAwait(false);
+        return await database.ExecuteAsync(
             "UPDATE characters SET delete_flag = 1 WHERE character_id = @cid AND delete_flag = 0;",
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             cancellationToken).ConfigureAwait(false) > 0;
+    }
 
     /// <summary>Stands in for a row whose presence is all that was asked.</summary>
     private static readonly object Present = new();

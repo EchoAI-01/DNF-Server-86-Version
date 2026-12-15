@@ -43,6 +43,9 @@ internal sealed class SqliteDatabase
         CharacterDatabaseSchema.Ensure(this.ConnectionString);
     }
 
+    internal SqliteWriteBuffer? Buffer { get; private set; }
+    internal SqliteWriteBuffer EnableBuffer(TimeProvider clock) => Buffer ??= new(this, clock);
+
     /// <summary>What enlistment is keyed on, shared with every store over the same file.</summary>
     public string ConnectionString { get; }
 
@@ -97,7 +100,11 @@ internal sealed class SqliteDatabase
     }
 
     /// <summary>This database's part in the use case running on this flow, if there is one.</summary>
-    private SqliteDatabaseParticipant? Participant() =>
+    internal SqliteDatabaseParticipant WritableParticipant() =>
+        transactions.Current is { IsReadOnly: false } ? Participant()!
+            : throw new InvalidOperationException("Buffered writes require a writable domain transaction.");
+
+    internal SqliteDatabaseParticipant? Participant() =>
         this.transactions.Current is { } ambient
             ? ambient.Enlist(
                 this.ConnectionString, () => new SqliteDatabaseParticipant(this.ConnectionString, ambient.IsReadOnly))

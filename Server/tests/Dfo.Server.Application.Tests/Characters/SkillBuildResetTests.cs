@@ -130,9 +130,9 @@ public sealed class SkillBuildResetTests
     [InlineData(true)]
     public async Task Refund_consumes_one_water_and_updates_only_target_build_atomically(bool failSkillWrite)
     {
-        await using var f = new LearningFixture(configure:s=> { s.AddSingleton<IOpeningInventoryDomainService, WaterInventory>(); s.AddSingleton<Dfo.Server.Abstractions.Content.IItemUseRuleDefinitionSource>(new FakeItemUseRules((3, ItemUseRules.Potion(0)))); });
+        await using var f = new LearningFixture(configure: AddWater);
         await f.SeedAsync();
-        TestGameplay.Run(f.Services, () => f.Services.GetRequiredService<ICharacterContainerDomainService>().Register(new(71),new WaterBag()));
+        RegisterWater(f);
         f.Sql("UPDATE characters SET bonus_tp=3 WHERE character_id=71");
         if(failSkillWrite) f.Sql("CREATE TRIGGER fail_refund BEFORE DELETE ON character_skills WHEN OLD.character_id=71 BEGIN SELECT RAISE(ABORT,'refund failure'); END");
         if(failSkillWrite) await Assert.ThrowsAnyAsync<Exception>(()=>f.LearnAsync([new(1,1,2)]));
@@ -176,6 +176,15 @@ public sealed class SkillBuildResetTests
         Assert.Equal(fail?0:1,f.Scalar("SELECT COUNT(*) FROM character_skills WHERE character_id=71 AND page_index=0 AND skill_id=3"));
         Assert.Equal(1,f.Scalar("SELECT level FROM character_skills WHERE character_id=71 AND page_index=1"));
     }
+
+    internal static void AddWater(IServiceCollection services)
+    {
+        services.AddSingleton<IOpeningInventoryDomainService, WaterInventory>();
+        services.AddSingleton<IItemUseRuleDefinitionSource>(new FakeItemUseRules((3, ItemUseRules.Potion(0))));
+    }
+
+    internal static void RegisterWater(LearningFixture fixture) => TestGameplay.Run(fixture.Services,
+        () => fixture.Services.GetRequiredService<ICharacterContainerDomainService>().Register(new(71), new WaterBag()));
 
     // Transactional stand-in payment: a scalar row makes rollback observable without reproducing inventory rules.
     private sealed class WaterInventory(SqliteDatabase db, IApplyEffectsDomainService executor):IOpeningInventoryDomainService

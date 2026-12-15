@@ -125,6 +125,7 @@ internal static class SessionDepartureComposition
 {
     public static IReadOnlyList<ISessionDepartureParticipant> Participants(SessionDepartureDomain domain) =>
     [
+        new Dfo.Server.Application.Transactions.BufferedDeparture([]),
         new SelectedSessionPositionDepartureParticipant(domain.Runtime, domain.Channels, domain.Positions),
         new CreatureDepartureParticipant(domain.Sessions, domain.Creatures),
         new AntonRaidLeaseDepartureParticipant(domain.Raids),

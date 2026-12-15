@@ -9,7 +9,7 @@ namespace Dfo.Server.Application.Transactions;
 
 internal interface ICommandWriteObserver
 {
-    void Register(IDomainTransaction transaction, CommandRequestContext request, CommandWorkUnitDeclaration declaration);
+    ValueTask RegisterAsync(IDomainTransaction transaction, CommandRequestContext request, CommandWorkUnitDeclaration declaration, CancellationToken ct);
 }
 
 internal sealed class CommandWorkUnits(DomainTransactionScope transactions, SelectedSessionSafety safety,
@@ -55,7 +55,7 @@ internal sealed class CommandWorkUnits(DomainTransactionScope transactions, Sele
                 throw new InvalidOperationException("Self settlement requires a permitted ordinary non-effect protocol write with no participants or footprint.");
             request.BeginUnit(); began = true;
             lease = transactions.Begin();
-            foreach (var observer in observers) observer.Register(lease.Transaction, request, declaration);
+            foreach (var observer in observers) await observer.RegisterAsync(lease.Transaction, request, declaration, ct).ConfigureAwait(false);
             if (lease.OutboxUnit is null) throw new InvalidOperationException("Self settlement requires its original outbox unit.");
             unit = new(lease.Transaction, request, selfLease: lease);
             TResult result = default!;
@@ -293,7 +293,7 @@ internal sealed class CommandWorkUnits(DomainTransactionScope transactions, Sele
             request.BeginUnit(); began = true;
             var transaction = lease = transactions.Begin(readOnly);
             if (!readOnly)
-                foreach (var observer in observers) observer.Register(transaction.Transaction, request, declaration);
+                foreach (var observer in observers) await observer.RegisterAsync(transaction.Transaction, request, declaration, ct).ConfigureAwait(false);
             main?.TransactionStarted();
             if (declaration.Footprint == CommandFootprintMode.NonRequest)
                 footprint = nonRequest = new((CommandRequestContext.ProtocolNonEffect)request, participants[0],

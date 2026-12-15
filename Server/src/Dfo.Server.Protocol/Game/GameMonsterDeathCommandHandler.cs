@@ -271,7 +271,8 @@ internal sealed partial class GameMonsterDeathCommandHandler : ICommandHandler<G
     private ValueTask<MonsterDeathSettlementResult> SettleDeathAsync(CommandExecutionContext execution,
         MonsterDeathSettlementRequest request, IReadOnlyList<SelectedSessionRecipient> captured, CancellationToken ct) =>
         workUnits.WriteAsync(execution, new("settle-monster-death", captured,
-            Footprint: CommandFootprintMode.DeclaredNonRequest, FootprintOwners: request.Participants),
+            Footprint: CommandFootprintMode.DeclaredNonRequest, FootprintOwners: request.Participants)
+            { WriteIntent = Dfo.Server.Abstractions.Persistence.WriteIntent.MonsterKill },
             (unit, token) => deaths.SettleAsync(request, unit.Footprint, token), ct);
     private ValueTask<int> ProjectClearAsync(SelectedSessionIdentity reporter, DungeonClearChange clear, CancellationToken ct) =>
         DungeonClearCommandProjection.DeliverAsync(sessions, runs, FindRecipients(reporter, clear.RunId), quests, outbox,

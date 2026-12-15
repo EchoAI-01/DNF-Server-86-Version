@@ -6,21 +6,30 @@ namespace Dfo.Server.Persistence.DomainEvents;
 
 internal sealed class SqliteDomainEventPersistence(SqliteDatabase database) : IDomainEventPersistence
 {
+    internal const string InsertSql = """
+            INSERT INTO domain_events(event_id,batch_id,occurred_at,origin_instance_id,event_type,schema_version,payload_json)
+            VALUES(@event,@batch,@at,@origin,@type,@version,@json)
+            """;
+    internal static void Bind(SqliteParameterCollection p, StoredDomainEvent item)
+    {
+        p.AddWithValue("@event", Id(item.EventId)); p.AddWithValue("@batch", Id(item.BatchId));
+        p.AddWithValue("@at", item.OccurredAt.ToUnixTimeMilliseconds());
+        p.AddWithValue("@origin", Id(item.OriginInstanceId)); p.AddWithValue("@type", item.EventType);
+        p.AddWithValue("@version", item.SchemaVersion); p.AddWithValue("@json", item.PayloadJson);
+    }
+
     public async ValueTask AppendAsync(StoredDomainEvent item,
         IReadOnlyList<DomainEventDeliveryTarget> subscribers, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(subscribers);
-        await database.ExecuteAsync("""
-            INSERT INTO domain_events(event_id,batch_id,occurred_at,origin_instance_id,event_type,schema_version,payload_json)
-            VALUES(@event,@batch,@at,@origin,@type,@version,@json)
-            """, p =>
+        if (database.Buffer is not null && database.WritableParticipant().BufferUnit is { } unit)
         {
-            p.AddWithValue("@event", Id(item.EventId)); p.AddWithValue("@batch", Id(item.BatchId));
-            p.AddWithValue("@at", item.OccurredAt.ToUnixTimeMilliseconds());
-            p.AddWithValue("@origin", Id(item.OriginInstanceId)); p.AddWithValue("@type", item.EventType);
-            p.AddWithValue("@version", item.SchemaVersion); p.AddWithValue("@json", item.PayloadJson);
-        }, cancellationToken).ConfigureAwait(false);
+            if (subscribers.Count == 0 && unit.TryAddFact(item)) return;
+            // Preserve append order within a settlement, including an earlier participant's facts.
+            await unit.PromoteAsync(cancellationToken).ConfigureAwait(false);
+        }
+        await database.ExecuteAsync(InsertSql, p => Bind(p, item), cancellationToken).ConfigureAwait(false);
         foreach (var subscriber in subscribers)
             await database.ExecuteAsync("""
                 INSERT INTO domain_event_deliveries(event_id,subscriber_id,coalescing_key,next_attempt_at)

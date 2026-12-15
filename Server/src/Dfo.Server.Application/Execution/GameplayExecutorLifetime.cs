@@ -17,7 +17,8 @@ namespace Dfo.Server.Application.Execution;
 internal sealed class GameplayExecutorLifetime(
     GameplayExecutor executor,
     IEnumerable<IGameplayProducerDrain> drains,
-    ILogger<GameplayExecutorLifetime> logger) : IHostedLifecycleService
+    ILogger<GameplayExecutorLifetime> logger,
+    IEnumerable<Dfo.Server.Abstractions.Persistence.IBufferedPersistence> buffers) : IHostedLifecycleService
 {
     public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -46,6 +47,8 @@ internal sealed class GameplayExecutorLifetime(
         }
 
         await executor.StopAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var buffer in buffers)
+            await buffer.DrainAfterStopAsync(cancellationToken).ConfigureAwait(false);
         Log(LogLevel.Information, null, "The gameplay executor stopped after draining its producers in {ElapsedMilliseconds} ms",
             Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
     }

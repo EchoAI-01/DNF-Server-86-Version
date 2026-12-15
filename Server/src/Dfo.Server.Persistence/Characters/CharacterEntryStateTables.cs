@@ -54,9 +54,10 @@ internal static class EntryBlob
 /// <summary>The entry-load reads of <c>characters</c>.</summary>
 internal sealed class SqliteCharacterEntryTable(SqliteDatabase database) : ICharacterEntryTable
 {
-    public ValueTask<CharacterEntryRow?> FindEntryAsync(
-        CharacterId characterId, CancellationToken cancellationToken) =>
-        database.ReadFirstAsync(
+    public async ValueTask<CharacterEntryRow?> FindEntryAsync(
+        CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var stored = await database.ReadFirstAsync(
             """
             SELECT account_id, job, level, clone_title_item_id,
                    exp, ex_equip_slot_stat, user_state, name_tag_item_id,
@@ -70,7 +71,10 @@ internal sealed class SqliteCharacterEntryTable(SqliteDatabase database) : IChar
                 reader.GetInt64(4), reader.GetInt32(5), reader.GetInt32(6),
                 reader.GetInt64(7), reader.GetInt64(8), reader.GetInt64(9), reader.GetInt32(10),
                 reader.GetInt32(11)),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        return stored is not null && database.Buffer?.Visible(characterId)?.Progress.GetValueOrDefault(characterId) is { } edit
+            ? stored with { Experience = edit.After.Experience } : stored;
+    }
 
     public ValueTask<BonusPointRow?> FindBonusPointsAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>

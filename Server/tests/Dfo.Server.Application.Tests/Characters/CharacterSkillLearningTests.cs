@@ -586,13 +586,13 @@ internal sealed class LearningFixture : IAsyncDisposable
     public LearningContent Content { get; }
     private string ConnectionString => new SqliteConnectionStringBuilder { DataSource = Path }.ToString();
     public LearningFixture(string? existing = null, LearningContent? content = null, bool useArchive = false,
-        Action<IServiceCollection>? configure = null, SkillGroup skillGroup = SkillGroup.Pve)
+        Action<IServiceCollection>? configure = null, SkillGroup skillGroup = SkillGroup.Pve, bool buffered = false)
     {
         ownsPath = existing is null;
         Path = existing ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"dfo-learning-{Guid.NewGuid():N}.db");
         Content = content ?? new LearningContent();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["Database:Path"] = Path }).Build();
+            { ["Database:Path"] = Path, ["Database:BufferedWrites"] = buffered.ToString() }).Build();
         var services = new ServiceCollection().AddLogging();
         new InfrastructureModule().ConfigureServices(services, configuration);
         new PersistenceModule().ConfigureServices(services, configuration);
