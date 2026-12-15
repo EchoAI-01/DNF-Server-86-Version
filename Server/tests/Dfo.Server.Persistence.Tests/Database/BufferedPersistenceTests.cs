@@ -1,5 +1,7 @@
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Abstractions.Persistence;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Data.World;
 using Dfo.Server.Application.Transactions;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Persistence.Characters;
@@ -14,6 +16,104 @@ public sealed class BufferedPersistenceTests
 {
     private static readonly CharacterId Who = new(1);
     private static readonly CharacterId Other = new(2);
+
+    private static readonly KillSnapshot Snapshot = new(
+        SelectedSessionIdentity.Create(new(1), Who, new("repeat"), 1, 10011),
+        DungeonRunId.New(), 1, new(123, 5, MonsterRank.Ordinary, true),
+        new(new(Base: 5), 1, 5, false), new(10, 10, 0, 0), 0);
+
+    [Fact]
+    public Task RepeatedKillCommitsWithoutOpeningSqliteOrWaitingForTheWriter() => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true, memory: true);
+        await f.Kill(5, snapshot: Snapshot);
+        foreach (var commit in new[] { false, true })
+        {
+            await using var tx = f.Scope.Begin();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await f.Buffer.Writer!.WaitAsync(deadline.Token);
+            try
+            {
+                await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who], deadline.Token);
+                Assert.Equal(Snapshot, f.Buffer.Previous);
+                Assert.True(f.Buffer.TryRepeat(Snapshot, Snapshot.Award with { Total = 10 }));
+                if (commit) await tx.CommitAsync(deadline.Token);
+            }
+            finally { f.Buffer.Writer.Release(); }
+            if (!commit) await tx.DisposeAsync();
+            Assert.Equal(commit ? 10 : 5, (await f.Characters.FindProgressAsync(Who, default))!.Experience);
+        }
+        await f.Buffer.FlushRoomsAsync(default);
+        Assert.Equal(10, f.Stored);
+        Assert.Equal(2, f.Events);
+        Assert.Equal(2, f.Count("SELECT count(distinct batch_id) FROM domain_events"));
+    });
+
+    [Fact]
+    public Task BackgroundFlushSkipsTheClaimedBatchAndPartyFlushCannotWriteItsOldVersion() => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true, memory: true);
+        await f.Kill(5, snapshot: Snapshot);
+        await using (var tx = f.Scope.Begin())
+        {
+            await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who], default);
+            Assert.True(f.Buffer.TryRepeat(Snapshot, Snapshot.Award with { Total = 10 }));
+            await f.Buffer.FlushRoomsAsync(default);
+            Assert.Equal(0, f.Events);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => f.Buffer.FlushPartyAsync([Who], default).AsTask());
+            await tx.CommitAsync(default);
+        }
+        await f.Buffer.FlushPartyAsync([Who], default);
+        Assert.Equal(2, f.Events);
+        Assert.Equal(10, f.Stored);
+    });
+
+    [Fact]
+    public Task CrossOwnerChangeInvalidatesPreviousEligibility() => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true, memory: true);
+        await f.Kill(5, snapshot: Snapshot);
+        await using (var tx = f.Scope.Begin())
+        {
+            await f.Buffer.BeginAsync(WriteIntent.Durable, [Other], default);
+            await f.Db.ExecuteAsync("INSERT INTO account_premiums(account_id,premium_type) VALUES(1,8)", _ => { }, default);
+            await tx.CommitAsync(default);
+        }
+        await using var next = f.Scope.Begin();
+        await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who], default);
+        Assert.Null(f.Buffer.Previous);
+    });
+
+    [Fact]
+    public Task ExpiryLevelUpAndOverflowNeverReuseThePreviousReward() => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true, memory: true);
+        await f.Kill(5, snapshot: Snapshot);
+        await using var tx = f.Scope.Begin();
+        await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who], default);
+        var award = Snapshot.Award with { Total = 10 };
+        Assert.False(f.Buffer.TryRepeat(Snapshot, award with { Level = 2, LeveledUp = true }));
+        Assert.False(f.Buffer.TryRepeat(Snapshot, award with { Overflow = 1 }));
+        f.Clock.Now += TimeSpan.FromSeconds(1);
+        Assert.False(f.Buffer.TryRepeat(Snapshot, award));
+        await tx.CommitAsync(default);
+        await f.Buffer.DrainAfterStopAsync(default);
+        Assert.Equal(5, f.Stored);
+        Assert.Equal(1, f.Events);
+    });
+
+    [Theory]
+    [InlineData("INSERT INTO character_active_quests VALUES(1,1,7,3)")]
+    [InlineData("INSERT INTO account_premiums(account_id,premium_type) VALUES(1,8)")]
+    public Task RelatedStatePreventsRepeat(string sql) => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true, memory: true);
+        f.Sql(sql);
+        await f.Kill(5, snapshot: Snapshot);
+        await using var tx = f.Scope.Begin();
+        await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who], default);
+        Assert.Null(f.Buffer.Previous);
+    });
 
     [Fact]
     public Task ClearWaitsForTheLatestPartyCommitAndCanRetryAfterCancellation() => TestGameplay.RunAsync(async () =>
@@ -293,10 +393,10 @@ public sealed class BufferedPersistenceTests
         public int Stored => Count("SELECT exp FROM characters WHERE character_id=1");
         public int Events => Count("SELECT count(*) FROM domain_events");
 
-        public Fixture(bool rooms = false)
+        public Fixture(bool rooms = false, bool memory = false)
         {
             Db = new(Path, Scope);
-            Buffer = Db.EnableBuffer(Clock, rooms);
+            Buffer = Db.EnableBuffer(Clock, rooms, memory);
             Characters = new(Db);
             link = new(Db.ConnectionString);
             link.Open();
@@ -320,7 +420,7 @@ public sealed class BufferedPersistenceTests
             return Convert.ToInt32(command.ExecuteScalar());
         }
 
-        public async Task Kill(int gain, bool commit = true, bool durable = false, bool subscribed = false, bool party = false)
+        public async Task Kill(int gain, bool commit = true, bool durable = false, bool subscribed = false, bool party = false, KillSnapshot? snapshot = null)
         {
             var events = new SqliteDomainEventPersistence(Db);
             await using var tx = Scope.Begin();
@@ -334,6 +434,7 @@ public sealed class BufferedPersistenceTests
                 await events.AppendAsync(new(Guid.NewGuid(), Guid.NewGuid(), Clock.Now, Guid.NewGuid(),
                     "character.monster-defeated", 1, "{}"), subscribed ? [new("test", null)] : [], default);
             }
+            if (snapshot is not null) await Buffer.LearnAsync(snapshot, default);
             if (durable) await Db.ExecuteAsync("UPDATE characters SET bonus_sp=1 WHERE character_id=1", _ => { }, default);
             if (commit) await tx.CommitAsync(default);
         }

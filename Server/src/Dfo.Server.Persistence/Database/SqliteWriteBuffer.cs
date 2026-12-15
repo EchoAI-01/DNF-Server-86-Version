@@ -3,16 +3,28 @@ using System.Collections.Immutable;
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Data.Characters;
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Persistence.DomainEvents;
 using Microsoft.Data.Sqlite;
 
 namespace Dfo.Server.Persistence.Database;
 
 /// <summary>The bounded owner index is also the queue. A newer batch includes all earlier unflushed edits.</summary>
-internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider clock, bool rooms = false)
-    : IBufferedPersistence, IRoomWriteBuffer
+internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider clock, bool rooms = false,
+    bool memory = false) : IBufferedPersistence, IRoomWriteBuffer, IKillMemory
 {
     internal SemaphoreSlim? Writer { get; } = rooms ? new(1, 1) : null;
+    internal bool MemoryEnabled => memory;
+    private long revision;
+    internal long Revision => Volatile.Read(ref revision);
+    internal void Invalidate() => Interlocked.Increment(ref revision);
+    public KillSnapshot? Previous => database.Participant()?.BufferUnit?.Previous;
+    public void ExcludeGrowthWeapon() => database.WritableParticipant().BufferUnit?.ExcludeGrowthWeapon();
+    public ValueTask LearnAsync(KillSnapshot snapshot, CancellationToken ct) =>
+        database.WritableParticipant().BufferUnit?.LearnAsync(snapshot, ct) ?? ValueTask.CompletedTask;
+    public bool TryRepeat(KillSnapshot snapshot, ExperienceAward next) =>
+        database.WritableParticipant().BufferUnit?.TryRepeat(snapshot, next, clock.GetUtcNow()) == true;
+
     internal const int MaxOwners = 4096;
     internal const int MaxEventsPerBatch = 128;
     private readonly ConcurrentDictionary<CharacterId, PendingBatch> pending = new();
@@ -40,6 +52,24 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
     {
         if (Writer is not null)
         {
+            // The room owns gameplay for this character. Only the periodic drain competes
+            // for its committed batch. Pin it before reading, then verify it was not replaced.
+            if (memory && intent == WriteIntent.MonsterKill && owners.Count == 1
+                && Committed(owners.First()) is { Snapshot: not null } prior
+                && prior.Events.Count + 1 < MaxEventsPerBatch && prior.Pin.TryAcquire())
+            {
+                var acquired = false;
+                try
+                {
+                    if (ReferenceEquals(Committed(owners.First()), prior))
+                    {
+                        Unit().Start(prior, pinned: true);
+                        acquired = true;
+                        return;
+                    }
+                }
+                finally { if (!acquired) prior.Pin.Release(); }
+            }
             await database.WritableParticipant().ReserveAsync(ct).ConfigureAwait(false);
             if (intent == WriteIntent.LearnSkill) intent = WriteIntent.Durable;
         }
@@ -74,8 +104,17 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
         if (Writer is null || pending.IsEmpty || !await Writer.WaitAsync(0, ct).ConfigureAwait(false)) return;
         try
         {
-            var work = pending.Values.Distinct().OrderBy(x => x.Created).Take(32).ToArray();
-            await PersistAsync(work, ct).ConfigureAwait(false);
+            var work = pending.Values.Distinct().OrderBy(x => x.Created).Take(32)
+                .Where(x => !memory || x.Pin.TryAcquire()).ToArray();
+            try
+            {
+                // A room may have published a successor between enumeration and pinning.
+                if (memory)
+                    await PersistAsync(work.Where(x => ReferenceEquals(Committed(x.Owners.First()), x)).ToArray(), ct)
+                        .ConfigureAwait(false);
+                else await PersistAsync(work, ct).ConfigureAwait(false);
+            }
+            finally { if (memory) foreach (var batch in work) batch.Pin.Release(); }
         }
         finally { Writer.Release(); }
     }
@@ -90,7 +129,25 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
         {
             // Capture *after* acquiring the writer. A preceding successful flush may already cover us.
             var work = ids.Select(Committed).OfType<PendingBatch>().Distinct().ToArray();
-            await PersistAsync(work, ct).ConfigureAwait(false);
+            // Normally the last kill and this flush run in FIFO order. Fail closed if a
+            // concurrent caller violates that rule. Never persist a stale version.
+            var held = 0;
+            try
+            {
+                if (memory)
+                {
+                    foreach (var batch in work)
+                    {
+                        if (!batch.Pin.TryAcquire())
+                            throw new InvalidOperationException("A party member is still settling a kill.");
+                        held++;
+                        if (!ReferenceEquals(Committed(batch.Owners.First()), batch))
+                            throw new InvalidOperationException("A party member changed during clear.");
+                    }
+                }
+                await PersistAsync(work, ct).ConfigureAwait(false);
+            }
+            finally { while (held > 0) work[--held].Pin.Release(); }
         }
         finally { Writer.Release(); }
     }
@@ -137,10 +194,24 @@ internal sealed class BufferedWriteUnit(SqliteWriteBuffer store, SqliteDatabaseP
     private bool failed;
     private readonly Dictionary<CharacterId, CharacterProgressRow> reads = [];
 
-    internal void Start(PendingBatch value)
+    private PendingBatch? pinnedBatch;
+    private bool growthWeapon;
+    private int initialEvents;
+    internal bool Pinned => pinnedBatch is not null;
+    internal void ReleasePin()
+    {
+        pinnedBatch?.Pin.Release();
+        pinnedBatch = null;
+    }
+    internal KillSnapshot? Previous => pinnedBatch?.Revision == store.Revision ? pinnedBatch.Snapshot : null;
+    internal void ExcludeGrowthWeapon() => growthWeapon = true;
+
+    internal void Start(PendingBatch value, bool pinned = false)
     {
         if (batch is not null) throw new InvalidOperationException("This transaction already has a write intent.");
-        batch = value;
+        if (pinned) pinnedBatch = value;
+        initialEvents = value.Events.Count;
+        batch = value.Snapshot is null ? value : value with { Snapshot = null };
     }
 
     internal PendingBatch? Visible(CharacterId id)
@@ -173,6 +244,42 @@ internal sealed class BufferedWriteUnit(SqliteWriteBuffer store, SqliteDatabaseP
         if (batch?.Intent != WriteIntent.MonsterKill || item.EventType != "character.monster-defeated") return false;
         batch = batch with { Events = batch.Events.Add(item) };
         changed = true;
+        return true;
+    }
+
+    // A hit requires a prior full settlement with exactly one unsubscribed fact, positive
+    // same-level XP and no other SQL effects. Any later SQL write promotes the whole batch.
+    internal async ValueTask LearnAsync(KillSnapshot snapshot, CancellationToken ct)
+    {
+        var id = snapshot.Session.CharacterId;
+        if (!store.MemoryEnabled || growthWeapon || participant.HasSqlChanges
+            || batch is not { Owners.Count: 1 } value || value.Events.Count != initialEvents + 1
+            || value.Progress.GetValueOrDefault(id)?.After != new CharacterProgressRow(snapshot.Award.Level, snapshot.Award.Total)
+            || value.Events[^1].OccurredAt.ToUnixTimeSeconds() != snapshot.Second) return;
+        using var command = await participant.CommandAsync(ct).ConfigureAwait(false);
+        command.CommandText = """
+            SELECT NOT EXISTS(SELECT 1 FROM character_active_quests WHERE character_id=@id)
+               AND NOT EXISTS(SELECT 1 FROM guild_members WHERE character_id=@id)
+               AND NOT EXISTS(SELECT 1 FROM account_premiums WHERE account_id=@account)
+               AND NOT EXISTS(SELECT 1 FROM event_configuration)
+            """;
+        command.Parameters.AddWithValue("@id", id.Value);
+        command.Parameters.AddWithValue("@account", snapshot.Session.AccountId.Value);
+        if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is 1L)
+            batch = value with { Snapshot = snapshot, Revision = store.Revision };
+    }
+
+    internal bool TryRepeat(KillSnapshot snapshot, ExperienceAward next, DateTimeOffset at)
+    {
+        var id = snapshot.Session.CharacterId;
+        var before = new CharacterProgressRow(snapshot.Award.Level, snapshot.Award.Total);
+        if (Previous != snapshot || batch is null || batch.Events.Count != initialEvents
+            || at.ToUnixTimeSeconds() != snapshot.Second || next.Level != before.Level || next.LeveledUp
+            || next.Overflow != 0 || next.Breakdown != snapshot.Award.Breakdown
+            || next.Total != before.Experience + next.Gained || !TryAddExperience(id, before, next.Total)) return false;
+        // The serialized payload is identical for the same character, dungeon, difficulty, code and rank.
+        var fact = batch.Events[^1] with { EventId = Guid.NewGuid(), BatchId = Guid.NewGuid(), OccurredAt = at };
+        batch = batch with { Events = batch.Events.Add(fact), Snapshot = snapshot with { Award = next } };
         return true;
     }
 
@@ -238,8 +345,18 @@ internal sealed class BufferedWriteUnit(SqliteWriteBuffer store, SqliteDatabaseP
 internal sealed record ProgressEdit(CharacterProgressRow Before, CharacterProgressRow After);
 internal sealed record SkillEdit(int Page, int Slot, int SkillId, int? Before, int Level);
 
+internal sealed class BatchPin
+{
+    private int held;
+    internal bool TryAcquire() => Interlocked.CompareExchange(ref held, 1, 0) == 0;
+    internal void Release() => Volatile.Write(ref held, 0);
+}
+
 internal sealed record PendingBatch(WriteIntent Intent, ImmutableHashSet<CharacterId> Owners, DateTimeOffset Created)
 {
+    internal BatchPin Pin { get; } = new();
+    internal KillSnapshot? Snapshot { get; init; }
+    internal long Revision { get; init; }
     internal ImmutableDictionary<CharacterId, ProgressEdit> Progress { get; init; } = ImmutableDictionary<CharacterId, ProgressEdit>.Empty;
     internal ImmutableList<StoredDomainEvent> Events { get; init; } = ImmutableList<StoredDomainEvent>.Empty;
     internal ImmutableArray<SkillEdit> Skills { get; init; } = [];

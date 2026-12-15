@@ -44,7 +44,8 @@ internal sealed class SqliteDatabase
     }
 
     internal SqliteWriteBuffer? Buffer { get; private set; }
-    internal SqliteWriteBuffer EnableBuffer(TimeProvider clock, bool rooms = false) => Buffer ??= new(this, clock, rooms);
+    internal SqliteWriteBuffer EnableBuffer(TimeProvider clock, bool rooms = false, bool memory = false) =>
+        Buffer ??= new(this, clock, rooms, memory);
 
     /// <summary>What enlistment is keyed on, shared with every store over the same file.</summary>
     public string ConnectionString { get; }

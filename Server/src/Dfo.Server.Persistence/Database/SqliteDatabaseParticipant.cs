@@ -135,6 +135,16 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             throw;
         }
 
+        // Character writes drain their owner's batch. Global or cross-owner changes can
+        // invalidate an otherwise unchanged room as well. Rollbacks merely cost a cache miss.
+        if (!readOnly && buffer?.MemoryEnabled == true)
+            SQLitePCL.raw.sqlite3_update_hook(link.Handle, static (state, _, _, table, _) =>
+            {
+                if (table.utf8_to_string() is "guild_members" or "account_premiums" or "event_configuration"
+                    or "character_active_quests" or "character_daily_challenge_periods"
+                    or "character_daily_challenge_entries" or "character_daily_challenges")
+                    ((SqliteWriteBuffer)state).Invalidate();
+            }, buffer);
         this.initialChanges = SQLitePCL.raw.sqlite3_total_changes(link.Handle);
         this.connection = link;
         return link;
@@ -157,6 +167,12 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             try { facet.ValidateForCommit(); }
             catch (Exception cause)
             { LastFailure = new(this, cause, TransactionFailurePhase.Prepare, TransactionFailureKind.Guard); throw; }
+        }
+        if (BufferUnit is { Pinned: true } && connection is null && !this.order.Any(facet => facet.HasStagedWork))
+        {
+            await BufferUnit.PrepareAsync(cancellationToken).ConfigureAwait(false);
+            this.prepared = true;
+            return;
         }
         if (BufferUnit is null && !this.order.Any(facet => facet.HasStagedWork))
         {
@@ -206,6 +222,8 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         {
             if (commit && !this.prepared && (BufferUnit is not null || this.order.Any(facet => facet.HasStagedWork)))
                 throw Guard("The database was committed before it was prepared, so it wrote nothing.", TransactionFailurePhase.FallibleCommit);
+            if (commit && this.pending is null && BufferUnit is { Pinned: true })
+                BufferUnit.Publish();
             if (this.pending is not null)
             {
                 if (commit)
@@ -240,6 +258,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         }
         finally
         {
+            BufferUnit?.ReleasePin();
             if (reserved)
             {
                 reserved = false;
@@ -272,6 +291,8 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         this.connection = null;
         if (link is not null)
         {
+            if (!readOnly && buffer?.MemoryEnabled == true)
+                SQLitePCL.raw.sqlite3_update_hook(link.Handle, (SQLitePCL.delegate_update)null!, null);
             try { await link.DisposeAsync().ConfigureAwait(false); }
             catch (Exception failure) { failures.Add(failure); }
         }

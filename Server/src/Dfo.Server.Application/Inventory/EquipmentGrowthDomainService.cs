@@ -19,7 +19,7 @@ namespace Dfo.Server.Application.Inventory;
 /// </remarks>
 internal sealed class EquipmentGrowthDomainService(IEquipmentDomainService equipments,
     IEquipmentGrowthRuleService rules, ICharacterFatigueDomainService fatigue, ICharacterDailyCounterTable counters,
-    IDailyResetRuleService days) : IEquipmentGrowthDomainService
+    IDailyResetRuleService days, IKillMemory? memory = null) : IEquipmentGrowthDomainService
 {
     internal const string SettledDayKey = "equipment_growth_day";
     internal static readonly BusinessSlot WeaponSlot = new(BusinessInventorySpace.WornEquipment, 0);
@@ -29,6 +29,7 @@ internal sealed class EquipmentGrowthDomainService(IEquipmentDomainService equip
     {
         var settled = await SettleDaysAsync(character, at, ct).ConfigureAwait(false);
         if (await WornAsync(character, ct).ConfigureAwait(false) is not var (weapon, item, rule)) return settled;
+        memory?.ExcludeGrowthWeapon();
         var gain = rules.KillExperience(rule, rank, difficulty, runKind);
         var maintained = await MaintainedTodayAsync(character, rule, at, ct).ConfigureAwait(false);
         var before = item.Snapshot.GrowthExperience;

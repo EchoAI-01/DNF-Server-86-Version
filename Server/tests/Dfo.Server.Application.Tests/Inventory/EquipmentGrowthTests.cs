@@ -18,6 +18,32 @@ public sealed class EquipmentGrowthTests
     private static readonly DateTimeOffset Today = new(2026, 9, 8, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task AFullGrowthWeaponStillExcludesMemoryKills()
+    {
+        var probe = new KillProbe();
+        using var shop = new ShopFixture(s =>
+        {
+            Content(s);
+            s.AddSingleton<IKillMemory>(probe);
+        });
+        await shop.SeedCore(12, StackableItemCore.Create(1, 3002, 1234) with { GrowthExperience = 30 },
+            InventoryContainerType.Equipment);
+        await Settled(shop);
+        Assert.Null(await Kill(shop, MonsterRank.Ordinary, DungeonDifficulty.Normal));
+        Assert.True(probe.Excluded);
+        Assert.Equal((30, 0), await Growth(shop));
+    }
+
+    private sealed class KillProbe : IKillMemory
+    {
+        public KillSnapshot? Previous => null;
+        public bool Excluded { get; private set; }
+        public void ExcludeGrowthWeapon() => Excluded = true;
+        public ValueTask LearnAsync(KillSnapshot snapshot, CancellationToken ct) => throw new NotSupportedException();
+        public bool TryRepeat(KillSnapshot snapshot, ExperienceAward next) => throw new NotSupportedException();
+    }
+
+    [Fact]
     public async Task Kill_pays_point_times_rank_and_difficulty_rates()
     {
         using var shop = await Worn(3002, experience: 0);

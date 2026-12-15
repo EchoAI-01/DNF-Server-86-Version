@@ -4,6 +4,7 @@ using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Quests;
+using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Abstractions.World;
@@ -22,7 +23,8 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
     ILogger<MonsterDeathDomainService> logger, ITournamentDungeonDomainService tournaments,
     IEventService events, IEnumerable<IDungeonBossClearHook> clearHooks,
     IDungeonSettlementRuleService settlementRules, IAncientGateGuardianRewardDomainService ancientGateRewards,
-    IAncientGateRuleService ancientGateRules, IAntonConquestDomainService antonConquest, IPotionBuffDomainService potions) : IMonsterDeathDomainService
+    IAncientGateRuleService ancientGateRules, IAntonConquestDomainService antonConquest, IPotionBuffDomainService potions,
+    IKillMemory? memory = null, IExperienceRuleService? experience = null, TimeProvider? clock = null) : IMonsterDeathDomainService
 {
     private readonly IReadOnlyDictionary<DungeonRunKind, IDungeonBossClearHook> clearHooksByKind =
         clearHooks.ToDictionary(hook => hook.Kind);
@@ -90,6 +92,14 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
         if (run.CurrentCellState.FindActor(request.Actor) is { IsDead: true }) return Refused("AlreadyDead");
         var identification = await kills.IdentifyAsync(run, request.Actor, ct).ConfigureAwait(false);
         if (identification.Kill is not { } kill) return Refused("UnidentifiedActor");
+        var candidate = memory is not null && clock is not null && experience is not null
+            && CanRepeat(request, run, kill);
+        var second = candidate ? clock!.GetUtcNow().ToUnixTimeSeconds() : 0;
+        if (candidate && memory!.Previous is { } previous && previous.Session == request.Reporter
+            && previous.Run == request.RunId && previous.RoomVersion == request.RoomVersion
+            && previous.Monster == kill && previous.Second == second
+            && TryRepeat(request, previous, transaction) is { } repeated)
+            return repeated;
         var pointLedgers = new Dictionary<CharacterId, Dfo.Server.Data.Characters.CharacterSkillProtocolMirrorState>();
         foreach (var session in request.Participants.DistinctBy(x => x.CharacterId))
         {
@@ -145,6 +155,11 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
                 { Honor = standing, GrowthCapsuleExperience = gauge, ConsumedBossBuffId = consumed });
         }
         footprint.DemandEffects(new(request.Reporter.AccountId, request.Reporter.CharacterId, request.Reporter));
+        if (candidate && !clearsMap && result[0].Effects is
+            { Award: { LeveledUp: false, Overflow: 0, Gained: > 0 } earned, QuestProgress: null,
+              QuestChanges.Count: 0, QuestItems: null, AccountMaterials.Count: 0, EquipmentGrowth: null })
+            await memory!.LearnAsync(new(request.Reporter, run.RunId, run.RoomVersion, kill,
+                earned, result[0].SkillPoints, second), ct).ConfigureAwait(false);
         var tournament = isTournament
             ? await tournaments.AdvanceAsync(request.Reporter, run.RunId, request.Actor, ct).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The accepted tournament death could not advance its round.")
@@ -177,6 +192,48 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
                 [.. run.Kills.Select(earlier => new DungeonEntranceKill(earlier.MonsterCode, earlier.Actor.Cell))],
                 new DungeonEntranceKill(kill.Code, death.Actor.Cell));
         return new(result, pending) { Tournament = tournament, CompletesEntranceCondition = completesEntrance };
+    }
+
+    // Only the ordinary solo path has an invariant reward for an identical monster.
+    // The current actor still owns its own ground drops and its own death claim.
+    internal static bool CanRepeat(MonsterDeathSettlementRequest request, DungeonRunState run, IdentifiedKill kill) =>
+        request.Participants.Count == 1 && run.Participants.Count == 1 && run.PartyMemberCount == 1
+        && run.Layout.Mode.Kind == DungeonRunKind.Ordinary && run.Layout.Mode.Capabilities.QuotaFamily is null
+        && !run.IsBossRoom && !run.Layout.ClearsOnConditions && !run.ClearOpen && run.Layout.EntrancePlan is null
+        && kill is { IsMonster: true, Rank: MonsterRank.Ordinary, IsNamedMonster: false }
+        && run.CurrentCellState.FindActor(request.Actor) is
+            { IsAiCharacter: false, IsCaptureMissionTarget: false, IsHellTemplate: false,
+              BossPotionHolders.Count: 0, LostLandBonus: null } actor
+        && actor.PendingLoot.All(x => x.Delivery == RolledDropDelivery.Ground);
+
+    private MonsterDeathSettlementResult? TryRepeat(MonsterDeathSettlementRequest request, KillSnapshot previous,
+        IDomainTransaction transaction)
+    {
+        var before = previous.Award;
+        var award = experience!.DecideAward(new(before.Level, before.Total), before.Breakdown).Award;
+        if (award.LeveledUp || award.Overflow != 0 || award.Level != before.Level) return null;
+        award = award with { Honor = before.Honor, GrowthCapsuleExperience = before.GrowthCapsuleExperience };
+
+        var session = request.Reporter;
+        var death = runs.TryClaimActorDeath(session.CharacterId, request.Actor);
+        if (death is null) return null;
+        var enlisted = false;
+        try
+        {
+            if (runs.WillClearMap(death) || !memory!.TryRepeat(previous, award)) return null;
+            var pending = new DeathCommit(runs, death, false);
+            transaction.Enlist((runs, death.RunId, death.Actor, "death-settlement"), () => pending);
+            enlisted = true;
+            var effect = runs.TryClaimParticipantKillEffect(death, session.CharacterId)
+                ?? throw new InvalidOperationException("The participant kill is already claimed.");
+            pending.Add(effect);
+            pending.Awards.Add(session.CharacterId, award);
+            return new([new(session, new(award.Level, award.Total), previous.Points, new(award, null, null, []), null)
+            {
+                Honor = award.Honor, GrowthCapsuleExperience = award.GrowthCapsuleExperience
+            }], pending);
+        }
+        finally { if (!enlisted) runs.ReleaseActorDeath(death); }
     }
 
     private sealed class DeathCommit(IDungeonRunCombatDomainService runs, DungeonActorDeathClaim death, bool clearsMap)

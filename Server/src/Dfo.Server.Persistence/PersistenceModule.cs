@@ -90,11 +90,14 @@ public sealed class PersistenceModule : IServerModule
         services.TryAddSingleton(provider => new SqliteDatabase(
             databasePath, provider.GetRequiredService<IDomainTransactionAccessor>()));
         var rooms = bool.TryParse(configuration["Database:RoomWrites"], out var enabled) && enabled;
+        var memory = bool.TryParse(configuration["Database:MemoryKills"], out var repeat) && repeat;
+        if (memory && !rooms) throw new InvalidOperationException("MemoryKills requires RoomWrites.");
         if (rooms || bool.TryParse(configuration["Database:BufferedWrites"], out var buffered) && buffered)
         {
             services.TryAddSingleton<SqliteWriteBuffer>(provider =>
-                provider.GetRequiredService<SqliteDatabase>().EnableBuffer(provider.GetRequiredService<TimeProvider>(), rooms));
+                provider.GetRequiredService<SqliteDatabase>().EnableBuffer(provider.GetRequiredService<TimeProvider>(), rooms, memory));
             services.TryAddSingleton<IBufferedPersistence>(provider => provider.GetRequiredService<SqliteWriteBuffer>());
+            if (memory) services.TryAddSingleton<IKillMemory>(provider => provider.GetRequiredService<SqliteWriteBuffer>());
             if (rooms) services.TryAddSingleton<IRoomWriteBuffer>(provider => provider.GetRequiredService<SqliteWriteBuffer>());
         }
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageProposalDomainStore, Dfo.Server.Persistence.Marriage.SqliteMarriageProposalDomainStore>();

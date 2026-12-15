@@ -4,6 +4,7 @@ using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Abstractions.Quests;
+using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Application.World;
 using Dfo.Server.Application.Transactions;
 using Dfo.Server.Application.Tests.Quests;
@@ -26,6 +27,75 @@ namespace Dfo.Server.Application.Tests.World;
 
 public sealed class MonsterDeathTransactionTests
 {
+    [Fact]
+    public async Task MemoryKillUsesTheCurrentDropAndRollsBackDeathAndExperienceTogether()
+    {
+        using var fixture = new ShopFixture(s =>
+        {
+            s.AddSingleton<IExperienceRuleService, FixedProgression>();
+            s.AddSingleton<IKillMemory>(sp => sp.GetRequiredService<SqliteDatabase>()
+                .EnableBuffer(sp.GetRequiredService<TimeProvider>(), rooms: true, memory: true));
+            s.AddDungeonRunsAs(TestParties.Runs());
+            s.AddDungeonRunViews();
+        });
+        await TestGameplay.RunAsync(fixture.Services, async () =>
+        {
+            var sp = fixture.Services;
+            var player = fixture.Session;
+            var id = player.CharacterId;
+            sp.GetRequiredService<ISelectedSessionDomainService>().EnsureInWorld(player);
+            var runs = sp.DungeonRuns();
+            var layout = new DungeonLayout(10000, 0, 2, 1, new(0, 0), new(1, 0), 61000, 17,
+                new Dictionary<MazeCell, DungeonCellDefinition> { [new(0, 0)] = DungeonCellDefinition.Fixed(61000),
+                    [new(1, 0)] = DungeonCellDefinition.Fixed(61001) });
+            var drop = new RolledDrop(1000, 1, DropRarity.Common, DropItemKind.Stackable);
+            DungeonCellActorState Actor(ushort number, RolledDrop item) =>
+                new(number, new(13099, 1, 0), false, false, [item]);
+            var run = runs.PreparePartyEntry([new(player.AccountId, id, 0, true)], layout, DungeonDifficulty.Normal,
+                new(layout.StartCell, layout.StartRoomMapId, 1,
+                    [Actor(1, drop), Actor(2, drop with { Delivery = RolledDropDelivery.DirectQuestItem })], []),
+                DungeonRunId.New(), fixture.Clock.GetUtcNow()).Run;
+            var request = new MonsterDeathSettlementRequest(player, [player], run.RunId, run.RoomVersion, 1);
+            var monster = (await sp.GetRequiredService<IMonsterKillDomainService>().IdentifyAsync(run, 1, default)).Kill!.Value;
+            Assert.True(MonsterDeathDomainService.CanRepeat(request, run, monster));
+            Assert.False(MonsterDeathDomainService.CanRepeat(request with { Actor = 2 }, run, monster));
+            var buffer = (SqliteWriteBuffer)sp.GetRequiredService<IKillMemory>();
+            var scope = sp.GetRequiredService<DomainTransactionScope>();
+            var table = sp.GetRequiredService<ICharacterTable>();
+            await using (var seed = scope.Begin())
+            {
+                await buffer.BeginAsync(WriteIntent.MonsterKill, [id], default);
+                var before = (await table.FindProgressAsync(id, default))!;
+                Assert.Equal(1, await table.SetExperienceAsync(id, before, 5, default));
+                var at = fixture.Clock.GetUtcNow();
+                Assert.True(buffer.Unit().TryAddFact(new(Guid.NewGuid(), Guid.NewGuid(), at, Guid.NewGuid(),
+                    "character.monster-defeated", 1, "{}")));
+                await buffer.LearnAsync(new(player, run.RunId, run.RoomVersion, monster, new(new(Base: 5), 1, 5, false),
+                    new(321, 0, 0, 0), at.ToUnixTimeSeconds()), default);
+                await seed.CommitAsync(default);
+            }
+            async Task<MonsterDeathSettlementResult> Hit(bool commit)
+            {
+                await using var tx = scope.Begin();
+                await buffer.BeginAsync(WriteIntent.MonsterKill, [id], default);
+                var result = await TestEffectFootprints.Run(request.Participants, cap =>
+                    sp.GetRequiredService<IMonsterDeathDomainService>().SettleAsync(request, cap, default));
+                if (commit) await tx.CommitAsync(default);
+                return result;
+            }
+            Assert.Null((await Hit(false)).Death!.Change);
+            Assert.False(runs.Find(id)!.CurrentCellState.FindActor(1)!.IsDead);
+            Assert.Equal(5, (await table.FindProgressAsync(id, default))!.Experience);
+            var settled = await Hit(true);
+            Assert.Equal(10u, Assert.Single(settled.Participants).Effects.Award!.Total);
+            Assert.Equal(drop.ItemId, Assert.Single(settled.Death!.Change!.AddedGroundItems).ItemId);
+            Assert.Null((await Hit(true)).Death);
+            await buffer.FlushRoomsAsync(default);
+            Assert.Equal(10, fixture.Scalar("SELECT exp FROM characters WHERE character_id=1"));
+            Assert.Equal(2, fixture.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='character.monster-defeated'"));
+        });
+    }
+
     [Theory]
     [InlineData(false, false, false, false)]
     [InlineData(true, false, false, false)]
