@@ -85,6 +85,8 @@ public sealed class LockRemovalSourceTests(ITestOutputHelper output)
         ["Dfo.Server.Application/Execution/GameplayExecutor.cs"] = (1, "pass the partition turn to an eligible run without creating a separate gate"),
         ["Dfo.Server.Abstractions/Execution/GameplayJob.cs"] = (3, "attach the turn to the job token and yield it only while acquiring the existing SQLite writer"),
         ["Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs"] = (1, "one SQLite write transaction per database, shared with the background drain"),
+        ["Dfo.Server.Persistence/Database/SqliteSession.cs"] = (1, "one use case at a time on the shared writer connection; the group commit takes the same turn"),
+        ["Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs"] = (1, "names the session gate or the room writer it reserves; owns no semaphore of its own"),
         ["Dfo.Server.Application/Execution/TypedGameplayTimerSource.cs"] = (1, "accepted F-07 scan/session rounds serialize only off the executor; no world-state gate"),
         ["Dfo.Server.Application/Events/Features/Joust/JoustRuleService.cs"] = (1, "rule initialization (appendix F keep); stays"),
         ["Dfo.Server.Application/Characters/CharacterStatRuleService.cs"] = (1, "rule initialization (appendix F keep); stays"),

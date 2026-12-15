@@ -17,7 +17,7 @@ namespace Dfo.Server.Persistence.Database;
 /// it was handed at construction. It follows the use case currently on this flow, which is why
 /// nothing here is passed down through a signature.
 /// </remarks>
-internal sealed class SqliteDatabase : IAsyncDisposable
+internal sealed class SqliteDatabase : IAsyncDisposable, IDisposable
 {
     private readonly IDomainTransactionAccessor transactions;
 
@@ -42,13 +42,24 @@ internal sealed class SqliteDatabase : IAsyncDisposable
             new SqliteConnectionStringBuilder { DataSource = fullPath }.ToString();
         this.transactions = transactions;
         CharacterDatabaseSchema.Ensure(this.ConnectionString);
-        if (session is not null) Session = new SqliteSession(this.ConnectionString, session);
+        if ((session ?? DefaultSession) is { } options) Session = SqliteSession.Acquire(this.ConnectionString, options);
     }
+
+    /// <summary>The session used when none is configured; null keeps a connection per use case.</summary>
+    /// <remarks>Lets a test run switch every database in the process to sessions at once.</remarks>
+    internal static SqliteSessionOptions? DefaultSession { get; set; }
 
     /// <summary>The shared writer session every use case runs on, when the database is configured for one.</summary>
     internal SqliteSession? Session { get; }
 
-    public ValueTask DisposeAsync() => Session?.DisposeAsync() ?? ValueTask.CompletedTask;
+    private int disposed;
+
+    /// <summary>Gives back this database's hold on the session; the last holder commits and closes it.</summary>
+    public ValueTask DisposeAsync() =>
+        Interlocked.Exchange(ref disposed, 1) == 0 && Session is { } session ? session.DisposeAsync() : ValueTask.CompletedTask;
+
+    /// <remarks>A container disposed synchronously still has to commit what the session holds.</remarks>
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     internal SqliteWriteBuffer? Buffer { get; private set; }
     internal SqliteWriteBuffer EnableBuffer(TimeProvider clock, bool rooms = false, bool memory = false) =>
@@ -73,7 +84,7 @@ internal sealed class SqliteDatabase : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(read);
         if (this.Participant() is { } ambient)
         {
-            await using var joined = await ambient.CommandAsync(cancellationToken)
+            await using var joined = await ambient.CommandAsync(read.Method, 0, cancellationToken)
                 .ConfigureAwait(false);
             return await read(joined, cancellationToken).ConfigureAwait(false);
         }
@@ -84,7 +95,7 @@ internal sealed class SqliteDatabase : IAsyncDisposable
             await GameplayJob.ReserveWriterAsync(session.Gate, cancellationToken).ConfigureAwait(false);
             try
             {
-                await using var shared = session.Command();
+                await using var shared = session.Rent(read.Method);
                 return await read(shared, cancellationToken).ConfigureAwait(false);
             }
             finally
@@ -114,9 +125,9 @@ internal sealed class SqliteDatabase : IAsyncDisposable
             throw new InvalidOperationException("A read-only query cannot write to the database.");
         if (this.Participant() is { } ambient)
         {
-            using var lease = await ambient.StatementAsync(statement, cancellationToken).ConfigureAwait(false);
-            bind(lease.Command.Parameters);
-            return await run(lease.Command, cancellationToken).ConfigureAwait(false);
+            await using var command = await ambient.StatementAsync(statement, cancellationToken).ConfigureAwait(false);
+            bind(command.Parameters);
+            return await run(command, cancellationToken).ConfigureAwait(false);
         }
         if (write)
             throw new InvalidOperationException(
@@ -127,9 +138,10 @@ internal sealed class SqliteDatabase : IAsyncDisposable
             await GameplayJob.ReserveWriterAsync(session.Gate, cancellationToken).ConfigureAwait(false);
             try
             {
-                using var lease = session.Statement(statement);
-                bind(lease.Command.Parameters);
-                return await run(lease.Command, cancellationToken).ConfigureAwait(false);
+                await using var command = session.Rent(statement, -1);
+                command.CommandText = statement;
+                bind(command.Parameters);
+                return await run(command, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -163,7 +175,7 @@ internal sealed class SqliteDatabase : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 "This database keeps what is written to it past this process, so it is only "
                 + "changed inside a use case.");
-        await using var command = await ambient.CommandAsync(cancellationToken)
+        await using var command = await ambient.CommandAsync(write.Method, 0, cancellationToken)
             .ConfigureAwait(false);
         await write(command, cancellationToken).ConfigureAwait(false);
     }

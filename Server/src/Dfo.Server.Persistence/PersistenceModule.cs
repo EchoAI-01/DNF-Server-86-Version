@@ -94,6 +94,9 @@ public sealed class PersistenceModule : IServerModule
                 IdleCommit = Milliseconds(configuration["Database:SessionIdleCommitMs"], SqliteSessionOptions.Default.IdleCommit),
                 MaxBatch = Milliseconds(configuration["Database:SessionMaxBatchMs"], SqliteSessionOptions.Default.MaxBatch),
                 CheckpointIdle = Milliseconds(configuration["Database:SessionCheckpointIdleMs"], SqliteSessionOptions.Default.CheckpointIdle),
+                CheckpointWalBytes = int.TryParse(configuration["Database:SessionWalLimitMiB"], System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var mib) && mib > 0
+                    ? (long)mib << 20 : SqliteSessionOptions.Default.CheckpointWalBytes,
                 FullSync = bool.TryParse(configuration["Database:SessionFullSync"], out var full) && full,
             }
             : null;

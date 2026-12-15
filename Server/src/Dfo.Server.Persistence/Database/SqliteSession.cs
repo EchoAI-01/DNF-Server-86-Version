@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data;
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 
@@ -8,7 +9,7 @@ namespace Dfo.Server.Persistence.Database;
 /// <param name="IdleCommit">Commit once nothing has used the session for this long.</param>
 /// <param name="MaxBatch">Commit at least this often while changes are pending, however busy the session is.</param>
 /// <param name="CheckpointIdle">Copy the WAL into the database file once nothing was committed for this long.</param>
-/// <param name="CheckpointWalBytes">Copy the WAL even under load once it grows past this size.</param>
+/// <param name="CheckpointWalBytes">Copy the WAL and start it over even under load once it grows past this size.</param>
 /// <param name="FullSync">Sync the WAL on every batch commit instead of only at checkpoints.</param>
 internal sealed record SqliteSessionOptions(
     TimeSpan IdleCommit,
@@ -19,6 +20,9 @@ internal sealed record SqliteSessionOptions(
 {
     public static SqliteSessionOptions Default { get; } = new(
         TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), 256L << 20, FullSync: false);
+
+    /// <summary>The least time between two checkpoints forced by the WAL's size.</summary>
+    public TimeSpan CheckpointInterval { get; init; } = TimeSpan.FromSeconds(2);
 }
 
 /// <summary>
@@ -53,17 +57,19 @@ internal sealed record SqliteSessionOptions(
 /// </remarks>
 internal sealed class SqliteSession : IAsyncDisposable
 {
-    private static readonly ConcurrentDictionary<string, SqliteSession> Open = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, SqliteSession> Open = new(StringComparer.Ordinal);
+    private int owners = 1;
     internal static Action<string, Exception?> OnLost { get; set; } = static (message, cause) =>
         Environment.FailFast("SQLite session lost committed work: " + message, cause);
 
     private const string Savepoint = "dfo_use_case";
     private const int MaxStatements = 2048;
+    private const int DeferredForeignKeys = 10; // SQLITE_DBSTATUS_DEFERRED_FKS
     private readonly SqliteSessionOptions options;
     private readonly string walPath;
     private readonly SqliteConnection connection;
-    private readonly Dictionary<string, Cached> statements = new(StringComparer.Ordinal);
-    private readonly LinkedList<Cached> recency = new();
+    private readonly Dictionary<(object Site, int Line), SessionCommand> statements = new();
+    private readonly LinkedList<SessionCommand> recency = new();
     private readonly SqliteCommand save, release, undo;
     private readonly CancellationTokenSource stopping = new();
     private readonly Task background;
@@ -71,23 +77,55 @@ internal sealed class SqliteSession : IAsyncDisposable
     private long dirtySince;
     private long lastUse = Stopwatch.GetTimestamp();
     private long lastCommit = Stopwatch.GetTimestamp();
-    private bool walDirty;
+    private long commits;
+    // Written only by the background loop: the commit count the last complete checkpoint covered.
+    private long checkpointed;
     private volatile string? lost;
     private bool disposed;
     private object? hookOwner;
+    private readonly string? statementStats, sessionTrace;
+    private readonly List<string> samples = [];
+    private long nextSample = Stopwatch.GetTimestamp();
+    private long lastCheckpoint = Stopwatch.GetTimestamp();
+    private Task? checkpointing;
+    private bool rewinding;
 
-    internal SqliteSession(string connectionString, SqliteSessionOptions options)
+    /// <summary>The session for the file behind <paramref name="connectionString"/>, opening it on first use.</summary>
+    /// <remarks>
+    /// Every database object over one file shares the one session; a second writer connection
+    /// would only wait behind the first one's open transaction.
+    /// </remarks>
+    internal static SqliteSession Acquire(string connectionString, SqliteSessionOptions options)
+    {
+        lock (Open)
+        {
+            if (Open.TryGetValue(connectionString, out var existing))
+            {
+                existing.owners++;
+                return existing;
+            }
+            var session = new SqliteSession(connectionString, options);
+            Open.Add(connectionString, session);
+            return session;
+        }
+    }
+
+    private SqliteSession(string connectionString, SqliteSessionOptions options)
     {
         ConnectionString = connectionString;
         this.options = options;
         walPath = new SqliteConnectionStringBuilder(connectionString).DataSource + "-wal";
         connection = new SqliteConnection(connectionString);
         connection.Open();
+        statementStats = Environment.GetEnvironmentVariable("DFO_SQLITE_STATEMENT_STATS") is { Length: > 0 } stats ? stats : null;
+        sessionTrace = Environment.GetEnvironmentVariable("DFO_SQLITE_SESSION_TRACE") is { Length: > 0 } trace ? trace : null;
+        if (statementStats is not null) connection.Handle!.enable_sqlite3_next_stmt(true);
         using (var pragma = connection.CreateCommand())
         {
             pragma.CommandText = $"""
                 PRAGMA synchronous={(options.FullSync ? "FULL" : "NORMAL")};
                 PRAGMA wal_autocheckpoint=0;
+                PRAGMA journal_size_limit=67108864;
                 PRAGMA cache_size=-262144;
                 PRAGMA temp_store=MEMORY;
                 """;
@@ -96,25 +134,26 @@ internal sealed class SqliteSession : IAsyncDisposable
         save = connection.CreateCommand(); save.CommandText = "SAVEPOINT " + Savepoint + ";";
         release = connection.CreateCommand(); release.CommandText = "RELEASE " + Savepoint + ";";
         undo = connection.CreateCommand(); undo.CommandText = "ROLLBACK TO " + Savepoint + "; RELEASE " + Savepoint + ";";
-        if (!Open.TryAdd(connectionString, this))
-        {
-            connection.Dispose();
-            throw new InvalidOperationException("Only one session may own a database file.");
-        }
-        background = Task.Run(BackgroundAsync);
+        // The loop belongs to the session, not to whichever use case happened to open it.
+        using (ExecutionContext.SuppressFlow())
+            background = Task.Run(BackgroundAsync);
     }
 
     /// <summary>The session that owns the file behind <paramref name="connectionString"/>, if one does.</summary>
-    internal static SqliteSession? For(string connectionString) => Open.GetValueOrDefault(connectionString);
+    internal static SqliteSession? For(string connectionString)
+    {
+        lock (Open) return Open.GetValueOrDefault(connectionString);
+    }
 
     internal string ConnectionString { get; }
     internal SemaphoreSlim Gate { get; } = new(1, 1);
     internal SqliteConnection Connection => connection;
     internal SqliteTransaction? Transaction => outer;
-    internal long Commits { get; private set; }
+    internal long Commits => Volatile.Read(ref commits);
     internal long Released { get; private set; }
     internal long Undone { get; private set; }
     internal long Checkpoints { get; private set; }
+    internal long Rewinds { get; private set; }
     internal long Prepared { get; private set; }
     internal bool HasPendingCommit => Volatile.Read(ref dirtySince) != 0;
 
@@ -127,7 +166,7 @@ internal sealed class SqliteSession : IAsyncDisposable
     }
 
     /// <summary>Starts a use case's savepoint. The caller holds <see cref="Gate"/>.</summary>
-    internal void Enter()
+    internal void Begin()
     {
         ThrowIfLost();
         outer ??= connection.BeginTransaction(deferred: false);
@@ -137,6 +176,17 @@ internal sealed class SqliteSession : IAsyncDisposable
     /// <summary>Keeps everything the use case wrote. The caller holds <see cref="Gate"/>.</summary>
     internal void Release()
     {
+        // A deferred foreign key is checked only when the outer transaction commits, so a use case that left one
+        // unresolved would fail the whole batch. It fails here instead, as its own commit would have, and the
+        // rollback to its savepoint also restores SQLite's count of pending deferred violations.
+        SQLitePCL.raw.sqlite3_db_status(connection.Handle!, DeferredForeignKeys, out var pending, out _, 0);
+        if (pending != 0)
+        {
+            Undo();
+            // The use case's writes are gone, as after a failed commit; the caller must not undo again.
+            throw new SqliteException("SQLite Error 19: 'FOREIGN KEY constraint failed'.", 19, 787);
+        }
+
         // A nested savepoint's release cannot fail on its own. If it does, what the batch holds is unknown.
         try { Run(release); }
         catch (Exception cause) when (lost is null) { Lose("a use case's savepoint could not be released", cause); }
@@ -154,7 +204,22 @@ internal sealed class SqliteSession : IAsyncDisposable
     }
 
     /// <summary>Marks the end of a use of the session, for the idle commit. The caller holds <see cref="Gate"/>.</summary>
-    internal void Left() => Volatile.Write(ref lastUse, Stopwatch.GetTimestamp());
+    internal void Left()
+    {
+        Volatile.Write(ref lastUse, Stopwatch.GetTimestamp());
+        if (dirtySince == 0)
+        {
+            // Only rolled-back use cases ran since the last commit. The open transaction holds nothing, but it
+            // still holds SQLite's write lock against every other connection, so it ends now.
+            if (outer is null) return;
+            try { outer.Rollback(); }
+            catch (Exception cause) when (lost is null) { Lose("an empty batch could not be ended", cause); }
+            outer.Dispose();
+            outer = null;
+        }
+        // A zero batch window commits every use case as it ends: no batching, the file is always current.
+        else if (options.MaxBatch == TimeSpan.Zero) CommitLocked();
+    }
 
     /// <summary>A fresh command inside the session's transaction. The caller holds <see cref="Gate"/>.</summary>
     internal SqliteCommand Command()
@@ -165,41 +230,42 @@ internal sealed class SqliteSession : IAsyncDisposable
         return command;
     }
 
-    /// <summary>A prepared command for <paramref name="statement"/>, with no parameters bound. The caller holds <see cref="Gate"/>.</summary>
-    internal Lease Statement(string statement)
+    /// <summary>
+    /// The command kept for <paramref name="site"/>, inside the session's transaction and with no
+    /// parameters. The caller holds <see cref="Gate"/> and disposes the command, which returns it.
+    /// </summary>
+    /// <remarks>
+    /// A site is one place that issues statements: a statement text, a delegate, or a source line.
+    /// A site almost always issues the same text, and setting the same text again keeps what
+    /// SQLite already prepared, so the statement is compiled once per site rather than per use.
+    /// A site that issues different texts still works; it only prepares each time.
+    /// </remarks>
+    internal SqliteCommand Rent(object site, int line = 0)
     {
         ThrowIfLost();
-        if (statements.TryGetValue(statement, out var cached))
+        if (statements.TryGetValue((site, line), out var cached))
         {
-            if (cached.Busy) return new(this, Command(statement), null);
-            recency.Remove(cached.Node);
-            recency.AddFirst(cached.Node);
+            if (cached.Busy) return Command();
+            recency.Remove(cached.Node!);
+            recency.AddFirst(cached.Node!);
         }
         else
         {
-            cached = new Cached(Command(statement));
+            cached = new SessionCommand(site, line) { Connection = connection };
             cached.Node = recency.AddFirst(cached);
-            statements.Add(statement, cached);
+            statements.Add((site, line), cached);
             Prepared++;
             if (statements.Count > MaxStatements && recency.Last is { Value: { Busy: false } oldest })
             {
                 recency.RemoveLast();
-                statements.Remove(oldest.Command.CommandText);
-                oldest.Command.Dispose();
+                statements.Remove((oldest.Origin, oldest.Line));
+                oldest.Retire();
             }
         }
         cached.Busy = true;
-        cached.Command.Transaction = outer;
-        cached.Command.Parameters.Clear();
-        return new(this, cached.Command, cached);
-    }
-
-    private SqliteCommand Command(string statement)
-    {
-        var command = connection.CreateCommand();
-        command.CommandText = statement;
-        command.Transaction = outer;
-        return command;
+        cached.Transaction = outer;
+        cached.Parameters.Clear();
+        return cached;
     }
 
     /// <summary>
@@ -236,8 +302,7 @@ internal sealed class SqliteSession : IAsyncDisposable
         catch (Exception cause) { Lose("the batch commit failed", cause); throw; }
         outer.Dispose();
         outer = null;
-        Commits++;
-        walDirty = true;
+        Volatile.Write(ref commits, commits + 1);
         Volatile.Write(ref dirtySince, 0);
         Volatile.Write(ref lastCommit, Stopwatch.GetTimestamp());
     }
@@ -281,34 +346,89 @@ internal sealed class SqliteSession : IAsyncDisposable
 
     private async Task BackgroundAsync()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(2));
+        // Batching needs a fine tick; committing per use case only needs the checkpoints.
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.MaxBatch == TimeSpan.Zero ? 100 : 2));
         try
         {
             while (await timer.WaitForNextTickAsync(stopping.Token).ConfigureAwait(false))
             {
-                var since = Volatile.Read(ref dirtySince);
-                if (since != 0)
+                if (sessionTrace is not null && Stopwatch.GetTimestamp() >= nextSample)
                 {
-                    if (Since(Volatile.Read(ref lastUse)) >= options.IdleCommit)
-                    {
-                        if (!Gate.Wait(0)) continue;
-                        try { CommitLocked(); }
-                        finally { Gate.Release(); }
-                    }
-                    else if (Since(since) >= options.MaxBatch)
-                    {
-                        await Gate.WaitAsync(stopping.Token).ConfigureAwait(false);
-                        try { CommitLocked(); }
-                        finally { Gate.Release(); }
-                    }
-                    continue;
+                    nextSample = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
+                    Sample("tick");
                 }
-                if (walDirty && (Since(Volatile.Read(ref lastCommit)) >= options.CheckpointIdle || WalBytes() >= options.CheckpointWalBytes))
-                    Checkpoint("PASSIVE");
+                var since = Volatile.Read(ref dirtySince);
+                if (since != 0 && Since(Volatile.Read(ref lastUse)) >= options.IdleCommit)
+                {
+                    if (Gate.Wait(0))
+                    {
+                        try { CommitLocked(); }
+                        finally { Gate.Release(); }
+                    }
+                }
+                else if (since != 0 && Since(since) >= options.MaxBatch)
+                {
+                    await Gate.WaitAsync(stopping.Token).ConfigureAwait(false);
+                    try { CommitLocked(); }
+                    finally { Gate.Release(); }
+                }
+                // A checkpoint runs beside the loop, so batches keep committing on time while it copies.
+                if (checkpointing is { IsCompleted: false }) continue;
+                if (checkpointing is not null)
+                {
+                    checkpointing = null;
+                    if (rewinding) await FinishRewindAsync().ConfigureAwait(false);
+                    rewinding = false;
+                }
+                // Busy: keep the WAL bounded. Quiet: catch the database file up.
+                else if (Since(lastCheckpoint) >= options.CheckpointInterval && WalBytes() >= options.CheckpointWalBytes)
+                {
+                    rewinding = true;
+                    checkpointing = Task.Run(() => Checkpoint("PASSIVE"));
+                }
+                else if (Volatile.Read(ref dirtySince) == 0 && Commits != checkpointed
+                    && Since(Volatile.Read(ref lastCommit)) >= options.CheckpointIdle)
+                    checkpointing = Task.Run(() => Checkpoint("PASSIVE"));
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception) when (lost is not null) { }
+    }
+
+    /// <remarks>
+    /// A checkpoint alongside a writer that never stops can copy only what was committed when it
+    /// started, so it never catches up, and SQLite starts the WAL over only after a complete one.
+    /// Under a long spike the WAL would grow without bound. So most of it is copied while use
+    /// cases keep running, and the rest here, between two batches, with the gate held: nothing can
+    /// be added, the checkpoint completes, and the next batch writes from the start of the WAL.
+    /// The pause lasts as long as copying what was committed during the first pass.
+    /// </remarks>
+    private async Task FinishRewindAsync()
+    {
+        await Gate.WaitAsync(stopping.Token).ConfigureAwait(false);
+        var paused = Stopwatch.GetTimestamp();
+        try
+        {
+            CommitLocked();
+            Checkpoint("PASSIVE");
+            Rewinds++;
+        }
+        finally { Gate.Release(); }
+        if (sessionTrace is not null) Sample("rewind:" + (long)Since(paused).TotalMilliseconds);
+    }
+
+    // Diagnostics: one line per quarter second, to see batches grow under load and drain afterwards.
+    private void Sample(string what)
+    {
+        var since = Volatile.Read(ref dirtySince);
+        samples.Add(string.Join('\t', DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), what, Commits, Released, Undone,
+            Checkpoints, since == 0 ? 0 : (long)Since(since).TotalMilliseconds, WalBytes(), DatabaseBytes()));
+    }
+
+    private long DatabaseBytes()
+    {
+        try { return new FileInfo(walPath[..^4]).Length; }
+        catch (IOException) { return 0; }
     }
 
     private long WalBytes()
@@ -319,6 +439,9 @@ internal sealed class SqliteSession : IAsyncDisposable
 
     private void Checkpoint(string mode)
     {
+        lastCheckpoint = Stopwatch.GetTimestamp();
+        // A batch that commits while the checkpoint runs may or may not be in it; it counts as not.
+        var through = Commits;
         try
         {
             using var checkpointer = new SqliteConnection(ConnectionString);
@@ -328,7 +451,7 @@ internal sealed class SqliteSession : IAsyncDisposable
             using var reader = command.ExecuteReader();
             // busy, log frames, checkpointed frames
             if (reader.Read() && reader.GetInt32(0) == 0 && reader.GetInt64(1) == reader.GetInt64(2))
-                walDirty = Volatile.Read(ref dirtySince) != 0;
+                checkpointed = through;
             Checkpoints++;
         }
         catch (SqliteException) { }
@@ -336,44 +459,86 @@ internal sealed class SqliteSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (disposed) return;
+        lock (Open)
+        {
+            if (disposed || --owners > 0) return;
+            Open.Remove(ConnectionString);
+        }
         stopping.Cancel();
         try { await background.ConfigureAwait(false); } catch (Exception) { }
+        if (checkpointing is not null) await checkpointing.ConfigureAwait(false);
         await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
             if (lost is null && outer is not null) CommitLocked();
             disposed = true;
-            foreach (var cached in statements.Values) cached.Command.Dispose();
+            if (statementStats is not null) WriteStatementStats(statementStats);
+            foreach (var cached in statements.Values) cached.Retire();
             statements.Clear();
             save.Dispose(); release.Dispose(); undo.Dispose();
             outer?.Dispose();
             outer = null;
             if (hookOwner is not null) SQLitePCL.raw.sqlite3_update_hook(connection.Handle, (SQLitePCL.delegate_update)null!, null);
             connection.Dispose();
-            Open.TryRemove(new KeyValuePair<string, SqliteSession>(ConnectionString, this));
         }
         finally { Gate.Release(); }
         if (lost is null) Checkpoint("TRUNCATE");
+        if (sessionTrace is not null)
+        {
+            Sample("disposed");
+            try { File.WriteAllLines(sessionTrace, samples); } catch (IOException) { }
+        }
         stopping.Dispose();
     }
 
-    private sealed class Cached(SqliteCommand command)
+    /// <summary>A command that goes back to the session's cache when disposed instead of finalizing its statements.</summary>
+    // Diagnostics: how often each prepared statement ran and how much work SQLite did for it.
+    private void WriteStatementStats(string path)
     {
-        public SqliteCommand Command { get; } = command;
-        public bool Busy;
-        public LinkedListNode<Cached> Node = null!;
+        try
+        {
+            using var file = new StreamWriter(path);
+            file.WriteLine("runs\tvm_steps\tfullscan_steps\tsorts\tautoindex\tsql");
+            for (var stmt = SQLitePCL.raw.sqlite3_next_stmt(connection.Handle, null); stmt is not null && !stmt.IsInvalid;
+                 stmt = SQLitePCL.raw.sqlite3_next_stmt(connection.Handle, stmt))
+            {
+                int Status(int op) => SQLitePCL.raw.sqlite3_stmt_status(stmt, op, 0);
+                var sql = SQLitePCL.raw.sqlite3_sql(stmt).utf8_to_string()?.ReplaceLineEndings(" ") ?? "";
+                file.WriteLine($"{Status(6)}\t{Status(4)}\t{Status(1)}\t{Status(2)}\t{Status(3)}\t{sql}");
+            }
+        }
+        catch (Exception) { }
     }
 
-    /// <summary>A command borrowed from the statement cache; disposing returns it.</summary>
-    internal readonly struct Lease(SqliteSession session, SqliteCommand command, object? cached) : IDisposable
+    private sealed class SessionCommand(object site, int line) : SqliteCommand
     {
-        public SqliteCommand Command => command;
-        public void Dispose()
+        private SqliteDataReader? last;
+        private bool retired;
+        public object Origin { get; } = site;
+        public int Line { get; } = line;
+        public bool Busy;
+        public LinkedListNode<SessionCommand>? Node;
+
+        public override SqliteDataReader ExecuteReader(CommandBehavior behavior) => last = base.ExecuteReader(behavior);
+
+        public void Retire()
         {
-            if (cached is Cached entry) entry.Busy = false;
-            else command.Dispose();
-            _ = session;
+            retired = true;
+            Dispose();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (retired || !disposing)
+            {
+                base.Dispose(disposing);
+                return;
+            }
+            // A reader left open would keep its statement running, and SQLite refuses to commit
+            // a transaction with a statement still running.
+            if (last is { IsClosed: false } open) open.Dispose();
+            last = null;
+            Busy = false;
         }
     }
 }

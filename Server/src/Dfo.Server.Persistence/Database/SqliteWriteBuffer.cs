@@ -15,7 +15,8 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
     bool memory = false) : IBufferedPersistence, IRoomWriteBuffer, IKillMemory
 {
     // On a session the writer is the session's gate: every SQLite write already takes turns there.
-    internal SemaphoreSlim? Writer { get; } = rooms ? database.Session?.Gate ?? new(1, 1) : null;
+    // Some executor tests build a buffer without a database.
+    internal SemaphoreSlim? Writer { get; } = rooms ? database?.Session?.Gate ?? new(1, 1) : null;
     internal bool MemoryEnabled => memory;
     private long revision;
     internal long Revision => Volatile.Read(ref revision);
@@ -172,17 +173,20 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
             if (take) await GameplayJob.ReserveWriterAsync(session.Gate, ct).ConfigureAwait(false);
             try
             {
-                session.Enter();
-                var kept = false;
+                session.Begin();
                 try
                 {
                     using var shared = session.Command();
                     foreach (var batch in work)
                         await batch.WriteAsync(shared, ct).ConfigureAwait(false);
-                    session.Release();
-                    kept = true;
                 }
-                finally { if (!kept) session.Undo(); }
+                catch
+                {
+                    session.Undo();
+                    throw;
+                }
+                // A release that fails has already taken back its writes.
+                session.Release();
                 foreach (var batch in work) Remove(batch);
             }
             finally

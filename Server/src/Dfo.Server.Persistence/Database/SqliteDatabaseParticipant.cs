@@ -112,10 +112,16 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
     /// stop everyone else from writing for as long as it ran. Deferred takes only what each
     /// statement needs, so a use case that never writes never blocks a use case that does.
     /// </remarks>
-    internal async ValueTask<SqliteCommand> CommandAsync(CancellationToken cancellationToken)
+    internal ValueTask<SqliteCommand> CommandAsync(CancellationToken cancellationToken,
+        [System.Runtime.CompilerServices.CallerFilePath] string site = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) =>
+        this.CommandAsync(site, line, cancellationToken);
+
+    /// <summary>A command for the statements issued from <paramref name="site"/>; reused per site on a session.</summary>
+    internal async ValueTask<SqliteCommand> CommandAsync(object site, int line, CancellationToken cancellationToken)
     {
         var link = await this.OpenAsync(cancellationToken).ConfigureAwait(false);
-        if (session is not null) return session.Command();
+        if (session is not null) return session.Rent(site, line);
         this.pending ??= link.BeginTransaction(deferred: true);
         var command = link.CreateCommand();
         command.Transaction = this.pending;
@@ -123,19 +129,14 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
     }
 
     /// <summary>
-    /// A prepared command for <paramref name="statement"/> inside this use case's transaction. On a
-    /// session the command comes from its statement cache and goes back when the lease is disposed.
+    /// A command for <paramref name="statement"/> inside this use case's transaction. On a session
+    /// it comes prepared from the session's cache and goes back when disposed.
     /// </summary>
-    internal async ValueTask<SqliteSession.Lease> StatementAsync(string statement, CancellationToken cancellationToken)
+    internal async ValueTask<SqliteCommand> StatementAsync(string statement, CancellationToken cancellationToken)
     {
-        if (session is null)
-        {
-            var command = await this.CommandAsync(cancellationToken).ConfigureAwait(false);
-            command.CommandText = statement;
-            return new(null!, command, null);
-        }
-        await this.OpenAsync(cancellationToken).ConfigureAwait(false);
-        return session.Statement(statement);
+        var command = await this.CommandAsync(statement, -1, cancellationToken).ConfigureAwait(false);
+        command.CommandText = statement;
+        return command;
     }
 
     /// <summary>After a failed statement on the session: fail-stop if SQLite dropped the whole batch.</summary>
@@ -153,7 +154,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         {
             if (!readOnly)
             {
-                session.Enter();
+                session.Begin();
                 saved = true;
             }
             if (buffer?.MemoryEnabled == true)
@@ -320,8 +321,8 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             if (reserved)
             {
                 reserved = false;
-                session?.Left();
-                Gate!.Release();
+                try { session?.Left(); }
+                finally { Gate!.Release(); }
             }
         }
         if (operationFailure is not null)
