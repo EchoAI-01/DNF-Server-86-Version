@@ -119,6 +119,7 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
             // A job that never ends cannot be interrupted, and the loop is stuck behind it, so the
             // disposer refuses whatever is still queued itself.
             abandoned = true;
+            workers?.AbandonPending();
             AbandonQueued(cause: null);
             Log(LogLevel.Warning, null, "The gameplay executor did not drain within {Timeout}; queued work is abandoned",
                 DisposeTimeout);

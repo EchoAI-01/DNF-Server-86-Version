@@ -1274,6 +1274,10 @@ internal sealed partial class PvpRoomDomainService(
             var wake = false;
             lock (owner.gate)
             {
+                // A room edit rebuilds every seat, even when nobody moved. Publish only the final
+                // membership so a ready flag or score change cannot invalidate an input ticket.
+                var routing = Execution.OwnershipChanges.Current;
+                HashSet<CharacterId>? affected = routing is not null && rooms.Count != 0 ? [] : null;
                 if (queue is { } staged) owner.matchmakingQueue = staged.After;
                 foreach (var (id, (before, _)) in rooms)
                     if (before is not null)
@@ -1281,7 +1285,7 @@ internal sealed partial class PvpRoomDomainService(
                             if (owner.seated.GetValueOrDefault(member.CharacterId) == id)
                             {
                                 owner.seated.Remove(member.CharacterId);
-                                Execution.OwnershipChanges.Current?.Duel(member.CharacterId, null);
+                                affected?.Add(member.CharacterId);
                             }
                 foreach (var (id, (before, after)) in rooms)
                 {
@@ -1292,11 +1296,14 @@ internal sealed partial class PvpRoomDomainService(
                         foreach (var (_, member) in after.Snapshot.Members)
                         {
                             owner.seated[member.CharacterId] = id;
-                            Execution.OwnershipChanges.Current?.Duel(member.CharacterId, id.Value);
+                            affected?.Add(member.CharacterId);
                         }
                     }
                     wake |= Sooner(owner.DueOf(before?.Snapshot), owner.DueOf(after?.Snapshot));
                 }
+                if (affected is not null)
+                    foreach (var character in affected)
+                        routing!.Duel(character, owner.seated.TryGetValue(character, out var seat) ? seat.Value : null);
                 foreach (var (id, (before, after)) in conclusions)
                 {
                     if (after is null) owner.conclusions.Remove(id);

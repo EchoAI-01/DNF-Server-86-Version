@@ -11,7 +11,7 @@ internal enum SceneKind { Town, Dungeon, IllusionTower, BossTower, Duel }
 internal readonly record struct GameplayScene(SceneKind Kind, Guid Instance);
 
 internal sealed record GameplayOwner(SelectedSessionIdentity Session, GameplayScene Scene, long Generation,
-    bool Advanced = false);
+    long Previous = 0, bool Advanced = false);
 
 /// <summary>
 /// Only the admission loop can give an exclusive job the right to replace this directory.
@@ -67,13 +67,14 @@ internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwne
     private readonly GameplayOwnership.Snapshot before = initial;
     private GameplayOwnership.Snapshot next = initial;
     private bool finished;
+    private Exception? violation;
     internal bool StaleInput { get; init; }
     internal long Transfers => next.Generation - before.Generation;
 
     private void DemandExclusive()
     {
         if (!exclusive || finished)
-            throw new InvalidOperationException("An ownership transition requires an exclusive gameplay job.");
+            throw violation ??= new InvalidOperationException("An ownership transition requires an exclusive gameplay job.");
     }
 
     internal void Channel(int port, int channel)
@@ -131,7 +132,7 @@ internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwne
         var generation = checked(next.Generation + 1);
         next = next with
         {
-            Connections = next.Connections.SetItem(id, new(prior.Session, scene, generation)),
+            Connections = next.Connections.SetItem(id, new(prior.Session, scene, generation, prior.Generation)),
             Generation = generation
         };
     }
@@ -156,6 +157,9 @@ internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwne
 
     internal void Publish()
     {
+        // An unexpected membership mutation can already have changed a shared index. Stop admission
+        // even if a handler swallowed the guard exception rather than run with a stale directory.
+        if (violation is not null) throw violation;
         if (ReferenceEquals(before, next)) return;
         Take();
         Accept();

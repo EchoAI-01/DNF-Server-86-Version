@@ -53,6 +53,24 @@ public sealed partial class GameplayExecutor
         private readonly Lane[] lanes = Enumerable.Range(0, 1 + layout.Towns + layout.Rooms)
             .Select(_ => new Lane()).ToArray();
         private Task writer = Task.CompletedTask;
+        private volatile Job? admitting;
+
+        // Disposal can time out while a lane is waiting for another writer or for a stuck body.
+        // Reject the queued callers immediately. A body that has already started keeps its result.
+        internal void AbandonPending()
+        {
+            admitting?.Abandon(null);
+            foreach (var lane in lanes)
+            {
+                lane.Waiting?.Abandon(null);
+                while (lane.Queue.Reader.TryRead(out var pending))
+                {
+                    pending.Abandon(null);
+                    pending.Finished!.TrySetResult();
+                }
+            }
+        }
+
         private int active;
         internal int Peak;
         private long transfers;
@@ -67,6 +85,7 @@ public sealed partial class GameplayExecutor
             {
                 await foreach (var job in input.ReadAllAsync().ConfigureAwait(false))
                 {
+                    admitting = job;
                     if (executor.abandoned) { job.Abandon(null); continue; }
                     try
                     {
@@ -79,7 +98,8 @@ public sealed partial class GameplayExecutor
                         // Let the existing no-run EPLP rules handle it, never a newer run or selection.
                         if (job.Stale && job.Access == GameplayAccess.ReturnConfirmation
                             && job.Ticket is { Scene.Kind: not SceneKind.Town and not SceneKind.Duel } old
-                            && owner is { Scene.Kind: SceneKind.Town } && owner.Session == old.Session)
+                            && owner is { Scene.Kind: SceneKind.Town } && owner.Session == old.Session
+                            && owner.Previous == old.Generation)
                         {
                             job.Stale = false;
                             lateReturns++;
@@ -94,6 +114,7 @@ public sealed partial class GameplayExecutor
                         job.Exclusive = access == GameplayAccess.Exclusive;
                         if (job.Exclusive)
                             foreach (var other in lanes) await other.Tail.ConfigureAwait(false);
+                        if (executor.abandoned) { job.Abandon(null); continue; }
                         if (job.Stale) stale++;
                         job.DependsOn = access == GameplayAccess.CombatWrite ? writer : Task.CompletedTask;
                         if (index == 0)
@@ -107,6 +128,7 @@ public sealed partial class GameplayExecutor
                         if (access == GameplayAccess.CombatWrite) writer = end.Task;
                         if (!lane.Queue.Writer.TryWrite(job))
                             throw new InvalidOperationException("Gameplay worker closed during admission.");
+                        if (executor.abandoned) job.Abandon(null);
                         // A transition may change any participant's route. Resolve the next input only after it publishes.
                         if (job.Exclusive) await end.Task.ConfigureAwait(false);
                     }
@@ -115,6 +137,7 @@ public sealed partial class GameplayExecutor
                         job.Abandon(error);
                         throw;
                     }
+                    finally { admitting = null; }
                 }
             }
             finally
@@ -134,6 +157,8 @@ public sealed partial class GameplayExecutor
             {
                 try
                 {
+                    lane.Waiting = job;
+                    if (executor.abandoned) { job.Abandon(null); continue; }
                     await job.DependsOn.ConfigureAwait(false);
                     if (executor.abandoned) { job.Abandon(null); continue; }
                     var count = Interlocked.Increment(ref active);
@@ -153,7 +178,7 @@ public sealed partial class GameplayExecutor
                     job.Abandon(error);
                     executor.Log(LogLevel.Critical, error, "A gameplay worker failed");
                 }
-                finally { job.Finished!.TrySetResult(); }
+                finally { lane.Waiting = null; job.Finished!.TrySetResult(); }
             }
         }
 
@@ -176,7 +201,8 @@ public sealed partial class GameplayExecutor
         {
             internal readonly System.Threading.Channels.Channel<Job> Queue =
                 System.Threading.Channels.Channel.CreateUnbounded<Job>(new UnboundedChannelOptions
-                { SingleReader = true, SingleWriter = true, AllowSynchronousContinuations = false });
+                { SingleReader = false, SingleWriter = true, AllowSynchronousContinuations = false });
+            internal volatile Job? Waiting;
             internal Task Tail = Task.CompletedTask;
             internal long Jobs, Eligible;
             internal double QueueMs, BodyMs;

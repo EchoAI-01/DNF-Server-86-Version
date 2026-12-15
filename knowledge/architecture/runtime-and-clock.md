@@ -47,7 +47,7 @@ updated: 2026-12-13
 
 # 宿主运行时、执行器、时钟与周期规范
 
-规范 `Dfo.Server.Host` 的单进程组件装配、启动与频道目录、`GameplayExecutor` 串行执行与显式工作单元、领域事件与通知投影、统一时间与 06:00 游戏日切、每日补给/初始化配置及登录会话生命周期。
+规范 `Dfo.Server.Host` 的单进程组件装配、启动与频道目录、`GameplayExecutor` 的作业调度与显式工作单元、领域事件与通知投影、统一时间与 06:00 游戏日切、每日补给/初始化配置及登录会话生命周期。
 
 ## 一、单进程组件组合与启动生命周期
 
@@ -77,12 +77,22 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 
 ## 二、单一玩法执行器、事务与出站
 
-### 单一 FIFO 执行器（`GameplayExecutor`）
+### 统一调度入口（`GameplayExecutor`）
 
-- **唯一队列**：进程内只有一个单消费者 FIFO `GameplayExecutor`，按序逐个执行作业。生产者（薄 handler、定时源、事件订阅循环、HTTP/GM 路由、启动服务）只负责组装纯数据输入、经 `CommandBus.SendAsync`（协议）或 `SendInternalAsync`（带 `InternalCommandOrigin` 的内部命令）提交并等待。
+- **默认调度**。进程内共用一个 `GameplayExecutor`，默认由单消费者按 FIFO 逐个执行作业。生产者（薄 handler、定时源、事件订阅循环、HTTP/GM 路由、启动服务）只负责组装纯数据输入、经 `CommandBus.SendAsync`（协议）或 `SendInternalAsync`（带 `InternalCommandOrigin` 的内部命令）提交并等待。
 - **禁止自建玩法锁**：串行完全由执行器保证（`LockRemovalSourceTests` 守卫）。执行器外开启写单元、登记发件箱或调用玩法写入口会立即抛 `GameplayOffExecutorException`；执行器内再次入队并等待抛 `GameplaySelfWaitException`。
 - **请求上下文与调用链**：`CommandExecutionContext.Request` 仅属于本次作业（封闭状态：`ProtocolNonEffect` / `ProtocolEffectRejected` / `ProtocolEffectSelected` / `TrustedInternal`），严禁经 DI/静态/AsyncLocal 取回请求权限。调用深度上限 `GameplayCallDepth.Limit = 32`，超限拒入队并记录完整调用链。
 - **口令哈希隔离**：密码哈希只经 `PasswordComputationLimiter` 在执行器外计算，结果作为作业输入传入。
+
+### 可选的频道和房间分流
+
+`Gameplay:Partitioned` 默认为 false。开启时 `Gameplay:TownWorkers` 默认 2，`Gameplay:RoomWorkers` 默认 4，各允许 1 到 64。与 `Database:BufferedWrites` 同时开启会拒绝启动。修改数量前须正常停服。每条队列只有一个异步消费者，工作线程可以在异步等待后改变。所有队列共享原有作业边界、取消机制与事务规则。
+
+- `GameplayWorkers` 在统一入口依次决定归属。城镇按监听端口已解析的频道号取模，映射未登记时用监听端口。战斗按整场实例 GUID 的哈希取模，身份还包含玩法种类。换图保留归属。决斗使用房间 GUID。无游戏连接的事件、定时器和管理任务默认在全局入口独占执行。有连接的独占作业仍按当前归属排队。
+- `GameplayAccess` 默认独占，调度器等所有已发作业完成才开始独占业务，直至该作业退出才处理新输入。仅城镇移动、已换图的普通地下城加载完成以及地下城击杀和拾取有并行许可。击杀与拾取共用一个写入顺序，可以与其他队列的本地操作重叠。首次加载涉及公会等事务，仍独占。新增并行许可前必须核查共享容器、投影、出站、跨角色影响和失败路径。
+- 选角绑定、精确离开、副本参与和决斗座位变化只在实际应用时登记到当前作业。`GameplayOwnership` 在发件箱交付前冻结旧写入权并一次接受整批，两个动作之间没有异步等待。转移的内容是不可变路由和代次，原有角色、物品和事务对象不跨作业复制。换房只改变普通图加载资格。提交后的投影失败仍需更新归属。并行作业意外修改归属时停止接收新作业，禁止继续使用可能过期的目录。
+- 协议输入在入队时捕获代次。迟到的旧移动丢弃。同一选角会话从副本回到城镇后的离场确认交给原 EPLP 规则。其余过期输入经作业失败路径关闭来源连接，禁止在新场景重放。断线、顶替和可靠事件继续走有序独占入口，按精确会话复核。
+- 停服时先排空入口，再等待分区退出。Information 日志中 `Gameplay partitions` 给出总作业数、允许并行数、同时在执行中的作业峰值、归属版本变化、过期输入、迟到回城确认及各队列累计时间。队列计数依次为全局、城镇、房间，场景计数依次为城镇、普通副本参与、幻影塔、领主塔、决斗。峰值包含异步等待，不能解读为 CPU 核心利用数。验证依据见[任务契约](../../Document/tasks/room-ownership/TaskContract.md)。
 
 ### 显式工作单元与领域事务
 

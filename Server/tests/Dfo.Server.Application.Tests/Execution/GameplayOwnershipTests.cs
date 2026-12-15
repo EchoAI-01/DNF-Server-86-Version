@@ -1,6 +1,8 @@
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Abstractions.Sessions;
+using Dfo.Server.Abstractions.Pvp;
+using Dfo.Server.Application.Tests.Pvp;
 using Dfo.Server.Application.Activities;
 using Dfo.Server.Application.World;
 using Dfo.Server.Testing;
@@ -122,7 +124,12 @@ public sealed class GameplayOwnershipTests
         duel.Duel(Alice.CharacterId, First);
         duel.Duel(Bob.CharacterId, First);
         duel.Publish();
-        Assert.Equal(SceneKind.Duel, world.Capture(Alice.ConnectionId)!.Scene.Kind);
+        var seat = world.Capture(Alice.ConnectionId)!;
+        Assert.Equal(SceneKind.Duel, seat.Scene.Kind);
+        var ready = world.Begin(true);
+        ready.Duel(Alice.CharacterId, First);
+        ready.Publish();
+        Assert.True(world.IsCurrent(seat));
         Assert.Equal(Lane(Alice), Lane(Bob));
         Assert.NotEqual(Lane(Alice), Lane(Carl));
     }
@@ -280,6 +287,87 @@ public sealed class GameplayOwnershipTests
         Assert.False(another.IsCompleted);
         release.SetResult();
         await Task.WhenAll(writer, another).WaitAsync(ExecutionTest.Patience);
+    }
+
+    [Fact]
+    public async Task ForcedStopRejectsBothTheLaneBacklogAndTheGlobalJobWaitingForIt()
+    {
+        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(), Layout)
+            { DisposeTimeout = TimeSpan.FromMilliseconds(100) };
+        World(executor.Ownership);
+        var running = Signal();
+        var release = Signal();
+        var blocked = Run(executor, Alice, GameplayAccess.TownStep, async _ =>
+        {
+            running.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+        });
+        await running.Task.WaitAsync(ExecutionTest.Patience);
+        var queued = Run(executor, Bob, GameplayAccess.TownStep, _ => throw new InvalidOperationException());
+        var global = Run(executor, Carl, GameplayAccess.Exclusive, _ => throw new InvalidOperationException());
+        try
+        {
+            await executor.DisposeAsync();
+            await Assert.ThrowsAsync<GameplayExecutorStoppedException>(() => queued.WaitAsync(ExecutionTest.Patience));
+            await Assert.ThrowsAsync<GameplayExecutorStoppedException>(() => global.WaitAsync(ExecutionTest.Patience));
+        }
+        finally { release.TrySetResult(); }
+        await Task.WhenAll(blocked, executor.Completion).WaitAsync(ExecutionTest.Patience);
+    }
+
+    [Fact]
+    public async Task UnexpectedTransferFromAParallelJobStopsAdmissionEvenIfTheGuardIsCaught()
+    {
+        await using var executor = Start();
+        World(executor.Ownership);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(executor, Alice, GameplayAccess.TownStep, _ =>
+        {
+            Assert.Throws<InvalidOperationException>(() => OwnershipChanges.Current!.Release(Alice));
+            return ValueTask.CompletedTask;
+        }));
+        await executor.Completion.WaitAsync(ExecutionTest.Patience);
+        await Assert.ThrowsAsync<GameplayExecutorStoppedException>(() =>
+            Run(executor, Alice, GameplayAccess.Exclusive, _ => ValueTask.CompletedTask));
+    }
+
+    [Fact]
+    public async Task ActualDuelSeatCommitTransfersTheGuestButReadyDoesNotRevokeEitherTicket()
+    {
+        var scope = TestRequired.TransactionScope();
+        var fixture = new PvpRoomFixture(scope);
+        var host = fixture.Join(1);
+        var guest = fixture.Join(2);
+        await using var executor = Start();
+        var world = executor.Ownership!;
+        var start = world.Begin(true);
+        start.Bind(host);
+        start.Bind(guest);
+        start.Publish();
+        await Run(executor, host, GameplayAccess.Exclusive, async ct =>
+        {
+            await using var tx = scope.Begin();
+            Assert.IsType<PvpRoomOutcome.Changed>(await fixture.Rooms.CreateAsync(PvpRoomFixture.Creation(host), ct));
+            await tx.CommitAsync(ct);
+        });
+        var hostTicket = world.Capture(host.ConnectionId)!;
+        var room = fixture.Rooms.FindSeated(host.CharacterId)!;
+        Assert.Equal(room.Id.Value, hostTicket.Scene.Instance);
+        await Run(executor, guest, GameplayAccess.Exclusive, async ct =>
+        {
+            await using var tx = scope.Begin();
+            Assert.IsType<PvpRoomOutcome.Changed>(await fixture.Rooms.EnterAsync(guest, room.Number, null, ct));
+            await tx.CommitAsync(ct);
+        });
+        var guestTicket = world.Capture(guest.ConnectionId)!;
+        Assert.Equal(hostTicket.Scene, guestTicket.Scene);
+        await Run(executor, guest, GameplayAccess.Exclusive, async ct =>
+        {
+            await using var tx = scope.Begin();
+            Assert.IsType<PvpRoomOutcome.Changed>(await fixture.Rooms.SetReadyAsync(guest, true, ct));
+            await tx.CommitAsync(ct);
+        });
+        Assert.True(world.IsCurrent(hostTicket));
+        Assert.True(world.IsCurrent(guestTicket));
     }
 
     [Fact]
