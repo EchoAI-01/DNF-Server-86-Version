@@ -250,6 +250,8 @@ public sealed class GameplayWriteEntryTableTests
         ["StreetAssaultResultNotices.Put(SelectedSessionIdentity, String)"] = W,
         ["StreetAssaultResultNotices.Take(SelectedSessionIdentity)"] = W,
 
+        ["OnlineCharacterLocationDomainService.Dfo.Server.Application.World.ITownPartyLeaderIndex.LeadersIn(TownAreaKey)"] = R,
+        ["OnlineCharacterLocationDomainService.Dfo.Server.Application.World.ITownPartyLeaderIndex.SetLeader(CharacterId, Boolean)"] = W,
         ["QuestOfferDomainService.ReadAvailableAsync(WorldContentSubject, CancellationToken)"] = W,
         ["QuestOfferDomainService.RemoveOnCommit(CharacterId, QuestDefinition)"] = W,
         ["SelectedSessionBindings.Bind(NetworkConnectionContext, SelectedSessionIdentity)"] = W,

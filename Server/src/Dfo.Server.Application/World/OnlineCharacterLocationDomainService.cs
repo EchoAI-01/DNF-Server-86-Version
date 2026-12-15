@@ -46,6 +46,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
 
     void ITownPartyLeaderIndex.SetLeader(CharacterId characterId, bool leader)
     {
+        GameplayWriteAssertion.Writing(nameof(OnlineCharacterLocationDomainService) + "." + nameof(ITownPartyLeaderIndex.SetLeader));
         lock (sync)
         {
             if (leader) partyLeaders.Add(characterId);
