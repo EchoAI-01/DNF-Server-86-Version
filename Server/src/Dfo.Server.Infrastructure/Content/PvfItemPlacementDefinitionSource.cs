@@ -84,6 +84,8 @@ internal sealed class PvfItemPlacementDefinitionSource(
                 {
                     WorldClass = metadata.WorldClass,
                     ItemId = itemId,
+                    ArtifactDurability = metadata.ItemKind == 6
+                        ? PvfEquipmentDurability.Read(archive, _equipment, itemId) : null,
                     Lifetime = PvfItemLifetimeReader.Read(archive, _stackables.TryGetValue(itemId, out var stack)
                         ? "stackable/" + stack.RelativePath : "equipment/" + _equipment[itemId]),
                 };

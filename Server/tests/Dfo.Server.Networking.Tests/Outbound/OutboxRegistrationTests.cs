@@ -196,6 +196,30 @@ public sealed class OutboxRegistrationTests
         public ServerMessageType MessageType => default;
     }
 
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 4)]
+    public async Task Broadcast_reuse_is_opt_in_and_limited_to_one_projection_and_job(bool share, int expected)
+    {
+        var connections = new FixedConnections();
+        var a = connections.Add("a");
+        var b = connections.Add("b");
+        var encoder = new TextEncoder { ShareBroadcastFrames = share };
+        await using var host = new OutboxRegistrationHost(connections, encoder);
+        var motion = new BroadcastMessages([new Text("step")]);
+        await host.RunAsync(async () =>
+        {
+            await host.Sender.SendBatchAsync(a, motion, default);
+            await host.Sender.SendBatchAsync(b, motion, default);
+            await host.Sender.SendBatchAsync(b, new BroadcastMessages([new Text("arrive")]), default);
+        });
+        await host.RunAsync(() => host.Sender.SendBatchAsync(b, motion, default).AsTask());
+        Assert.Equal(expected, encoder.Batches);
+        Assert.Equal([a, b, b, b], host.Entries.Select(entry => entry.Connection));
+        Assert.Equal(["step", "step", "arrive", "step"],
+            host.Entries.Select(entry => System.Text.Encoding.UTF8.GetString(entry.Frames.Span)));
+    }
+
     private sealed class TextEncoder : IOutboundMessageEncoder
     {
         public byte[] EncodeMessage(NetworkConnectionContext connection, IServerNetworkMessage message) =>
@@ -203,8 +227,14 @@ public sealed class OutboxRegistrationTests
                 ? throw new InvalidDataException("cannot encode")
                 : System.Text.Encoding.UTF8.GetBytes(((Text)message).Value);
 
-        public byte[] EncodeBatch(NetworkConnectionContext connection, IReadOnlyList<IServerNetworkMessage> messages) =>
-            [.. messages.SelectMany(message => EncodeMessage(connection, message))];
+        public bool ShareBroadcastFrames { get; init; }
+        public int Batches { get; private set; }
+
+        public byte[] EncodeBatch(NetworkConnectionContext connection, IReadOnlyList<IServerNetworkMessage> messages)
+        {
+            Batches++;
+            return [.. messages.SelectMany(message => EncodeMessage(connection, message))];
+        }
     }
 }
 

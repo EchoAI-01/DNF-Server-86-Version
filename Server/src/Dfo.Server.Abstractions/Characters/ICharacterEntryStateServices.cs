@@ -80,6 +80,10 @@ public interface IDungeonPersistentEffectRecoveryRepository
 
 public interface IExpertSkillContractReconciliationRepository
 {
+    /// <summary>Conservative unless the account can rule out expired early-learning benefits.</summary>
+    ValueTask<bool> MayNeedReconciliationAsync(AccountId accountId, IReadOnlySet<int> overSkillPremiumTypes,
+        CancellationToken cancellationToken) => ValueTask.FromResult(true);
+
     ValueTask<bool> ReconcileAsync(AccountId accountId, CharacterId characterId,
         IReadOnlySet<int> overSkillPremiumTypes,
         IReadOnlyDictionary<int, Dfo.Server.Abstractions.Content.SkillPointCostDefinition> definitions,

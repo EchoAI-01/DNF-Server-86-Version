@@ -21,6 +21,10 @@ internal sealed class ExpertSkillContractReconciliationService(
     ICharacterSkillTable skills,
     IExpertSkillContractRuleService rules) : IExpertSkillContractReconciliationRepository
 {
+    public ValueTask<bool> MayNeedReconciliationAsync(AccountId accountId, IReadOnlySet<int> overSkillPremiumTypes,
+        CancellationToken cancellationToken) =>
+        ExpertSkillContract.RequiresReconciliationAsync(premiums, accountId, overSkillPremiumTypes, cancellationToken);
+
     public async ValueTask<bool> ReconcileAsync(
         AccountId accountId,
         CharacterId characterId,

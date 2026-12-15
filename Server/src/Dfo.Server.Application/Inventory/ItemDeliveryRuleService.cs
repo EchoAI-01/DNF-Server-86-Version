@@ -17,7 +17,9 @@ internal sealed class ItemDeliveryRuleService(IItemPlacementRuleService placemen
             ?? throw new InvalidDataException($"Unknown reward {itemId}.");
         var value = new ItemSnapshot { ItemId = itemId, LegacyKind = p.ItemKind, Type = p.Traits,
             IsPile = p.WorldClass == ItemWorldClass.Interchangeable, Count = 1 };
-        if (p.WorldClass == ItemWorldClass.Equipment)
+        if (p is { WorldClass: ItemWorldClass.Equipment, ItemKind: 6, ArtifactDurability: { } durability })
+            value = value with { Durability = durability };
+        else if (p.WorldClass == ItemWorldClass.Equipment)
         {
             var definition = await equipment.GetEquipmentAsync(itemId, ct).ConfigureAwait(false)
                 ?? throw new InvalidDataException($"Unknown equipment reward {itemId}.");

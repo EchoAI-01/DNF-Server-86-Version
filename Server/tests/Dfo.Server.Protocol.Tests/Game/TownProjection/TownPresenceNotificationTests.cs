@@ -76,6 +76,25 @@ public sealed class TownPresenceNotificationTests
     }
 
     [Fact]
+    public async Task A_selection_only_publishes_the_arriving_actor_to_existing_sessions()
+    {
+        var source = SelectCharacterPayloadTestData.CreateComplete();
+        var newcomer = Participant(source, new CharacterId(60), x: 100, mood: 4);
+        var whole = new TownPresenceSynchronizationState(1, 2, newcomer, [Participant(source, new CharacterId(61), x: 300)]);
+        var notice = new TownParticipantPublished(whole) { Kind = TownArrivalKind.CharacterEntry };
+        var handler = new TownParticipantPublishedHandler(NoStreetAssaultFlags(), TestRequired.DisabledPublicUpgrade);
+        var frames = await handler.ComposeAsync(new(new(61), new("Game:61")), notice, default);
+        Assert.Same(frames, await handler.ComposeAsync(new(new(62), new("Game:62")), notice, default));
+        Assert.Collection(frames,
+            frame => Assert.IsType<CurrentUserStateMessage>(frame),
+            frame => Assert.IsType<TownReadyStateMessage>(frame),
+            frame => Assert.IsType<UserVisibilityMessage>(frame),
+            frame => Assert.IsType<UserAreaNotification>(frame),
+            frame => Assert.IsType<CurrentUserStateMessage>(frame));
+        Assert.Single(TownPresenceMessages.ForNewcomer(whole).OfType<AreaUsersNotification>());
+    }
+
+    [Fact]
     public void Both_sides_receive_the_other_characters_active_mood_after_the_area_roster()
     {
         var source = SelectCharacterPayloadTestData.CreateComplete();
@@ -146,6 +165,8 @@ public sealed class TownPresenceNotificationTests
         Assert.Equal((short)456, message.Y);
         Assert.Equal((byte)5, message.Direction);
         Assert.Equal((ushort)104, message.Trailer);
+        Assert.True(message.IsObserverMotion);
+        Assert.False(new UserPositionNotification(60, 123, 456, 5, 104).IsObserverMotion);
     }
 
     [Fact]

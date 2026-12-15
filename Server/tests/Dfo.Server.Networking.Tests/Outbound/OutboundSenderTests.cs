@@ -13,6 +13,46 @@ public sealed class OutboundSenderTests
     private readonly FakeTransport transport = new();
     private readonly RecordingObserver observer = new();
 
+    private sealed record Motion(bool IsObserverMotion = true) : IObserverMotion
+    {
+        public Dfo.Server.Data.Networking.ServerMessageType MessageType => default;
+    }
+
+    [Fact]
+    public async Task Only_adjacent_observer_frames_share_a_write_and_every_entry_is_reported()
+    {
+        var a = Context("a");
+        var connection = transport.Add(a);
+        await using var sender = Sender(transport, observer);
+        var first = OutboundEntry.Batch(a, [new Motion()], [65]);
+        var second = OutboundEntry.Batch(a, [new Motion()], [66]);
+        var self = OutboundEntry.Batch(a, [new Motion(false)], [67]);
+        var grouped = first.InGroup(new(new OutboundOrderGroup("step"), 1), OutboundDelivery.Required);
+        Assert.False(grouped.CanBatch);
+        sender.Submit([first, second, self, grouped, OutboundEntry.Close(a)]);
+        await observer.WaitForAsync(5);
+        Assert.Equal(["AB", "C", "A"], connection.Sent);
+        Assert.Equal(OutboundOutcome.Delivered, observer.OutcomeOf(first));
+        Assert.Equal(OutboundOutcome.Delivered, observer.OutcomeOf(second));
+        Assert.Equal(OutboundOutcome.Closed, observer.Reports.Last().Outcome);
+    }
+
+    [Fact]
+    public async Task Observer_window_flushes_without_more_traffic_and_never_uses_a_replacement()
+    {
+        var a = Context("a");
+        var b = Context("a");
+        var connection = transport.Add(b);
+        await using var sender = Sender(transport, observer);
+        var stale = OutboundEntry.Batch(a, [new Motion()], [65]);
+        var live = OutboundEntry.Batch(b, [new Motion()], [66]);
+        sender.Submit([stale, live]);
+        await observer.WaitForAsync(2);
+        Assert.Equal(["B"], connection.Sent);
+        Assert.Equal(OutboundOutcome.Stale, observer.OutcomeOf(stale));
+        Assert.Equal(OutboundOutcome.Delivered, observer.OutcomeOf(live));
+    }
+
     [Fact]
     public async Task One_connection_receives_its_entries_in_submission_order()
     {

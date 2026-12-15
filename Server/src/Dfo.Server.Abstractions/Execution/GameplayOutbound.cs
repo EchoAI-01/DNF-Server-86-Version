@@ -74,6 +74,7 @@ public sealed class OutboundEntry
         Delivery = delivery;
         Order = order;
         IsClose = isClose;
+        CanBatch = order is null && messages is [IObserverMotion { IsObserverMotion: true }];
     }
 
     public NetworkConnectionContext Connection { get; }
@@ -86,6 +87,9 @@ public sealed class OutboundEntry
     public OutboundDelivery Delivery { get; }
 
     public OutboundOrder? Order { get; }
+
+    /// <summary>Only adjacent observer updates on this exact connection may share a transport write.</summary>
+    public bool CanBatch { get; }
 
     public bool IsClose { get; }
 
@@ -145,6 +149,9 @@ public sealed class OutboundEntry
 /// </summary>
 public interface IOutboundMessageEncoder
 {
+    /// <summary>True only when broadcast encoding depends on endpoint kind alone.</summary>
+    bool ShareBroadcastFrames => false;
+
     /// <summary>One message, as a single send of it: a refusal names the message and the connection's endpoint.</summary>
     byte[] EncodeMessage(NetworkConnectionContext connection, IServerNetworkMessage message);
 
@@ -224,3 +231,13 @@ public interface IOutboundDeliveryObserver
     /// <summary>The sender closed <paramref name="connection"/> because of a failure (not a close request).</summary>
     void OnConnectionFailed(NetworkConnectionContext connection, OutboundOutcome reason);
 }
+
+/// <summary>Only remote movement can wait briefly. Self confirmations and actions stay immediate.</summary>
+public interface IObserverMotion : IServerNetworkMessage
+{
+    bool IsObserverMotion { get; }
+}
+
+/// <summary>Immutable messages identical for every observer of one projection.</summary>
+public sealed class BroadcastMessages(IEnumerable<IServerNetworkMessage> messages)
+    : System.Collections.ObjectModel.ReadOnlyCollection<IServerNetworkMessage>(messages.ToArray());

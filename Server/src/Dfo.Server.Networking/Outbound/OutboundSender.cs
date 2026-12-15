@@ -90,15 +90,48 @@ internal sealed class OutboundSender : IOutboundSender, IAsyncDisposable, IDispo
             return Task.Run(work);
     }
 
+    // One timer for all observers. Keep one outstanding read when the timer wins. Check the
+    // deadline even with continuous input, and flush before any other entry for the same session.
+    private const int MotionWindowMilliseconds = 24;
+    private const int MaxMotionFrames = 32;
+
     private async Task AdmitAsync()
     {
-        await foreach (var batch in submissions.Reader.ReadAllAsync().ConfigureAwait(false))
+        var staged = new Dictionary<NetworkConnectionContext, List<OutboundEntry>>(ReferenceEqualityComparer.Instance);
+        Task? timer = null;
+        Task<bool>? available = null;
+        while (true)
         {
+            available ??= submissions.Reader.WaitToReadAsync().AsTask();
+            if (staged.Count > 0)
+            {
+                timer ??= Task.Delay(MotionWindowMilliseconds);
+                if (timer.IsCompleted || await Task.WhenAny(available, timer).ConfigureAwait(false) == timer)
+                {
+                    FlushAll();
+                    timer = null;
+                    continue;
+                }
+            }
+            if (!await available.ConfigureAwait(false)) break;
+            available = null;
+            if (!submissions.Reader.TryRead(out var batch)) continue;
             foreach (var entry in batch)
             {
                 try
                 {
-                    Admit(entry);
+                    if (entry.CanBatch)
+                    {
+                        if (!staged.TryGetValue(entry.Connection, out var list))
+                            staged.Add(entry.Connection, list = []);
+                        list.Add(entry);
+                        if (list.Count == MaxMotionFrames) Flush(entry.Connection);
+                    }
+                    else
+                    {
+                        Flush(entry.Connection);
+                        Admit(entry);
+                    }
                 }
                 catch (Exception error)
                 {
@@ -106,9 +139,21 @@ internal sealed class OutboundSender : IOutboundSender, IAsyncDisposable, IDispo
                 }
             }
         }
+        FlushAll();
+
+        void FlushAll()
+        {
+            foreach (var entries in staged.Values) Admit(entries[0], entries);
+            staged.Clear();
+        }
+
+        void Flush(NetworkConnectionContext context)
+        {
+            if (staged.Remove(context, out var list)) Admit(list[0], list);
+        }
     }
 
-    private void Admit(OutboundEntry entry)
+    private void Admit(OutboundEntry entry, List<OutboundEntry>? batch = null)
     {
         Item? predecessor = null;
         if (entry.Order is { } order)
@@ -118,7 +163,19 @@ internal sealed class OutboundSender : IOutboundSender, IAsyncDisposable, IDispo
         }
 
         var queue = queues.GetValue(entry.Connection, context => new ConnectionQueue(this, context));
-        var item = new Item(entry, queue, predecessor, entry.Frames);
+        var frames = entry.Frames;
+        if (batch is { Count: > 1 })
+        {
+            var bytes = new byte[batch.Sum(e => e.Frames.Length)];
+            var offset = 0;
+            foreach (var e in batch)
+            {
+                e.Frames.Span.CopyTo(bytes.AsSpan(offset));
+                offset += e.Frames.Length;
+            }
+            frames = bytes;
+        }
+        var item = new Item(entry, queue, predecessor, frames) { Batch = batch };
         if (entry.Order is { } admitted)
             groups.GetOrCreateValue(admitted.Group).LastAdmitted = item;
         queue.Enqueue(item);
@@ -298,7 +355,16 @@ internal sealed class OutboundSender : IOutboundSender, IAsyncDisposable, IDispo
             else
                 logger.Log(level, error, "Outbound entry for {ConnectionId}: {Outcome}", item.Entry.Connection.ConnectionId, outcome);
         }
-        var report = new OutboundDeliveryReport(item.Entry, outcome, error);
+        if (item.Batch is { } batch)
+        {
+            foreach (var entry in batch) Report(entry, outcome, error);
+        }
+        else Report(item.Entry, outcome, error);
+    }
+
+    private void Report(OutboundEntry entry, OutboundOutcome outcome, Exception? error)
+    {
+        var report = new OutboundDeliveryReport(entry, outcome, error);
         foreach (var observer in observers)
         {
             try
@@ -332,6 +398,9 @@ internal sealed class OutboundSender : IOutboundSender, IAsyncDisposable, IDispo
             Length = frames.Length;
             Settled = predecessor is null ? Done.Task : Task.WhenAll(predecessor.Settled, Done.Task);
         }
+
+        // Only unordered updates can share completion. Retain the original per-entry reports.
+        public IReadOnlyList<OutboundEntry>? Batch { get; init; }
 
         public OutboundEntry Entry { get; }
 

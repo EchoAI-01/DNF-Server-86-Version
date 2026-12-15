@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Notifications;
 using Dfo.Server.Abstractions.Pvp;
 using Dfo.Server.Abstractions.World;
@@ -10,7 +11,7 @@ using Dfo.Server.Protocol.Game.StreetAssault;
 
 namespace Dfo.Server.Protocol.Game.TownProjection;
 
-internal enum TownArrivalKind { Reconcile, AreaTransfer, DungeonReturn }
+internal enum TownArrivalKind { Reconcile, AreaTransfer, DungeonReturn, CharacterEntry }
 
 /// <summary>A character has become visible in the recipients' town area.</summary>
 public sealed record TownParticipantPublished(TownPresenceSynchronizationState State)
@@ -56,37 +57,53 @@ internal sealed class TownParticipantPublishedHandler(IStreetAssaultTownObservat
     IPublicUpgradeRoomDomainService publicUpgrade)
     : INotificationHandler<TownParticipantPublished>
 {
+    private TownParticipantPublished? last;
+    private BroadcastMessages? delta;
+
     public ValueTask<IReadOnlyList<IServerNetworkMessage>> ComposeAsync(
         NotificationRecipient recipient,
         TownParticipantPublished notification,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
+        // A delta contains only the arriving actor. Roster reconciliation is recipient-specific.
+        if (notification.Kind != TownArrivalKind.Reconcile)
+        {
+            if (!ReferenceEquals(last, notification))
+            {
+                delta = new(TownPresenceMessages.ForExistingCharacter(notification.State, recipient.CharacterId, includeRoster: false));
+                last = notification;
+            }
+            return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(delta!);
+        }
         var messages = TownPresenceMessages.ForExistingCharacter(notification.State, recipient.CharacterId,
-            includeRoster: notification.Kind == TownArrivalKind.Reconcile && !TownPresenceMessages.IsInPublicUpgrade(publicUpgrade, recipient));
+            includeRoster: !TownPresenceMessages.IsInPublicUpgrade(publicUpgrade, recipient));
         return ValueTask.FromResult(TownPresenceMessages.PreserveObservedFighters(observation, recipient, messages));
     }
 }
 
 public sealed class TownPositionChangedHandler : INotificationHandler<TownPositionChanged>
 {
+    private TownPositionChanged? last;
+    private BroadcastMessages? updates;
+
     public ValueTask<IReadOnlyList<IServerNetworkMessage>> ComposeAsync(
         NotificationRecipient recipient,
         TownPositionChanged notification,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
-        if (notification.MonsterAction is { } action)
-            return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(
-                [new UserStateMotionNotification(notification.WireUserId, notification.X, notification.Y,
-                    notification.Direction, notification.Trailer, action)]);
-        return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(
-            [new UserPositionNotification(
-                notification.WireUserId,
-                notification.X,
-                notification.Y,
-                notification.Direction,
-                notification.Trailer)]);
+        if (!ReferenceEquals(last, notification))
+        {
+            IServerNetworkMessage message = notification.MonsterAction is { } action
+                ? new UserStateMotionNotification(notification.WireUserId, notification.X, notification.Y,
+                    notification.Direction, notification.Trailer, action)
+                : new UserPositionNotification(notification.WireUserId, notification.X, notification.Y,
+                    notification.Direction, notification.Trailer) { IsObserverMotion = true };
+            updates = new([message]);
+            last = notification;
+        }
+        return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(updates!);
     }
 }
 
