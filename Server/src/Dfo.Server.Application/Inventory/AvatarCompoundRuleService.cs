@@ -58,30 +58,41 @@ internal sealed class AvatarCompoundRuleService(IAvatarCompoundDefinitionSource 
         AvatarCompoundPlusInput input, CancellationToken ct)
     {
         if (await content.ConverterAsync(job, converterId, ct).ConfigureAwait(false) is not AbsoluteBindCubeDefinition converter)
-            return new(AvatarCompoundRejection.MissingMaterial);
+            return new(AvatarCompoundRejection.MissingMaterial) { Detail = "ConverterNotAbsoluteBindCube" };
 
         var jobFamily = CharacterJobFamilies.Resolve(job);
         var target = await content.ItemAsync(input.TargetItemId, ct).ConfigureAwait(false);
-        if (target is not { Grade: 3, Permanent: true } || !Usable(target)
-            || input.Ability > byte.MaxValue || !Ability(target, input.Ability))
-            return new(AvatarCompoundRejection.InvalidChoice);
+        if (target is not { Grade: 3, Permanent: true })
+            return new(AvatarCompoundRejection.InvalidChoice) { Detail = "TargetNotRarePermanent" };
+        if (!AllowsJob(target))
+            return new(AvatarCompoundRejection.InvalidChoice) { Detail = "TargetJobMismatch" };
+        if (input.Ability > byte.MaxValue || !Ability(target, input.Ability))
+            return new(AvatarCompoundRejection.InvalidChoice) { Detail = "TargetAbilityInvalid" };
 
         if (!converter.Targets.TryGetValue(jobFamily, out var targets)
             || !targets.TryGetValue(target.EquipmentType, out var itemId) || target.ItemId != itemId)
-            return new(AvatarCompoundRejection.InvalidChoice);
+            return new(AvatarCompoundRejection.InvalidChoice) { Detail = "TargetNotInRecipe" };
 
         foreach (var ingredient in input.Ingredients)
         {
             var item = await content.ItemAsync(ingredient.ItemId, ct).ConfigureAwait(false);
-            if (item is null || item.Grade != converter.IngredientGrade || item.EquipmentType != target.EquipmentType || !Usable(item))
-                return new(AvatarCompoundRejection.InvalidAvatar);
+            if (item is null)
+                return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientUnknown" };
+            if (item.Grade != converter.IngredientGrade)
+                return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientGradeMismatch" };
+            if (item.EquipmentType != target.EquipmentType)
+                return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientPartMismatch" };
+            if (!AllowsJob(item))
+                return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientJobMismatch" };
             if (!item.Permanent)
-                return new(AvatarCompoundRejection.UnsupportedLifetime);
+                return new(AvatarCompoundRejection.UnsupportedLifetime) { Detail = "IngredientNotPermanent" };
         }
         return new(AvatarCompoundRejection.None, [Create(target, (byte)input.Ability)], MaterialCount: converter.ConsumeCount);
 
-        bool Usable(AvatarCompoundItemDefinition item) => level >= item.MinimumLevel
-            && item.Jobs.IsValid && item.Jobs.Allows(jobFamily);
+        // Bind Plus validates the converter item's own [minimum level]/[usable job] via ItemUse;
+        // A21 UI (0x005BCE80, case 0x53 at 0x01F1883E) and PVF grade-2/3 avatars do not gate
+        // synthesis by the avatar's wear [minimum level] (commonly 30 on lv1-usable cubes).
+        bool AllowsJob(AvatarCompoundItemDefinition item) => item.Jobs.IsValid && item.Jobs.Allows(jobFamily);
     }
 
     private static bool Ability(AvatarCompoundItemDefinition item, int ability) =>

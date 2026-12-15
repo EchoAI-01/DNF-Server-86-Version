@@ -13,6 +13,7 @@ using Dfo.Server.Data.Networking;
 using Dfo.Server.Infrastructure.Content;
 using Dfo.Server.Protocol.Game.AvatarCompound;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Dfo.Server.Testing;
 
 namespace Dfo.Server.Application.Tests.Inventory;
@@ -180,6 +181,220 @@ public sealed class AvatarCompoundTests
         await EffectRequestTransport.SendRaw(f, request.Metadata, body);
         Assert.Equal(1, f.Count(converter));
         Assert.Equal(1, f.Count(target));
+    }
+
+    private sealed class CapturedLogs : ILoggerProvider
+    {
+        public List<(string Category, LogLevel Level, string Message)> Entries { get; } = [];
+        public ILogger CreateLogger(string categoryName) => new Sink(this, categoryName);
+        public void Dispose() { }
+        private sealed class Sink(CapturedLogs owner, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                => owner.Entries.Add((category, logLevel, formatter(state, exception)));
+        }
+    }
+
+    private static byte[] BuildBindPlusBody(short converterMainSlot, int targetItemId, ushort ability, int[] ingredients)
+    {
+        var body = new byte[145];
+        BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(14), converterMainSlot);
+        body[16] = 0;
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(17), targetItemId);
+        BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(21), ability);
+        BinaryPrimitives.WriteUInt16LittleEndian(body.AsSpan(23), (ushort)ingredients.Length);
+        for (var i = 0; i < ingredients.Length; i++)
+        {
+            var offset = 25 + 6 * i;
+            BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(offset), (short)i);
+            BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(offset + 2), ingredients[i]);
+        }
+        return body;
+    }
+
+    [SkippableTheory]
+    [InlineData(10007246, false, 101550582, 29)]
+    [InlineData(10007247, true, 101550582, 86)]
+    [InlineData(10007847, false, 101550582, 86)]
+    [InlineData(10007848, false, 101550582, 86)]
+    [InlineData(10007849, false, 101550582, 86)]
+    [InlineData(10007850, false, 101550582, 86)]
+    [InlineData(10008906, false, 101550582, 86)]
+    [InlineData(10008907, false, 101550582, 86)]
+    [InlineData(10008908, false, 101550582, 86)]
+    [InlineData(10008909, false, 101550582, 86)]
+    public async Task Knight_is_refused_for_legacy_bind_plus_cubes_0_to_8_with_structured_log(
+        int converter, bool normalIngredients, int target, byte level)
+    {
+        var logs = new CapturedLogs();
+        using var f = Fixture(configure: s => s.AddSingleton<ILoggerProvider>(logs));
+        f.Sql("UPDATE characters SET job=12");
+        f.SetLevel(level);
+        int[] materials = normalIngredients
+            ? [413550006, 413550006, 413550007, 413550007, 413550008, 413550008, 413550009, 413550009]
+            : [413550010, 413550010, 413550011, 413550011, 413550012, 413550012, 413550013, 413550013];
+        await f.Seed(65, converter, 2);
+        for (var i = 0; i < materials.Length; i++)
+            await f.SeedCore(i, StackableItemCore.Create(8, materials[i], 20000 + i), InventoryContainerType.Avatar);
+
+        var body = BuildBindPlusBody(65, target, 1, materials);
+        await EffectRequestTransport.SendRaw(f, new(1, 0x447, 0, 11), body);
+
+        Assert.Equal(new byte[] { 0, 0x16 }, Assert.Single(Bodies(f)));
+        Assert.Equal(2, f.Count(converter));
+        Assert.Equal(8, materials.Distinct().Sum(f.Count));
+        Assert.Equal(0, f.Count(target));
+
+        var entry = Assert.Single(logs.Entries,
+            e => e.Category.EndsWith(nameof(GameAvatarCompoundPlusCommandHandler), StringComparison.Ordinal)
+                && e.Message.Contains("Bind Plus rejected", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Contains($"character={f.Session.CharacterId}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("job=12", entry.Message, StringComparison.Ordinal);
+        Assert.Contains($"level={level}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains($"converter={converter}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains($"target={target}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("reason=InvalidChoice", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("detail=ConverterUse:JobMismatch", entry.Message, StringComparison.Ordinal);
+    }
+
+    [SkippableTheory]
+    [InlineData(490703713, 29, 413550024, false, 1)]
+    [InlineData(490703713, 30, 413550024, false, 1)]
+    [InlineData(490703714, 29, 413550025, false, 1)]
+    [InlineData(490704258, 29, 413550035, false, 1)]
+    [InlineData(490704259, 30, 413550036, false, 1)]
+    [InlineData(490703713, 29, 413500023, true, 0)]
+    [InlineData(490704258, 29, 413500033, true, 0)]
+    public async Task Knight_succeeds_for_bind_plus_cubes_9_to_12_at_level_29_and_30(
+        int converter, byte level, int target, bool coat, ushort ability)
+    {
+        using var f = Fixture();
+        f.Sql("UPDATE characters SET job=12");
+        f.SetLevel(level);
+        int[] materials = coat
+            ? [413500010, 413500010, 413500011, 413500011, 413500012, 413500012, 413500013, 413500013]
+            : [413550010, 413550010, 413550011, 413550011, 413550012, 413550012, 413550013, 413550013];
+        await f.Seed(65, converter, 2);
+        for (var i = 0; i < materials.Length; i++)
+            await f.SeedCore(i, StackableItemCore.Create(8, materials[i], 30000 + i), InventoryContainerType.Avatar);
+
+        var body = BuildBindPlusBody(65, target, ability, materials);
+        var metadata = new GameMessageMetadata(1, 0x447, 0, 12);
+        await EffectRequestTransport.SendRaw(f, metadata, body);
+
+        var encoded = Bodies(f).ToArray();
+        Assert.Equal(3, encoded.Length);
+        var success = encoded[0];
+        Assert.Equal(55, success.Length);
+        Assert.Equal(1, success[0]);
+        Assert.Equal(target, BinaryPrimitives.ReadInt32LittleEndian(success.AsSpan(7)));
+        Assert.Equal(ability, BinaryPrimitives.ReadUInt16LittleEndian(success.AsSpan(11)));
+        Assert.Equal(1, f.Count(converter));
+        Assert.Equal(0, materials.Distinct().Sum(f.Count));
+        Assert.Equal(1, f.Count(target));
+
+        await EffectRequestTransport.SendRaw(f, metadata, body);
+        Assert.Equal(1, f.Count(converter));
+        Assert.Equal(1, f.Count(target));
+    }
+
+    [SkippableTheory]
+    [InlineData("mixedJobMaterial", 490703713, 413550024, "InvalidAvatar", "IngredientJobMismatch")]
+    [InlineData("wrongRecipeTarget", 490703713, 413550035, "InvalidChoice", "TargetNotInRecipe")]
+    [InlineData("otherJobTarget", 490703713, 101550601, "InvalidChoice", "TargetJobMismatch")]
+    public async Task Knight_bind_plus_rejects_invalid_materials_or_target_with_structured_log(
+        string scenario, int converter, int target, string expectedReason, string expectedDetail)
+    {
+        var logs = new CapturedLogs();
+        using var f = Fixture(configure: s => s.AddSingleton<ILoggerProvider>(logs));
+        f.Sql("UPDATE characters SET job=12");
+        f.SetLevel(30);
+        int[] materials = [413550010, 413550010, 413550011, 413550011, 413550012, 413550012, 413550013,
+            scenario == "mixedJobMaterial" ? 101550513 : 413550013];
+        await f.Seed(65, converter, 2);
+        for (var i = 0; i < materials.Length; i++)
+            await f.SeedCore(i, StackableItemCore.Create(8, materials[i], 40000 + i), InventoryContainerType.Avatar);
+
+        var body = BuildBindPlusBody(65, target, 1, materials);
+        await EffectRequestTransport.SendRaw(f, new(1, 0x447, 0, 13), body);
+
+        Assert.Equal(new byte[] { 0, 0x16 }, Assert.Single(Bodies(f)));
+        Assert.Equal(2, f.Count(converter));
+        Assert.Equal(8, materials.Distinct().Sum(f.Count));
+        Assert.Equal(0, f.Count(target));
+
+        var entry = Assert.Single(logs.Entries,
+            e => e.Category.EndsWith(nameof(GameAvatarCompoundPlusCommandHandler), StringComparison.Ordinal)
+                && e.Message.Contains("Bind Plus rejected", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Contains("job=12", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("level=30", entry.Message, StringComparison.Ordinal);
+        Assert.Contains($"converter={converter}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains($"target={target}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains($"reason={expectedReason}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains($"detail={expectedDetail}", entry.Message, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public async Task Bind_plus_malformed_payload_logs_warning_and_refuses()
+    {
+        var logs = new CapturedLogs();
+        using var f = Fixture(configure: s => s.AddSingleton<ILoggerProvider>(logs));
+        f.Sql("UPDATE characters SET job=12");
+        f.SetLevel(30);
+
+        await EffectRequestTransport.SendRaw(f, new(1, 0x447, 0, 14), new byte[12]);
+
+        Assert.Equal(new byte[] { 0, 0x16 }, Assert.Single(Bodies(f)));
+        var entry = Assert.Single(logs.Entries,
+            e => e.Category.EndsWith(nameof(GameAvatarCompoundPlusCommandHandler), StringComparison.Ordinal)
+                && e.Message.Contains("Bind Plus rejected", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains($"character={f.Session.CharacterId}", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("reason=InvalidRequest", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("detail=MalformedPayload", entry.Message, StringComparison.Ordinal);
+    }
+
+    [SkippableTheory]
+    [InlineData(29, false)]
+    [InlineData(80, false)]
+    [InlineData(80, true)]
+    public async Task Gunner_bind_plus_regression_covers_success_and_cross_job_refusal(byte level, bool mixKnightMaterial)
+    {
+        var logs = new CapturedLogs();
+        using var f = Fixture(configure: s => s.AddSingleton<ILoggerProvider>(logs));
+        f.Sql("UPDATE characters SET job=2");
+        f.SetLevel(level);
+        int[] materials = [47087, 47087, 47088, 47088, 47089, 47089, 47090, mixKnightMaterial ? 413550010 : 47090];
+        await f.Seed(65, 490703713, 2);
+        for (var i = 0; i < materials.Length; i++)
+            await f.SeedCore(i, StackableItemCore.Create(8, materials[i], 50000 + i), InventoryContainerType.Avatar);
+
+        var body = BuildBindPlusBody(65, 104550591, 1, materials);
+        await EffectRequestTransport.SendRaw(f, new(1, 0x447, 0, 15), body);
+
+        if (mixKnightMaterial)
+        {
+            Assert.Equal(new byte[] { 0, 0x16 }, Assert.Single(Bodies(f)));
+            Assert.Equal(2, f.Count(490703713));
+            Assert.Equal(0, f.Count(104550591));
+            var entry = Assert.Single(logs.Entries,
+                e => e.Category.EndsWith(nameof(GameAvatarCompoundPlusCommandHandler), StringComparison.Ordinal)
+                    && e.Message.Contains("Bind Plus rejected", StringComparison.Ordinal));
+            Assert.Contains("job=2", entry.Message, StringComparison.Ordinal);
+            Assert.Contains("reason=InvalidAvatar", entry.Message, StringComparison.Ordinal);
+            Assert.Contains("detail=IngredientJobMismatch", entry.Message, StringComparison.Ordinal);
+            return;
+        }
+
+        var encoded = Bodies(f).ToArray();
+        Assert.Equal(3, encoded.Length);
+        Assert.Equal(55, encoded[0].Length);
+        Assert.Equal(1, f.Count(490703713));
+        Assert.Equal(1, f.Count(104550591));
     }
 
     [SkippableTheory]
