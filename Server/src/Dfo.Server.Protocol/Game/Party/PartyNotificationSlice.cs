@@ -361,8 +361,12 @@ internal static class PartyNotificationProjection
         NotificationRecipient recipient,
         CharacterId characterId,
         ISelectedSessionDomainService sessions) =>
-        sessions.TryGetInWorld(characterId, out var session)
-        && recipient.CharacterId == characterId
+        recipient.CharacterId == characterId && IsCurrent(recipient, sessions);
+
+    public static bool IsCurrent(
+        NotificationRecipient recipient,
+        ISelectedSessionDomainService sessions) =>
+        sessions.TryGetInWorld(recipient.CharacterId, out var session)
         && recipient.ConnectionId == session.ConnectionId;
 
     public static bool IsExactMember(
@@ -438,22 +442,15 @@ public sealed class PartyRosterChangedHandler(ISelectedSessionDomainService sess
         PartyRosterChanged notification,
         CancellationToken cancellationToken)
     {
-        if (notification.Snapshot is { } snapshot)
-        {
-            var refreshExact = notification.ExactAudience.Any(characterId =>
-                PartyNotificationProjection.IsExact(recipient, characterId, sessions));
-            return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(
-                refreshExact
-                    ? [PartyRosterMessage.Refresh(snapshot)]
-                    : []);
-        }
-
-        if (notification.ClearPartyId is not { } partyId)
+        if (!notification.ExactAudience.Contains(recipient.CharacterId)
+            || !PartyNotificationProjection.IsCurrent(recipient, sessions))
             return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>([]);
-        var clearExact = notification.ExactAudience.Any(characterId =>
-            PartyNotificationProjection.IsExact(recipient, characterId, sessions));
+
+        if (notification.Snapshot is { } snapshot)
+            return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>([PartyRosterMessage.Refresh(snapshot)]);
+
         return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(
-            clearExact ? [PartyRosterMessage.Clear(partyId)] : []);
+            notification.ClearPartyId is { } partyId ? [PartyRosterMessage.Clear(partyId)] : []);
     }
 }
 

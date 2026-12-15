@@ -1092,6 +1092,34 @@ public sealed class PartyNotificationTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Roster_projection_only_checks_the_recipient_in_a_shared_audience(bool clear)
+    {
+        var sessions = new SessionDirectory(Inviter, Invitee, Observer);
+        var handler = new PartyRosterChangedHandler(sessions);
+        var recipient = new NotificationRecipient(Observer.CharacterId, Observer.ConnectionId);
+        var snapshot = Snapshot();
+        ImmutableArray<CharacterId> audience = [Inviter.CharacterId, Observer.CharacterId];
+        var notification = clear
+            ? PartyRosterChanged.Clear(audience, snapshot.PartyId)
+            : PartyRosterChanged.Refresh(snapshot, audience);
+
+        Assert.Single(await handler.ComposeAsync(recipient, notification, CancellationToken.None));
+        Assert.Empty(await handler.ComposeAsync(
+            new NotificationRecipient(Invitee.CharacterId, Invitee.ConnectionId),
+            notification, CancellationToken.None));
+
+        sessions.Select(Observer with
+        {
+            ConnectionId = new NetworkConnectionId("new-observer"),
+            ConnectionGeneration = 2,
+        });
+        Assert.Empty(await handler.ComposeAsync(recipient, notification, CancellationToken.None));
+        Assert.All(sessions.WorldLookups, id => Assert.Equal(Observer.CharacterId, id));
+    }
+
     [Fact]
     public async Task Notification_handlers_project_only_to_the_exact_snapshot_sessions()
     {
@@ -1326,10 +1354,13 @@ public sealed class PartyNotificationTests
         bool Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService.IsSelected(
             Dfo.Server.Data.World.SelectedSessionIdentity session) =>
             ((Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService)this).StandingOf(session) is { ConnectionRevoked: false };
+        public System.Collections.Concurrent.ConcurrentQueue<CharacterId> WorldLookups { get; } = new();
+
         bool Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService.TryGetInWorld(
             Dfo.Server.Data.Characters.CharacterId characterId,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Dfo.Server.Data.World.SelectedSessionIdentity? session)
         {
+            WorldLookups.Enqueue(characterId);
             session = ((Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService)this).FindByCharacter(characterId);
             if (session is not null && !((Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService)this).IsInWorld(session)) session = null;
             return session is not null;
