@@ -316,7 +316,7 @@ public sealed class TownProjectionHandlerTests
                     "notify:PublicUpgradeArrival",
                     "notify:TownParticipantTransferred",
                     "notify:TownParticipantPublished",
-                    "party:62",
+                    // Only the newcomer needs the destination directory.
                     "party:60",
                     "party-move:60@10:3:6",
                 ],

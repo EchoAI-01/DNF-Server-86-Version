@@ -635,6 +635,32 @@ public sealed class PartyServiceTests
     }
 
     [Fact]
+    public void DirectoryFollowsVisibilityAndDisbandEvenWhenTheAreaKeyDoesNotChange()
+    {
+        TestGameplay.Run(() =>
+        {
+            var areas = new OnlineCharacterLocationDomainService();
+            var service = new PartyService(new StubPartyMemberStatusDomainService(),
+                new PartyModeRuleService(), TimeProvider.System, EmptyPartyMemberSessionEndpointSource.Instance, areas);
+            var scope = new PartyDirectoryScope(11, 1, 1);
+            var session = SelectedSessionIdentity.Create(
+                new AccountId(1), new CharacterId(1), new NetworkConnectionId("leader"), 1, 10011);
+            var area = new TownAreaKey(11, 1, 1);
+            var position = new CharacterPositionState(1, 1, 0, 0, 0);
+            areas.Begin(session, area, position, sharesTownPresence: true);
+            Create(service, 1, scope, DirectorySettings(PartyCategory.Story, 10));
+            var party = Assert.Single(service.Query(new(scope)));
+
+            areas.Transfer(session, area, position, sharesTownPresence: false);
+            Assert.Empty(service.Query(new(scope)));
+            areas.Transfer(session, area, position, sharesTownPresence: true);
+            Assert.Equal(party.Generation, Assert.Single(service.Query(new(scope))).Generation);
+            Assert.True(service.LeaveParty(session.CharacterId).Succeeded);
+            Assert.Empty(service.Query(new(scope)));
+        });
+    }
+
+    [Fact]
     public void PrivateGatesStayOutOfTheDirectoryWhileSharedNormalAndDungeonGatesAreVisible()
     {
         TestGameplay.Run(() =>

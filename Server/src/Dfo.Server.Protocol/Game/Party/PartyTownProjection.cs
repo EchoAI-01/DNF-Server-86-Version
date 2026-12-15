@@ -55,6 +55,25 @@ internal static class PartyTownProjection
         ArgumentNullException.ThrowIfNull(mover);
         cancellationToken.ThrowIfCancellationRequested();
 
+        var presence = townAreas.Find(mover.CharacterId);
+        if (presence?.Session != mover)
+            return;
+
+        // AREA_USERS replaces the scene, not the client's party table. A viewer
+        // leaving a scope must forget its public parties, even on an empty landing.
+        if (previousScope is not null
+            && (!presence.SharesTownPresence || TownArrivalProjection.TownScope(presence.Area) != previousScope))
+        {
+            foreach (var old in parties.Query(new PartyDirectoryQuery(previousScope)))
+            {
+                if (old.Members.Any(member => member.CharacterId == mover.CharacterId))
+                    continue;
+                await PartyExactNotificationDelivery.PublishWithRetryAsync(
+                    projections, [mover], PartyRosterChanged.Clear([mover.CharacterId], old.PartyId),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var character = new PartyCharacterSnapshot(
             mover.AccountId, mover.CharacterId, mover.WireUserId, null);
         var candidate = parties.FindParty(character);
@@ -182,10 +201,12 @@ internal static class PartyTownProjection
                     continue;
 
                 var stream = projectionState.StreamOf(candidate.Generation);
-                var current = parties.Query(query).SingleOrDefault(snapshot =>
-                    snapshot.PartyId == candidate.PartyId
-                    && snapshot.Generation == candidate.Generation);
-                if (current is null
+                // Delivery may yield between candidates. Revalidate only this party.
+                var current = parties.FindParty(candidate.LeaderMember.Character);
+                if (current.IsVirtual || current.IsLeased
+                    || current.PartyId != candidate.PartyId
+                    || current.Generation != candidate.Generation
+                    || current.LeaderMember.Character.DirectoryScope != query.Scope
                     || current.Revision < stream.LatestRevision
                     || stream.CurrentPartyId is { } projectedId
                         && projectedId != current.PartyId

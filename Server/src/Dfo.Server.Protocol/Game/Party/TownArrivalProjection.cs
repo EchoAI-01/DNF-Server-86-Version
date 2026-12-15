@@ -219,9 +219,9 @@ internal static class TownArrivalProjection
         var publication = await PartyExactNotificationDelivery.PublishWithRetryAsync(
             projections, peerSessions, new TownParticipantPublished(state) { Kind = kind },
             cancellationToken).ConfigureAwait(false);
-        // Dungeon observers keep their local directory. RefreshMovedPartyAsync
-        // publishes just the party whose leader has changed visibility.
-        if (kind != TownArrivalKind.DungeonReturn && !publication.Registered.IsEmpty)
+        // Only an explicit roster reconciliation repairs bystanders' directories.
+        // Ordinary crossings and dungeon returns publish the moved leader's party below.
+        if (kind == TownArrivalKind.Reconcile && !publication.Registered.IsEmpty)
             await partyTown.RefreshObservedPartiesAsync(publication.Registered, cancellationToken)
                 .ConfigureAwait(false);
     }
