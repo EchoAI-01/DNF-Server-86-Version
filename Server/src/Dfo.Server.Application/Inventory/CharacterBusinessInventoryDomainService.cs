@@ -121,10 +121,19 @@ internal sealed class BusinessItemContainer(BusinessInventorySpace space, IItemC
         return item is null ? null : item.WithBusinessSlot(new(space, index));
     }
 
-    public async ValueTask<IReadOnlyList<ItemReference>> GetAllAsync(CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<ItemReference>> GetAllAsync(CancellationToken cancellationToken) =>
+        (await ReadSpacesAsync(null, cancellationToken).ConfigureAwait(false)).Local;
+
+    private IItemContainer Backing => backing;
+
+    // The quick bar and a bag tab can be views of the same physical inventory.
+    // Only share the scan for this read, never across writes or placement attempts.
+    internal async ValueTask<(IReadOnlyList<ItemReference> Local, IReadOnlyList<ItemReference>? Other)>
+        ReadSpacesAsync(BusinessItemContainer? other, CancellationToken ct)
     {
-        var items = await backing.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        var items = await backing.GetAllAsync(ct).ConfigureAwait(false);
         var local = new List<ItemReference>();
+        var shared = ReferenceEquals(backing, other?.Backing) ? new List<ItemReference>() : null;
         foreach (var item in items)
         {
             try
@@ -132,6 +141,7 @@ internal sealed class BusinessItemContainer(BusinessInventorySpace space, IItemC
                 var slot = LegacyInventoryStorageCoordinates.ToBusiness(
                     new(backing.Type, item.SlotIndex), item.Snapshot.LegacyKind);
                 if (slot.Space == space) local.Add(item.WithBusinessSlot(slot));
+                if (slot.Space == other?.Space) shared?.Add(item.WithBusinessSlot(slot));
             }
             catch (InventorySlotMappingException) when (
                 backing.Type == InventoryContainerType.Main
@@ -140,7 +150,7 @@ internal sealed class BusinessItemContainer(BusinessInventorySpace space, IItemC
                 // Legacy virtual slots are not ordinary business items.
             }
         }
-        return local;
+        return (local, shared);
     }
 
     private void CheckReference(ItemReference reference)

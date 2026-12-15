@@ -31,6 +31,26 @@ public sealed class BagPlacementVerbTests
         });
     }
 
+    [Fact]
+    public async Task Each_arrival_sees_the_previous_write_and_uses_the_quick_pile_before_the_bag()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var bag = new BagInventory { [3] = (Potion, 9), [65] = (Potion, 2) };
+            await bag.InUseCase(async container =>
+            {
+                var first = await container.AddAsync(Potion, 1, default);
+                Assert.Equal(BusinessInventorySpace.QuickSlot, first.Container.Space);
+                Assert.Equal(10, Assert.IsType<ItemPlacementOutcome.AddedToPile>(first.Placement).Total);
+                var next = await container.AddAsync(Potion, 2, default);
+                Assert.Equal(BusinessInventorySpace.Consumable, next.Container.Space);
+                Assert.Equal(4, Assert.IsType<ItemPlacementOutcome.AddedToPile>(next.Placement).Total);
+                return next;
+            });
+            Assert.Equal([(3, Potion, 10), (65, Potion, 4)], bag.Rows());
+        });
+    }
+
     /// <summary>
     /// A consumable with no pile opens a quick slot, not the first slot of its own band.
     /// </summary>
