@@ -10,11 +10,13 @@ internal sealed class SqliteEquipmentUnlockDeadlineTable(SqliteDatabase database
 {
     public ValueTask<IReadOnlyList<DueEquipmentUnlock>> ReadDueAsync(DateTimeOffset at, CharacterId? character,
         int limit, CancellationToken ct) =>
+        // CROSS JOIN keeps items outer, so the partial unlock index finds the few due items.
+        // Without table statistics SQLite otherwise walks every character's item slots.
         database.ReadAllAsync(
             """
             SELECT s.owner_id, s.list_type, s.slot_index, i.item_uid, i.equipment_unlock_at_utc_ticks
             FROM items i
-            JOIN item_slots s ON s.core_uid = i.item_uid
+            CROSS JOIN item_slots s ON s.core_uid = i.item_uid
             WHERE i.equipment_unlock_at_utc_ticks <= @at
               AND s.kind = 'world' AND s.owner_scope = 'character'
               AND (@character IS NULL OR s.owner_id = @character)

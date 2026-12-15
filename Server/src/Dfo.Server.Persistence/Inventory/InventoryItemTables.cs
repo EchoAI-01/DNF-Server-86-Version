@@ -65,13 +65,15 @@ internal sealed class SqliteCharacterItemTable(SqliteDatabase database) : IChara
 
     public ValueTask<IReadOnlyList<WornItemRow>> ReadWornByAccountAsync(
         AccountId accountId, CancellationToken cancellationToken) =>
+        // CROSS JOIN fixes the order: the account's characters first, then their equipped slots.
+        // Without table statistics SQLite otherwise walks every character's item slots.
         database.ReadAllAsync(
             $"""
             SELECT roster.character_id, held.item_uid, place.slot_index, held.item_core, held.appearance_item_id, held.guardian_gem_keys
             FROM characters roster
-            JOIN item_slots place
+            CROSS JOIN item_slots place
               ON place.owner_scope = 'character' AND place.owner_id = roster.character_id
-            JOIN items held ON held.item_uid = place.core_uid
+            CROSS JOIN items held ON held.item_uid = place.core_uid
             WHERE roster.account_id = @accountId AND roster.delete_flag = 0
               AND place.list_type = {EquipmentListType}
             ORDER BY roster.character_id, place.slot_index, held.item_uid;

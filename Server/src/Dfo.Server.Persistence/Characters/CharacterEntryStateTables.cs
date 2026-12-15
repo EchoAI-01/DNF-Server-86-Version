@@ -348,11 +348,10 @@ internal sealed class SqliteCharacterCreatureTable(SqliteDatabase database)
                    held.creature_mode1_field0b, held.creature_field_after_value,
                    held.creature_text, held.creature_tail_flag
             FROM items held
-            WHERE held.creature_field04 IS NOT NULL
-              AND EXISTS (
-                  SELECT 1 FROM item_slots place
-                  WHERE place.owner_scope = 'character' AND place.owner_id = @cid
-                    AND place.core_uid = held.item_uid)
+            WHERE held.item_uid IN (
+                  SELECT place.core_uid FROM item_slots place
+                  WHERE place.owner_scope = 'character' AND place.owner_id = @cid)
+              AND held.creature_field04 IS NOT NULL
             ORDER BY held.item_uid;
             """,
             parameters => parameters.AddWithValue("@cid", characterId.Value),
