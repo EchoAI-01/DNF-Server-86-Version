@@ -157,6 +157,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
                 session.Begin();
                 saved = true;
             }
+            else session.BeginRead();
             if (buffer?.MemoryEnabled == true)
                 session.EnsureUpdateHook(buffer, InvalidateRooms);
             this.initialChanges = SQLitePCL.raw.sqlite3_total_changes(session.Connection.Handle);
@@ -300,6 +301,16 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         catch (Exception failure)
         {
             operationFailure = failure;
+        }
+
+        // A settlement that stopped before settling its savepoint, such as a refused commit, takes it
+        // back now, as disposing the transaction does without a session. Left open, the next use case
+        // or the batch commit would keep what it wrote.
+        if (this.saved)
+        {
+            this.saved = false;
+            try { session!.Undo(); }
+            catch (Exception failure) { operationFailure = operationFailure is null ? failure : new AggregateException(operationFailure, failure); }
         }
 
         try

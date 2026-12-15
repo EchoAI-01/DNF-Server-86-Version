@@ -146,6 +146,84 @@ public sealed class SqliteSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_refused_commit_takes_its_savepoint_back_before_the_next_use_case_runs()
+    {
+        await CreateProbeAsync();
+        var reports = new List<string>();
+        var previous = SqliteSession.OnLost;
+        SqliteSession.OnLost = (message, _) => reports.Add(message);
+        try
+        {
+            var refused = new SqliteDatabaseParticipant(database.ConnectionString);
+            refused.Facet(new object(), _ => new Staged());
+            await using (var insert = await refused.CommandAsync(default))
+            {
+                insert.CommandText = "INSERT INTO session_probe VALUES(2)";
+                await insert.ExecuteNonQueryAsync();
+            }
+            // Committed without a prepare: refused. The gate goes back, so nothing of it may stay open
+            // for whoever takes the gate next, and the rollback that follows has nothing left to undo.
+            await Assert.ThrowsAsync<InvalidOperationException>(() => refused.CommitAsync(default).AsTask());
+            await refused.RollbackAsync(default);
+
+            await UseCaseAsync(async _ => await WriteAsync("INSERT INTO session_probe VALUES(3)"));
+            await database.Session!.FlushAsync(default);
+        }
+        finally { SqliteSession.OnLost = previous; }
+
+        Assert.Empty(reports);
+        Assert.Equal(1, CountInFile());
+    }
+
+    [Fact]
+    public async Task A_read_only_use_case_reads_one_snapshot_and_cannot_write()
+    {
+        await CreateProbeAsync();
+        var reader = new SqliteDatabaseParticipant(database.ConnectionString, readOnly: true);
+        async Task<long> CountAsync()
+        {
+            await using var count = await reader.CommandAsync(default);
+            count.CommandText = "SELECT count(*) FROM session_probe";
+            return (long)(await count.ExecuteScalarAsync())!;
+        }
+
+        SqliteException? refusal;
+        long before, after;
+        try
+        {
+            before = await CountAsync();
+            using (var outside = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+            {
+                outside.Open();
+                using var insert = outside.CreateCommand();
+                insert.CommandText = "INSERT INTO session_probe VALUES(7)";
+                insert.ExecuteNonQuery();
+            }
+            after = await CountAsync();
+            await using var write = await reader.CommandAsync(default);
+            write.CommandText = "INSERT INTO session_probe VALUES(8) RETURNING id";
+            refusal = await Record.ExceptionAsync(() => write.ExecuteScalarAsync()) as SqliteException;
+        }
+        finally { await reader.RollbackAsync(default); }
+
+        Assert.Equal(0, before);
+        Assert.Equal(0, after);
+        Assert.Equal(8, refusal?.SqliteErrorCode);
+        // The next use case writes as usual.
+        await UseCaseAsync(async _ => await WriteAsync("INSERT INTO session_probe VALUES(9)"));
+        await database.Session!.FlushAsync(default);
+        Assert.Equal(2, CountInFile());
+    }
+
+    /// <summary>A facet that always has something staged, so a commit without a prepare is refused.</summary>
+    private sealed class Staged : ISqliteStoreFacet
+    {
+        public bool HasStagedWork => true;
+        public ValueTask FlushAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public void Discard() { }
+    }
+
+    [Fact]
     public async Task An_unresolved_deferred_foreign_key_fails_its_own_use_case_and_spares_the_batch()
     {
         await database.Session!.ExclusiveAsync((connection, _) =>

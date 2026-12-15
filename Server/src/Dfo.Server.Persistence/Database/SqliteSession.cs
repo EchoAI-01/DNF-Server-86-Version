@@ -70,7 +70,9 @@ internal sealed class SqliteSession : IAsyncDisposable
     private readonly SqliteConnection connection;
     private readonly Dictionary<(object Site, int Line), SessionCommand> statements = new();
     private readonly LinkedList<SessionCommand> recency = new();
-    private readonly SqliteCommand save, release, undo;
+    private readonly SqliteCommand save, release, undo, queryOnly, writable;
+    /// <summary>Whether a read-only use case holds the session, with writes refused.</summary>
+    private bool reading;
     private readonly CancellationTokenSource stopping = new();
     private readonly Task background;
     private SqliteTransaction? outer;
@@ -134,6 +136,8 @@ internal sealed class SqliteSession : IAsyncDisposable
         save = connection.CreateCommand(); save.CommandText = "SAVEPOINT " + Savepoint + ";";
         release = connection.CreateCommand(); release.CommandText = "RELEASE " + Savepoint + ";";
         undo = connection.CreateCommand(); undo.CommandText = "ROLLBACK TO " + Savepoint + "; RELEASE " + Savepoint + ";";
+        queryOnly = connection.CreateCommand(); queryOnly.CommandText = "PRAGMA query_only=1;";
+        writable = connection.CreateCommand(); writable.CommandText = "PRAGMA query_only=0;";
         // The loop belongs to the session, not to whichever use case happened to open it.
         using (ExecutionContext.SuppressFlow())
             background = Task.Run(BackgroundAsync);
@@ -173,6 +177,20 @@ internal sealed class SqliteSession : IAsyncDisposable
         Run(save);
     }
 
+    /// <summary>Starts a read-only use case. The caller holds <see cref="Gate"/>.</summary>
+    /// <remarks>
+    /// Its statements share one snapshot, as a deferred transaction gives them on a connection of
+    /// their own: with no batch open, each would otherwise see the latest commit by itself. And it
+    /// cannot write, as a read-only connection could not; the session's connection is writable.
+    /// </remarks>
+    internal void BeginRead()
+    {
+        ThrowIfLost();
+        outer ??= connection.BeginTransaction(deferred: true);
+        Run(queryOnly);
+        reading = true;
+    }
+
     /// <summary>Keeps everything the use case wrote. The caller holds <see cref="Gate"/>.</summary>
     internal void Release()
     {
@@ -206,6 +224,11 @@ internal sealed class SqliteSession : IAsyncDisposable
     /// <summary>Marks the end of a use of the session, for the idle commit. The caller holds <see cref="Gate"/>.</summary>
     internal void Left()
     {
+        if (reading)
+        {
+            reading = false;
+            Run(writable);
+        }
         Volatile.Write(ref lastUse, Stopwatch.GetTimestamp());
         if (dirtySince == 0)
         {
@@ -475,7 +498,7 @@ internal sealed class SqliteSession : IAsyncDisposable
             if (statementStats is not null) WriteStatementStats(statementStats);
             foreach (var cached in statements.Values) cached.Retire();
             statements.Clear();
-            save.Dispose(); release.Dispose(); undo.Dispose();
+            save.Dispose(); release.Dispose(); undo.Dispose(); queryOnly.Dispose(); writable.Dispose();
             outer?.Dispose();
             outer = null;
             if (hookOwner is not null) SQLitePCL.raw.sqlite3_update_hook(connection.Handle, (SQLitePCL.delegate_update)null!, null);
