@@ -85,39 +85,62 @@ internal sealed class InventoryMoveDomainService(
 
     /// <summary>Whether the request describes a move the store shows as already carried out.</summary>
     /// <remarks>
-    /// A request names an item's identity on the end that item is coming from. So when the end it
-    /// names is empty and the store holds that very item at the other end, the client is describing
-    /// something that has already happened -- it is talking about the picture it had before the
-    /// answer reached it.
+    /// A restatement contradicts the current occupancy: one end is empty while the other holds the
+    /// item named for the empty end.
     /// <para>
-    /// <b>Its safety is that it is a contradiction rather than a resemblance</b>, which is what
-    /// lets it refuse without judging what a move ought to look like. Every fresh drag that has
-    /// been observed names the item on an end that holds it, so none of them reaches this.
+    /// The two directions are intentionally asymmetric because of an A21 client bug in
+    /// <c>CNInven::SendMoveItemSpace</c> (b1 VA <c>0x017012D0</c>): <c>SourceInstanceValue</c>
+    /// reads <c>this-&gt;GetItem(srcSlot)</c>, but <c>DestinationInstanceValue</c> reads
+    /// <c>this-&gt;GetItem(dstSlot)</c> from the source container instead of the destination
+    /// container. On cross-container moves where <c>srcSlot == dstSlot</c> or the source container
+    /// holds another copy of the same template at <c>dstSlot</c>, a fresh move arrives with both
+    /// <c>SourceInstanceValue</c> and <c>DestinationInstanceValue</c> equal to the moving item's
+    /// template while the destination slot is empty.
     /// </para>
     /// <para>
-    /// <b>That is evidence and not a proof, and one shape would break it.</b> A client that named
-    /// the identity of the piece it is moving on an <b>empty destination end</b> would satisfy all
-    /// four clauses while asking for something legitimate. The eleven put-ons that have been
-    /// observed all left that field zero, so nothing in the evidence reaches it -- but "not
-    /// observed" is not "cannot happen", and an earlier revision of this remark stated the
-    /// stronger claim. There is a second reading of the frame under which the shape cannot exist
-    /// at all; the two readings fit every observation equally and settling it needs a capture.
-    /// See the attempt's change list under "The one shape that could misfire".
-    /// </para>
-    /// <para>
-    /// Both directions are this one sentence, which is why it is a function rather than two
-    /// conditions written out twice the other way round. The forward half of it was here first,
-    /// copied from upstream, whose own condition names only the direction it was written for.
+    /// Therefore: when the source is empty and the destination holds the item, a matching
+    /// <c>SourceInstanceValue</c> always proves a restated forward move (even if the original frame
+    /// also duplicated the template in <c>DestinationInstanceValue</c>). When the destination is
+    /// empty and the source holds the item, <c>DestinationInstanceValue</c> matching the source item
+    /// only proves a restated reversed move when <c>SourceInstanceValue</c> does not already confirm
+    /// the item at the source.
     /// </para>
     /// </remarks>
-    private static bool AlreadyCarriedOut(
-        int namedInstanceValue,
-        ItemReference? atTheEndItNames,
-        ItemReference? atTheOtherEnd) =>
-        namedInstanceValue > 0
-        && atTheEndItNames is null
-        && atTheOtherEnd is not null
-        && atTheOtherEnd.ItemId == namedInstanceValue;
+    private static ItemMoveResult? RefusedIfAlreadyCarriedOut(
+        InventoryMoveRequest command,
+        ItemReference? atSource,
+        ItemReference? atDestination)
+    {
+        if (atSource is null && atDestination is not null
+            && command.SourceInstanceValue > 0
+            && atDestination.ItemId == command.SourceInstanceValue)
+        {
+            return AlreadyMade(atDestination.ItemId, atSource, atDestination);
+        }
+
+        if (atDestination is null && atSource is not null
+            && command.DestinationInstanceValue > 0
+            && atSource.ItemId == command.DestinationInstanceValue
+            && command.SourceInstanceValue != atSource.ItemId)
+        {
+            return AlreadyMade(atSource.ItemId, atSource, atDestination);
+        }
+
+        return null;
+    }
+
+    private static ItemMoveResult AlreadyMade(
+        int itemId,
+        ItemReference? atSource,
+        ItemReference? atDestination) =>
+        ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, itemId) with
+        {
+            ObservedSource = ObserveSlot(atSource),
+            ObservedDestination = ObserveSlot(atDestination),
+        };
+
+    private static ItemMoveSlotObservation? ObserveSlot(ItemReference? item) =>
+        item is null ? null : new ItemMoveSlotObservation(item.ItemId, item.Count, item.ItemUid);
 
     public async ValueTask<ItemMoveResult> MoveAsync(InventoryMoveRequest command, CancellationToken cancellationToken)
     {
@@ -153,9 +176,8 @@ internal sealed class InventoryMoveDomainService(
             if (cargoFrom is null || cargoInto is null) return ItemMoveResult.Refused(ItemMoveStatus.NoBoundContainer);
             var cargoFirst = await cargoFrom.Container.GetAsync(command.SourceSlot.Index, cancellationToken).ConfigureAwait(false);
             var cargoSecond = await cargoInto.Container.GetAsync(command.DestinationSlot.Index, cancellationToken).ConfigureAwait(false);
-            if (AlreadyCarriedOut(command.SourceInstanceValue, cargoFirst, cargoSecond)
-                || AlreadyCarriedOut(command.DestinationInstanceValue, cargoSecond, cargoFirst))
-                return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade);
+            if (RefusedIfAlreadyCarriedOut(command, cargoFirst, cargoSecond) is { } cargoAlreadyMade)
+                return cargoAlreadyMade;
             var transfer = await cargo.MoveAsync(selected, command.SourceSlot, command.DestinationSlot,
                 command.MoveCount, cancellationToken).ConfigureAwait(false);
             return transfer switch
@@ -234,10 +256,8 @@ internal sealed class InventoryMoveDomainService(
         var atDestination = await destination.Container
             .GetAsync(destination.Slot.Index, cancellationToken)
             .ConfigureAwait(false);
-        if (AlreadyCarriedOut(command.SourceInstanceValue, atSource, atDestination))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, atDestination!.ItemId);
-        if (AlreadyCarriedOut(command.DestinationInstanceValue, atDestination, atSource))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, atSource!.ItemId);
+        if (RefusedIfAlreadyCarriedOut(command, atSource, atDestination) is { } alreadyMade)
+            return alreadyMade;
 
         // The business movement service judges both local slots and composes their writes. The
         // transactional command keeps the whole move atomic even when both positions are written.
@@ -318,10 +338,8 @@ internal sealed class InventoryMoveDomainService(
         var displaced = await worn.Container.GetAsync(worn.Slot.Index, cancellationToken)
             .ConfigureAwait(false);
 
-        if (AlreadyCarriedOut(command.SourceInstanceValue, piece, displaced))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, displaced!.ItemId);
-        if (AlreadyCarriedOut(command.DestinationInstanceValue, displaced, piece))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, piece!.ItemId);
+        if (RefusedIfAlreadyCarriedOut(command, piece, displaced) is { } alreadyMade)
+            return alreadyMade;
 
         if (piece is null)
         {
@@ -400,10 +418,8 @@ internal sealed class InventoryMoveDomainService(
         var displaced = await into.Container.GetAsync(into.Slot.Index, cancellationToken)
             .ConfigureAwait(false);
 
-        if (AlreadyCarriedOut(command.SourceInstanceValue, moving, displaced))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, displaced!.ItemId);
-        if (AlreadyCarriedOut(command.DestinationInstanceValue, displaced, moving))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, moving!.ItemId);
+        if (RefusedIfAlreadyCarriedOut(command, moving, displaced) is { } alreadyMade)
+            return alreadyMade;
 
         if (moving is null)
         {
@@ -486,10 +502,8 @@ internal sealed class InventoryMoveDomainService(
         var displaced = await bag.Container.GetAsync(bag.Slot.Index, cancellationToken)
             .ConfigureAwait(false);
 
-        if (AlreadyCarriedOut(command.SourceInstanceValue, piece, displaced))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, displaced!.ItemId);
-        if (AlreadyCarriedOut(command.DestinationInstanceValue, displaced, piece))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, piece!.ItemId);
+        if (RefusedIfAlreadyCarriedOut(command, piece, displaced) is { } alreadyMade)
+            return alreadyMade;
 
         if (piece is null)
         {
@@ -566,10 +580,8 @@ internal sealed class InventoryMoveDomainService(
         var moving = await from.Container.GetAsync(from.Slot.Index, cancellationToken).ConfigureAwait(false);
         var displaced = await into.Container.GetAsync(into.Slot.Index, cancellationToken).ConfigureAwait(false);
 
-        if (AlreadyCarriedOut(command.SourceInstanceValue, moving, displaced))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, displaced!.ItemId);
-        if (AlreadyCarriedOut(command.DestinationInstanceValue, displaced, moving))
-            return ItemMoveResult.Refused(ItemMoveStatus.MoveAlreadyMade, moving!.ItemId);
+        if (RefusedIfAlreadyCarriedOut(command, moving, displaced) is { } alreadyMade)
+            return alreadyMade;
 
         if (moving is null)
         {

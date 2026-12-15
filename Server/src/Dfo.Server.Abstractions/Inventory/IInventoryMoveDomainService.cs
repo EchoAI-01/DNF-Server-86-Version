@@ -79,11 +79,16 @@ public enum ItemMoveStatus
     MoveAlreadyMade,
 }
 
+/// <summary>What the server actually observed in one endpoint slot when judging a move.</summary>
+public sealed record ItemMoveSlotObservation(int ItemId, int Count, ItemIdentity? ItemUid);
+
 /// <summary>Where the item ended up, or why it stayed.</summary>
 public sealed record ItemMoveResult(ItemMoveStatus Status, int MoveValue, int ItemId)
 {
     public BusinessSlot? ActualDestinationSlot { get; init; }
     public IReadOnlyList<CreatureRuntimeChange> CreatureChanges { get; init; } = [];
+    public ItemMoveSlotObservation? ObservedSource { get; init; }
+    public ItemMoveSlotObservation? ObservedDestination { get; init; }
     /// <summary>A refusal decided before anything was read, so no template is named.</summary>
     public static ItemMoveResult Refused(ItemMoveStatus status) => new(status, 0, 0);
 

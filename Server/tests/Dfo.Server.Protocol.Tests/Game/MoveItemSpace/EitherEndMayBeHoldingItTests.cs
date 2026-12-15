@@ -662,6 +662,55 @@ public sealed class EitherEndMayBeHoldingItTests(ArchiveContentFixture archive)
         });
     }
 
+    [Dfo.Server.Testing.PvfFact]
+    public async Task A_fresh_cross_list_move_with_matching_source_and_destination_iv_succeeds_and_its_replay_is_refused()
+    {
+        var side = this.Build();
+        side.Seed(InventoryContainerType.Avatar, AvatarSlot, Costume);
+
+        var fresh = await side.MoveAsync(
+            InventoryContainerType.Avatar, AvatarSlot,
+            InventoryContainerType.Equipment, WornCostumeSlot,
+            sourceInstanceValue: Costume,
+            destinationInstanceValue: Costume);
+
+        Assert.Equal(ItemMoveStatus.Moved, fresh.Status);
+        Assert.Null(await side.ReadAsync(InventoryContainerType.Avatar, AvatarSlot));
+        Assert.Equal(Costume, (await side.ReadAsync(InventoryContainerType.Equipment, WornCostumeSlot))!.ItemId);
+
+        var replay = await side.MoveAsync(
+            InventoryContainerType.Avatar, AvatarSlot,
+            InventoryContainerType.Equipment, WornCostumeSlot,
+            sourceInstanceValue: Costume,
+            destinationInstanceValue: Costume);
+
+        Assert.Equal(ItemMoveStatus.MoveAlreadyMade, replay.Status);
+        Assert.Equal(Costume, replay.ItemId);
+        Assert.Null(replay.ObservedSource);
+        Assert.Equal(Costume, replay.ObservedDestination?.ItemId);
+        Assert.Equal(Costume, (await side.ReadAsync(InventoryContainerType.Equipment, WornCostumeSlot))!.ItemId);
+    }
+
+    [Dfo.Server.Testing.PvfFact]
+    public async Task A_MoveAlreadyMade_refusal_logs_both_instance_values_and_observed_slots()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var (handler, sender, logger, side) = this.BuildHandler();
+            side.Seed(InventoryContainerType.Avatar, AvatarSlot, Costume);
+
+            await handler.HandleAsync(Dispatch, TakeOffRequest(), CancellationToken.None);
+
+            var refusal = (MoveItemSpaceResponse)Assert.Single(sender.Sent);
+            Assert.Equal(MoveItemSpaceResponse.Silent, refusal.ErrorCode);
+            var message = Assert.Single(logger.Entries).Message;
+            Assert.Contains($"item {Costume}", message);
+            Assert.Contains($"from list {(byte)InventoryContainerType.Avatar} slot {AvatarSlot} (iv=0, observed=item={Costume} count=1", message);
+            Assert.Contains($"to list {(byte)InventoryContainerType.Equipment} slot {WornCostumeSlot} (iv={Costume}, observed=empty)", message);
+            Assert.Contains("refused as MoveAlreadyMade", message);
+        });
+    }
+
     /// <summary>The drag that started all of this: a costume off the character, into the bag.</summary>
     private static MoveItemSpaceRequest TakeOffRequest() =>
         new(GameMessageMetadata.Empty,
