@@ -5,6 +5,7 @@ using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Protocol.Game.Weakness;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Data.Game;
+using Dfo.Server.Data.ExpertJobs;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Application.Commands;
@@ -87,9 +88,7 @@ public sealed class FinishQuestHandlerTests
     public async Task TheCompletionReportsTheStandingItLeftBehind()
     {
         var ledger = new SkillPointLedger();
-        var content = new StubWorldContentEntryRuleService();
-
-        var sent = await Finish(ledger, new FixedCompletion(ledger), content);
+        var sent = await Finish(ledger, new FixedCompletion(ledger));
 
         Assert.Equal(
             [typeof(FinishQuestAcknowledgement), typeof(ExperienceNotification),
@@ -99,7 +98,9 @@ public sealed class FinishQuestHandlerTests
         var experience = sent.OfType<ExperienceNotification>().Single();
         Assert.Equal(FinishedLevel, experience.Level);
         Assert.Equal(FinishedTotal, experience.TotalExperience);
-        Assert.Equal(FinishedLevel, content.LastSubject?.Level);
+        var list = Assert.Single(sent.OfType<AvailableQuestListMessage>());
+        Assert.Equal(FinishedLevel, list.CharacterLevel);
+        Assert.Equal(1776, Assert.Single(list.AvailableQuests.Quests).QuestId);
     }
 
     /// <summary>
@@ -160,6 +161,47 @@ public sealed class FinishQuestHandlerTests
         Assert.False(Assert.IsType<FinishQuestAcknowledgement>(sent[0]).Finished);
         var progress = Assert.IsType<AcceptedQuestProgressMessage>(sent[1]);
         Assert.Equal(1u, Assert.Single(progress.Quests).TriggerValue);
+    }
+
+    [Fact]
+    public async Task Daily_completion_sends_committed_visibility_and_challenge_progress()
+    {
+        var (sent, entry) = await FinishSpecial(x => x with { DailyChallenge = true });
+        Assert.Equal(entry.Quests.VisibilityFlags, Assert.Single(sent.OfType<QuestVisibilityMessage>()).Flags);
+        Assert.Equal(entry.Progression, Assert.Single(sent.OfType<DailyChallengeStateMessage>()).Progression);
+    }
+
+    [Fact]
+    public async Task Expert_job_completion_sends_profession_and_committed_skill_pages()
+    {
+        var (sent, entry) = await FinishSpecial(x => x with { ExpertJob = ExpertJobType.Enchanter });
+        Assert.Equal(entry.Features.ExpertJob, Assert.Single(sent.OfType<ExpertJobStateMessage>()).ExpertJob);
+        Assert.Equal(entry.Skills.Pages, Assert.Single(sent.OfType<FinishQuestAcknowledgement>()).SkillPages);
+        Assert.Single(sent.OfType<CurrentUserStateMessage>());
+    }
+
+    [Fact]
+    public async Task Extra_slot_completion_sends_the_updated_extended_state()
+    {
+        var (sent, entry) = await FinishSpecial(x => x with { ExtraEquipmentSlotOpened = true });
+        Assert.Equal(entry.Public, Assert.Single(sent.OfType<ExtendedUserStateMessage>()).Public);
+    }
+
+    [Fact]
+    public async Task Mirror_completion_without_items_or_progress_only_acknowledges()
+    {
+        var (sent, _) = await FinishSpecial(x => x with { MirrorCompletion = true });
+        Assert.True(Assert.IsType<FinishQuestAcknowledgement>(Assert.Single(sent)).Finished);
+    }
+
+    private static async Task<(IReadOnlyList<IGameServerMessage>, CharacterEntryState)> FinishSpecial(
+        Func<QuestFinishOutcome, QuestFinishOutcome> reward)
+    {
+        var ledger = new SkillPointLedger();
+        var before = ExperienceFrameEntry.At(StartingLevel, StartingExperience);
+        var after = SelectCharacter.SelectCharacterPayloadTestData.CreateComplete();
+        var sent = await Finish(ledger, new FixedCompletion(ledger, reward: reward), views: new ChangedView(before, after));
+        return (sent, after.CharacterEntry);
     }
 
     [Theory]
@@ -370,13 +412,31 @@ public sealed class FinishQuestHandlerTests
         public void ResumeRecovery() => throw new NotSupportedException();
     }
 
+    private sealed class CompletionOffers : IQuestOfferRefreshDomainService
+    {
+        public bool Settled { get; set; }
+
+        public ValueTask<AvailableQuestEntryState> ReadAvailableAsync(AccountId accountId, CharacterId characterId,
+            int level, CancellationToken ct) =>
+            ValueTask.FromResult(Settled && level == FinishedLevel && accountId == new AccountId(1) && characterId == new CharacterId(60)
+                ? new AvailableQuestEntryState([new(1776, "Next quest", 0)])
+                : AvailableQuestEntryState.Empty);
+
+        public async ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult result,
+            AccountId accountId, CharacterId characterId, int level, CancellationToken cancellationToken)
+        {
+            var available = await ReadAvailableAsync(accountId, characterId, level, cancellationToken);
+            return result with { World = result.World with { Content = StubWorldContentEntryRuleService.EmptyContent with { AvailableQuests = available } } };
+        }
+    }
+
     private sealed class ChangedView(SelectCharacterResult before, SelectCharacterResult after, Action? afterReload = null)
         : ISelectedCharacterCurrentViewDomainService
     {
-        private int reads;
+        public bool Settled { get; set; }
         public ValueTask<SelectCharacterResult?> TryLoadAsync(SelectedSessionIdentity session, CancellationToken cancellationToken)
         {
-            if (reads++ == 0) return ValueTask.FromResult<SelectCharacterResult?>(before);
+            if (!Settled) return ValueTask.FromResult<SelectCharacterResult?>(before);
             afterReload?.Invoke();
             return ValueTask.FromResult<SelectCharacterResult?>(after);
         }
@@ -385,7 +445,6 @@ public sealed class FinishQuestHandlerTests
     private static async Task<IReadOnlyList<IGameServerMessage>> Finish(
         SkillPointLedger ledger,
         ICommandBus bus,
-        StubWorldContentEntryRuleService? content = null,
         ushort rewardSelection = FinishQuestRequest.NoRewardSelection,
         ushort completionCount = 1,
         ISelectedCharacterCurrentViewDomainService? views = null,
@@ -409,16 +468,24 @@ public sealed class FinishQuestHandlerTests
 
             var current = views ?? new OneRuntimeSession(ExperienceFrameEntry.At(StartingLevel, StartingExperience));
             var characters = new OnePlayingCharacter(ledger);
-            var offers = new QuestOfferRefreshDomainService(content ?? new StubWorldContentEntryRuleService(),new RecordingQuestLogs(),CurrentCharacterStub.Domain(), query: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IQuestQueryDomainService>(), marriage: TestRequired.Absent<Dfo.Server.Abstractions.Marriage.IMarriageQuestDomainService>(), southern: TestRequired.Absent<Dfo.Server.Abstractions.World.ISouthernDaleQuestDomainService>(), crystalExchange: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IGiantDragonCrystalExchangeDomainService>());
+            var offers = new CompletionOffers();
             var clock = new FixedClock(DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
             var town = areas ?? new Dfo.Server.Application.Sessions.SessionPresenceDomainService();
             var dungeon = runs ?? TestParties.Runs();
             var weakness = new WeaknessState();
             var registry = generations ?? new DungeonRunDeliveryRegistry();
             var input = new FinishQuestRequest(GameMessageMetadata.Empty,QuestId,rewardSelection,completionCount);
+            async ValueTask<QuestFinishOutcome> SettleAsync()
+            {
+                var outcome = await bus.SendAsync(new QuestFinishProjectionInput(session.AccountId, session.CharacterId,
+                    QuestId, rewardSelection, completionCount, checked((uint)clock.GetUtcNow().ToUnixTimeSeconds()), session));
+                offers.Settled = outcome.Finished;
+                if (current is ChangedView changed) changed.Settled = outcome.Finished;
+                return outcome;
+            }
             await QuestProjectionDriver.Finish(
                 [sessions,current,characters,new QuestProjectionDriver.Bus(bus),sender,offers,clock,SkillGrowthDirectDriver.Logger,town,dungeon,weakness,registry,towers,null],
-                [sessions,current,characters,TestRequired.InitialHonor,TestRequired.EmptyGrowthCapsule,new QuestProjectionDriver.Units(()=>bus.SendAsync(new QuestFinishProjectionInput(session.AccountId,session.CharacterId,QuestId,rewardSelection,completionCount,checked((uint)clock.GetUtcNow().ToUnixTimeSeconds()),session))),new SkillGrowthDirectDriver.Outbox(sender),offers,clock,SkillGrowthDirectDriver.Logger,town,dungeon,weakness,registry,null,null,towers,null,new TowerParticipation(towers),ProtocolAlgorithmFixture.Default<Dfo.Server.Abstractions.World.BossTower.IBossTowerDomainService>(),TestRequired.NoStoryBooks],
+                [sessions,current,characters,TestRequired.InitialHonor,TestRequired.EmptyGrowthCapsule,new QuestProjectionDriver.Units(SettleAsync),new SkillGrowthDirectDriver.Outbox(sender),offers,clock,SkillGrowthDirectDriver.Logger,town,dungeon,weakness,registry,null,null,towers,null,new TowerParticipation(towers),ProtocolAlgorithmFixture.Default<Dfo.Server.Abstractions.World.BossTower.IBossTowerDomainService>(),TestRequired.NoStoryBooks],
                 new(new NetworkConnectionContext(new("one"),NetworkEndpointKind.Game,10010)),input,session);
 
             return sender.Sent;
@@ -434,7 +501,8 @@ public sealed class FinishQuestHandlerTests
     /// walked in with, which is the same wrong answer the session holds and just as invisible on
     /// the frame.
     /// </remarks>
-    private sealed class FixedCompletion(SkillPointLedger ledger, byte? growType = null, byte? awakening = null) : ICommandBus
+    private sealed class FixedCompletion(SkillPointLedger ledger, byte? growType = null, byte? awakening = null,
+        Func<QuestFinishOutcome, QuestFinishOutcome>? reward = null) : ICommandBus
     {
         public ValueTask<TInternal> SendInternalAsync<TInternal>(ICommand<TInternal> command, InternalCommandOrigin origin, CancellationToken ct = default) where TInternal : notnull =>
             ValueTask.FromException<TInternal>(new NotSupportedException("This protocol-only test double does not accept internal commands."));
@@ -458,6 +526,7 @@ public sealed class FinishQuestHandlerTests
                 Items: [],
                 NewLevel: FinishedLevel,
                 NewExperience: FinishedTotal, GrowType: growType) { Awakening = awakening };
+            if (reward is not null) outcome = reward(outcome);
             return ValueTask.FromResult((TResult)(object)outcome);
         }
     }

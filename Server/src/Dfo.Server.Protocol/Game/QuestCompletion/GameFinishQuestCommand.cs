@@ -71,10 +71,7 @@ public sealed class GameFinishQuestCommandHandler(
     {
         var context = command.Dispatch;
         var message = command.Input;
-        var session = selectedSessions.FindByConnection(context.Connection.ConnectionId);
-        var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (session is null || result is null)
+        if (!selectedSessions.TryGetInWorld(context.Connection.ConnectionId, out var session))
         {
             logger.LogWarning(
                 "Finish quest {ConnectionId}: quest {Quest} with no published session",
@@ -121,22 +118,26 @@ public sealed class GameFinishQuestCommandHandler(
             outcome.NewLevel,
             outcome.NewExperience, outcome.GrowType, outcome.Awakening);
 
-        // Every later frame reads the character and the offer list from this view, so it is read
-        // again once the settlement has committed rather than edited into what the settlement
-        // should have produced. A view still holding the entry-time list re-sends the finished
-        // quest as offerable, and one holding the entry-time experience prices the next completion
-        // at the wrong level -- both seen on 2026-08-27.
-        if (outcome.Finished && (outcome.GrowType is not null || !outcome.MirrorCompletion))
-            result = await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("Character left before the completion could be projected.");
-        if (outcome.Finished && outcome.GrowType is not null)
+        // Only special completions send character state beyond the settlement receipt.
+        // Read it after commit so skill pages, appearance and daily progress reflect the reward.
+        SelectCharacterResult? result = null;
+        if (outcome.Finished)
+        {
+            if (!selectedSessions.IsInWorld(session))
+                throw new InvalidOperationException("Character left before the completion could be projected.");
+            if (outcome.GrowType is not null || outcome.Awakening is not null || outcome.ExpertJob is not null
+                || outcome.ExtraEquipmentSlotOpened || outcome.DailyChallenge)
+                result = await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("Character left before the completion could be projected.");
+        }
+        if (result is not null && outcome.GrowType is not null)
         {
             await outbox.RegisterExplicitAsync(context.Connection.ConnectionId,
                 new GameExplicitMessageDelivery([new SkillStateMessage(result.CharacterEntry.Skills)], []),
                 cancellationToken).ConfigureAwait(false);
         }
 
-        if (outcome.Finished && outcome.ExpertJob is not null)
+        if (result is not null && outcome.ExpertJob is not null)
         {
             var equipment = result.CharacterInventory.Containers
                 .SingleOrDefault(container => container.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
@@ -157,7 +158,7 @@ public sealed class GameFinishQuestCommandHandler(
                 checked((uint)clock.GetUtcNow().ToUnixTimeSeconds()),
                 (byte)(outcome.Refusal ?? QuestFinishRefusal.Unusable), outcome.GrowType)
                 { Awakening = outcome.Awakening, ExpertJob = outcome.ExpertJob,
-                    ExpertJobConsumptions = outcome.ExpertJobConsumptions, SkillPages = result.CharacterEntry.Skills.Pages },
+                    ExpertJobConsumptions = outcome.ExpertJobConsumptions, SkillPages = result?.CharacterEntry.Skills.Pages ?? [] },
             cancellationToken).ConfigureAwait(false);
 
         if (!outcome.Finished)
@@ -184,17 +185,9 @@ public sealed class GameFinishQuestCommandHandler(
             return outcome;
         }
 
-        // Worked out again rather than edited. Handing a quest in can satisfy another quest's
-        // prerequisite, and the quest that becomes offerable because of it has to APPEAR -- an
-        // edited list can only shrink. Quest 1776 declares [pre required quest] 101, so finishing
-        // 青之守护者塔娜 is what makes it offerable; with a shrinking list the player was left with
-        // no next quest and no way into a dungeon until they logged out.
-        result = await offers.RefreshAsync(
-            result,
-            session.AccountId,
-            session.CharacterId,
-            outcome.NewLevel,
-            cancellationToken).ConfigureAwait(false);
+        // Clearing 101 unlocks 1776. Re-evaluate from committed facts instead of removing a row.
+        var available = await offers.ReadAvailableAsync(
+            session.AccountId, session.CharacterId, outcome.NewLevel, cancellationToken).ConfigureAwait(false);
 
         // Asked of the character, and asked after the completion has been written: handing a quest
         // in can cross a level, and a level grants more points to spend. The session's own copy is
@@ -237,7 +230,7 @@ public sealed class GameFinishQuestCommandHandler(
         }
 
         var targets = new List<GameExplicitMessageTarget>();
-        if (outcome.GrowType is not null)
+        if (result is not null && outcome.GrowType is not null)
         {
             var equipment = result.CharacterInventory.Containers
                 .SingleOrDefault(container => container.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
@@ -295,7 +288,7 @@ public sealed class GameFinishQuestCommandHandler(
                     result.AccountInventory.VirtualResources, result.AccountInventory.Cargo.SelectionKey,
                     result.AccountInventory.Cargo.Value32, clock.GetUtcNow()));
         }
-        else if (outcome.ExtraEquipmentSlotOpened)
+        else if (result is not null && outcome.ExtraEquipmentSlotOpened)
         {
             // Only subtype 1 carries the opened-slot byte; others never see it, so nothing is broadcast.
             var equipment = result.CharacterInventory.Containers
@@ -305,8 +298,8 @@ public sealed class GameFinishQuestCommandHandler(
         }
 
         frames.Add(new AvailableQuestListMessage(
-            outcome.NewLevel, result.World.Content.AvailableQuests));
-        if (outcome.DailyChallenge)
+            outcome.NewLevel, available));
+        if (result is not null && outcome.DailyChallenge)
         {
             frames.Add(new QuestVisibilityMessage(result.CharacterEntry.Quests.VisibilityFlags));
             frames.Add(new DailyChallengeStateMessage(result.CharacterEntry.Progression));
