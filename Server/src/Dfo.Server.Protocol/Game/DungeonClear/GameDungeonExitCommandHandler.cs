@@ -46,6 +46,8 @@ using Microsoft.Extensions.Logging;
 namespace Dfo.Server.Protocol.Game.DungeonClear;
 public sealed record GameEplpCommand(NetworkDispatchContext Dispatch, EplpCommandRequest Input) : IProtocolCommand<bool>
 {
+    public GameplayAccess Access => Input.State == EplpCommandHandler.LeaveState
+        ? GameplayAccess.ReturnConfirmation : GameplayAccess.Exclusive;
     public IClientNetworkMessage Message => Input;
     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Game(Input.Metadata);
 }

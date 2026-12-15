@@ -1,0 +1,298 @@
+using Dfo.Server.Abstractions.Execution;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Abstractions.Sessions;
+using Dfo.Server.Application.Activities;
+using Dfo.Server.Application.World;
+using Dfo.Server.Testing;
+using Dfo.Server.Application.Execution;
+using Dfo.Server.Data.Networking;
+using Dfo.Server.Data.World;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Dfo.Server.Application.Tests.Execution;
+
+[Trait("Category", "Unit")]
+public sealed class GameplayOwnershipTests
+{
+    private static readonly SelectedSessionIdentity Alice = Session(1);
+    private static readonly SelectedSessionIdentity Bob = Session(2);
+    private static readonly SelectedSessionIdentity Carl = Session(3, 10012);
+    private static readonly Guid First = new(2, 0, 0, new byte[8]);
+    private static readonly Guid Second = new(3, 0, 0, new byte[8]);
+    private static readonly WorkerLayout Layout = new(2, 2);
+
+    private static SelectedSessionIdentity Session(int id, int port = 10011) =>
+        SelectedSessionIdentity.Create(new(id), new(id), new($"test-{id}"), 1, port);
+
+    private static NetworkConnectionContext Connection(SelectedSessionIdentity session) =>
+        new(session.ConnectionId, NetworkEndpointKind.Game, session.ListenerPort);
+
+    private static GameplayExecutor Start() => new(new RecordingExecutionLogger<GameplayExecutor>(), Layout);
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static GameplayOwnership World(GameplayOwnership? directory = null)
+    {
+        var world = directory ?? new();
+        var start = world.Begin(true);
+        start.Channel(10011, 22);
+        start.Channel(10012, 23);
+        foreach (var session in new[] { Alice, Bob, Carl }) start.Bind(session);
+        start.Publish();
+        return world;
+    }
+
+    private static void Enter(OwnershipChanges batch, SelectedSessionIdentity member, Guid run)
+    {
+        batch.Dungeon(member.CharacterId, new(DungeonParticipationMode.Ordinary, run));
+        batch.Advanced(member.CharacterId, run);
+    }
+
+    private static Task Run(GameplayExecutor executor, SelectedSessionIdentity session, GameplayAccess access,
+        Func<CancellationToken, ValueTask> body, CancellationToken ct = default) =>
+        executor.RunAsync(new GameplayWork(GameplayShardKey.Protocol(access), ExecutionTest.Root(session.ConnectionId.Value),
+            "test", body, Connection(session)), ct).AsTask();
+
+    [Fact]
+    public void FrozenPartyCannotBeWrittenOrAcceptedTwiceAndOldTownTicketNeverRevives()
+    {
+        var world = World();
+        var old = world.Capture(Alice.ConnectionId)!;
+        var other = world.Capture(Bob.ConnectionId)!;
+        var move = world.Begin(true);
+        Enter(move, Alice, First);
+        Enter(move, Bob, First);
+        Assert.True(world.IsCurrent(old));
+        move.Take();
+        Assert.False(world.IsCurrent(old));
+        Assert.False(world.IsCurrent(other));
+        Assert.Throws<InvalidOperationException>(() => move.Release(Alice));
+        move.Accept();
+        Assert.Throws<InvalidOperationException>(move.Accept);
+        var room = world.Capture(Alice.ConnectionId)!;
+        Assert.Equal(room.Scene, world.Capture(Bob.ConnectionId)!.Scene);
+        Assert.True(world.IsCurrent(room));
+        var back = world.Begin(true);
+        back.Dungeon(Alice.CharacterId, null);
+        back.Publish();
+        Assert.False(world.IsCurrent(old));
+        Assert.False(world.IsCurrent(room));
+        Assert.Equal(old.Scene, world.Capture(Alice.ConnectionId)!.Scene);
+        Assert.True(world.IsCurrent(world.Capture(Bob.ConnectionId)!));
+    }
+
+    [Fact]
+    public void DisconnectOfOldGenerationCannotReleaseReplacementOrRollbackATransfer()
+    {
+        var world = World();
+        var old = world.Capture(Alice.ConnectionId)!;
+        var abandoned = world.Begin(true);
+        Enter(abandoned, Alice, First);
+        var replacement = Alice with { ConnectionGeneration = 2, ConnectionId = new("replacement") };
+        var select = world.Begin(true);
+        select.Bind(replacement);
+        select.Release(Alice);
+        select.Publish();
+        Assert.Throws<InvalidOperationException>(abandoned.Take);
+        Assert.Null(world.Capture(Alice.ConnectionId));
+        Assert.False(world.IsCurrent(old));
+        Assert.Equal(replacement, world.Capture(replacement.ConnectionId)!.Session);
+    }
+
+    [Fact]
+    public void ChannelAndInstanceDetermineTheLaneAcrossTownTowerAndDuel()
+    {
+        var world = World();
+        int Lane(SelectedSessionIdentity member) =>
+            Layout.Select(world, Connection(member), world.Capture(member.ConnectionId));
+        Assert.Equal(1, Lane(Alice));
+        Assert.Equal(Lane(Alice), Lane(Bob));
+        Assert.NotEqual(Lane(Alice), Lane(Carl));
+        foreach (var mode in Enum.GetValues<DungeonParticipationMode>())
+        {
+            var enter = world.Begin(true);
+            enter.Dungeon(Alice.CharacterId, new(mode, Second));
+            enter.Dungeon(Carl.CharacterId, new(mode, Second));
+            enter.Publish();
+            Assert.Equal(Lane(Alice), Lane(Carl));
+            Assert.True(Lane(Alice) > Layout.Towns);
+        }
+        var duel = world.Begin(true);
+        duel.Dungeon(Alice.CharacterId, null);
+        duel.Duel(Alice.CharacterId, First);
+        duel.Duel(Bob.CharacterId, First);
+        duel.Publish();
+        Assert.Equal(SceneKind.Duel, world.Capture(Alice.ConnectionId)!.Scene.Kind);
+        Assert.Equal(Lane(Alice), Lane(Bob));
+        Assert.NotEqual(Lane(Alice), Lane(Carl));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DifferentLanesOverlapButPartyAndGlobalWorkAreOrdered(bool rooms)
+    {
+        await using var executor = Start();
+        var world = World(executor.Ownership);
+        if (rooms)
+        {
+            var move = world.Begin(true);
+            Enter(move, Alice, First);
+            Enter(move, Bob, First);
+            Enter(move, Carl, Second);
+            move.Publish();
+        }
+        var local = rooms ? GameplayAccess.RoomReady : GameplayAccess.TownStep;
+        var release = Signal();
+        var running = Signal();
+        var first = Run(executor, Alice, local, async _ =>
+        {
+            running.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+        });
+        await running.Task.WaitAsync(ExecutionTest.Patience);
+        var second = Run(executor, Bob, local, _ => ValueTask.CompletedTask);
+        await Run(executor, Carl, local, _ => ValueTask.CompletedTask).WaitAsync(ExecutionTest.Patience);
+        Assert.False(second.IsCompleted);
+        var global = executor.RunAsync(ExecutionTest.Work(_ => ValueTask.FromResult(true)), default).AsTask();
+        Assert.False(global.IsCompleted);
+        var stopping = executor.StopAsync(default).AsTask();
+        Assert.False(stopping.IsCompleted);
+        release.SetResult();
+        await Task.WhenAll(first, second, global, stopping).WaitAsync(ExecutionTest.Patience);
+        Assert.Equal(2, executor.PeakParallelism);
+    }
+
+    [Fact]
+    public async Task CommittedTransferPrecedesOutboxAndQueuedOldInputIsStaleEvenAfterBodyFailure()
+    {
+        await using var executor = Start();
+        var world = World(executor.Ownership);
+        var started = Signal();
+        var release = Signal();
+        var observed = false;
+        var move = Run(executor, Alice, GameplayAccess.Exclusive, async _ =>
+        {
+            Enter(OwnershipChanges.Current!, Alice, First);
+            GameplayJob.OnEnd("observe route", _ =>
+            {
+                observed = world.Capture(Alice.ConnectionId)?.Scene.Instance == First;
+                return null;
+            });
+            started.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+            throw new IOException("projection failed after commit");
+        });
+        await started.Task.WaitAsync(ExecutionTest.Patience);
+        var old = Run(executor, Alice, GameplayAccess.TownStep, _ =>
+        {
+            Assert.True(OwnershipChanges.Current!.StaleInput);
+            return ValueTask.CompletedTask;
+        });
+        release.SetResult();
+        await Assert.ThrowsAsync<IOException>(() => move);
+        await old;
+        Assert.True(observed);
+        await Run(executor, Alice, GameplayAccess.RoomReady, _ =>
+        {
+            Assert.False(OwnershipChanges.Current!.StaleInput);
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task ActualParticipationOnlyPublishesCommittedPartyAndHandlesLateReturnBeforeDisconnect()
+    {
+        await using var executor = Start();
+        var world = World(executor.Ownership);
+        var scope = TestRequired.TransactionScope();
+        var store = new DungeonParticipationDomainService(scope,
+            new CharacterActivityStore(scope, TestRequired.Absent<ISelectedSessionDomainService>((_, _) => null)));
+        var run = new DungeonParticipationOwner(DungeonParticipationMode.Ordinary, First);
+        async ValueTask Claim(bool commit)
+        {
+            await using var tx = scope.Begin();
+            Assert.True(store.TryClaim([Alice.CharacterId, Bob.CharacterId], run));
+            if (commit) await tx.CommitAsync(default);
+        }
+        await Run(executor, Alice, GameplayAccess.Exclusive, _ => Claim(false));
+        Assert.Null(store.Find(Alice.CharacterId));
+        Assert.Equal(SceneKind.Town, world.Capture(Alice.ConnectionId)!.Scene.Kind);
+        await Run(executor, Alice, GameplayAccess.Exclusive, _ => Claim(true));
+        Assert.Equal(First, world.Capture(Bob.ConnectionId)!.Scene.Instance);
+        var started = Signal();
+        var release = Signal();
+        var exit = Run(executor, Alice, GameplayAccess.Exclusive, async _ =>
+        {
+            await using var tx = scope.Begin();
+            store.Release(Alice.CharacterId, run);
+            store.Release(Bob.CharacterId, run);
+            await tx.CommitAsync(default);
+            started.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+        });
+        await started.Task.WaitAsync(ExecutionTest.Patience);
+        var late = Run(executor, Bob, GameplayAccess.ReturnConfirmation, _ =>
+        {
+            Assert.False(OwnershipChanges.Current!.StaleInput);
+            Assert.Null(store.Find(Bob.CharacterId));
+            Assert.Equal(SceneKind.Town, world.Capture(Bob.ConnectionId)!.Scene.Kind);
+            return ValueTask.CompletedTask;
+        });
+        var disconnect = executor.RunAsync(ExecutionTest.Work(_ =>
+        {
+            OwnershipChanges.Current!.Release(Bob);
+            return ValueTask.FromResult(true);
+        }), default).AsTask();
+        release.SetResult();
+        await Task.WhenAll(exit, late, disconnect).WaitAsync(ExecutionTest.Patience);
+        Assert.Null(world.Capture(Bob.ConnectionId));
+        Assert.Equal(SceneKind.Town, world.Capture(Alice.ConnectionId)!.Scene.Kind);
+    }
+
+    [Fact]
+    public async Task OnlyOneCombatWriterCanRunAndCancelledInputDoesNotStrandTheNextJob()
+    {
+        await using var executor = Start();
+        var world = World(executor.Ownership);
+        var batch = world.Begin(true);
+        Enter(batch, Alice, First);
+        Enter(batch, Bob, Second);
+        batch.Publish();
+        var entered = Signal();
+        var release = Signal();
+        var writer = Run(executor, Alice, GameplayAccess.CombatWrite, async _ =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+        });
+        await entered.Task.WaitAsync(ExecutionTest.Patience);
+        using var cancel = new CancellationTokenSource();
+        var skipped = Run(executor, Bob, GameplayAccess.CombatWrite, _ => throw new InvalidOperationException(), cancel.Token);
+        var another = Run(executor, Bob, GameplayAccess.CombatWrite, _ =>
+        {
+            Assert.True(release.Task.IsCompleted);
+            return ValueTask.CompletedTask;
+        });
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => skipped);
+        await Run(executor, Carl, GameplayAccess.TownStep, _ => ValueTask.CompletedTask).WaitAsync(ExecutionTest.Patience);
+        Assert.False(another.IsCompleted);
+        release.SetResult();
+        await Task.WhenAll(writer, another).WaitAsync(ExecutionTest.Patience);
+    }
+
+    [Fact]
+    public void UnsafeConfigurationIsRejected()
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Gameplay:Partitioned"] = "true",
+            ["Database:BufferedWrites"] = "true"
+        }).Build();
+        Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
+        settings["Database:BufferedWrites"] = "false";
+        settings["Gameplay:RoomWorkers"] = "0";
+        Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
+    }
+}

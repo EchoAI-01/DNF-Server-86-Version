@@ -403,6 +403,10 @@ internal sealed partial class DungeonRunStore
             run.CurrentCell = target;
             run.VisitedCells = run.VisitedCells.Add(target);
             run.RoomVersion++;
+            if (Execution.OwnershipChanges.Current is { } routing && run.Layout.Mode.Kind == DungeonRunKind.Ordinary
+                && run.Layout.Mode.Capabilities.QuotaFamily is null)
+                foreach (var member in run.Participants)
+                    routing.Advanced(member.CharacterId, run.RunId.Value);
             run.EntryRevision++;
             run.ReadyParticipants.Clear();
             if (nextModeState is not null) run.ModeState = nextModeState;

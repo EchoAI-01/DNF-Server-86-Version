@@ -25,6 +25,7 @@ using Microsoft.Extensions.Logging;
 namespace Dfo.Server.Protocol.Game.FinishLoading;
 public sealed record GameFinishLoadingCommand(NetworkDispatchContext Dispatch, FinishLoadingRequest Input) : IProtocolCommand<bool>
 {
+    public GameplayAccess Access => GameplayAccess.RoomReady;
     public IClientNetworkMessage Message => Input;
     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Game(Input.Metadata);
 }

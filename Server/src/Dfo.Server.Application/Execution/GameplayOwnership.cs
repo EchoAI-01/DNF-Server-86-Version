@@ -1,0 +1,163 @@
+using System.Collections.Immutable;
+using Dfo.Server.Abstractions.Execution;
+using Dfo.Server.Abstractions.World;
+using Dfo.Server.Data.Characters;
+using Dfo.Server.Data.Networking;
+using Dfo.Server.Data.World;
+
+namespace Dfo.Server.Application.Execution;
+
+internal enum SceneKind { Town, Dungeon, IllusionTower, BossTower, Duel }
+internal readonly record struct GameplayScene(SceneKind Kind, Guid Instance);
+
+internal sealed record GameplayOwner(SelectedSessionIdentity Session, GameplayScene Scene, long Generation,
+    bool Advanced = false);
+
+/// <summary>
+/// Only the admission loop can give an exclusive job the right to replace this directory.
+/// A producer capturing a ticket sees a complete party before or after acceptance, never a partial roster.
+/// </summary>
+internal sealed class GameplayOwnership
+{
+    internal sealed record Snapshot(
+        ImmutableDictionary<NetworkConnectionId, GameplayOwner> Connections,
+        ImmutableDictionary<CharacterId, NetworkConnectionId> Characters,
+        ImmutableDictionary<int, int> Channels,
+        long Generation);
+
+    private Snapshot current = new(ImmutableDictionary<NetworkConnectionId, GameplayOwner>.Empty,
+        ImmutableDictionary<CharacterId, NetworkConnectionId>.Empty, ImmutableDictionary<int, int>.Empty, 0);
+    private OwnershipChanges? frozen;
+
+    internal GameplayOwner? Capture(NetworkConnectionId id) => Volatile.Read(ref current).Connections.GetValueOrDefault(id);
+
+    internal bool IsCurrent(GameplayOwner ticket) => Volatile.Read(ref frozen) is null
+        && Capture(ticket.Session.ConnectionId)?.Generation == ticket.Generation;
+
+    internal int ChannelOf(int port) => Volatile.Read(ref current).Channels.GetValueOrDefault(port, port);
+
+    internal OwnershipChanges Begin(bool exclusive, bool stale = false) =>
+        new(this, Volatile.Read(ref current), exclusive) { StaleInput = stale };
+
+    internal void Take(OwnershipChanges transfer, Snapshot before)
+    {
+        if (!ReferenceEquals(before, current) || Interlocked.CompareExchange(ref frozen, transfer, null) is not null)
+            throw new InvalidOperationException("The ownership snapshot has already been handed off.");
+    }
+
+    internal void Accept(OwnershipChanges transfer, Snapshot after)
+    {
+        if (!ReferenceEquals(frozen, transfer))
+            throw new InvalidOperationException("Only an outstanding transfer can be accepted.");
+        Volatile.Write(ref current, after);
+        Volatile.Write(ref frozen, null);
+    }
+}
+
+/// <summary>
+/// Bindings report actual session changes. Transaction participants report only committed changes.
+/// The job publishes once, before its outbox. No database work or fallible callback occurs between Take and Accept.
+/// </summary>
+internal sealed class OwnershipChanges(GameplayOwnership directory, GameplayOwnership.Snapshot initial, bool exclusive)
+{
+    private static readonly GameplayJobSlot<OwnershipChanges> Slot = new();
+    internal static OwnershipChanges? Current => Slot.Current;
+    internal void Attach() => Slot.GetOrCreate("Starting gameplay routing", () => this);
+
+    private readonly GameplayOwnership.Snapshot before = initial;
+    private GameplayOwnership.Snapshot next = initial;
+    private bool finished;
+    internal bool StaleInput { get; init; }
+    internal long Transfers => next.Generation - before.Generation;
+
+    private void DemandExclusive()
+    {
+        if (!exclusive || finished)
+            throw new InvalidOperationException("An ownership transition requires an exclusive gameplay job.");
+    }
+
+    internal void Channel(int port, int channel)
+    {
+        if (next.Channels.TryGetValue(port, out var known) && known == channel) return;
+        DemandExclusive();
+        next = next with { Channels = next.Channels.SetItem(port, channel) };
+    }
+
+    internal void Bind(SelectedSessionIdentity session)
+    {
+        DemandExclusive();
+        if (next.Connections.TryGetValue(session.ConnectionId, out var previous)) Release(previous.Session);
+        if (next.Characters.TryGetValue(session.CharacterId, out var existing)) Release(next.Connections[existing].Session);
+        var generation = checked(next.Generation + 1);
+        next = next with
+        {
+            Characters = next.Characters.Add(session.CharacterId, session.ConnectionId),
+            Connections = next.Connections.Add(session.ConnectionId, new(session, default, generation)),
+            Generation = generation
+        };
+    }
+
+    internal void Release(SelectedSessionIdentity session)
+    {
+        DemandExclusive();
+        if (next.Connections.GetValueOrDefault(session.ConnectionId)?.Session != session) return;
+        next = next with
+        {
+            Characters = next.Characters.Remove(session.CharacterId),
+            Connections = next.Connections.Remove(session.ConnectionId),
+            Generation = checked(next.Generation + 1)
+        };
+    }
+
+    internal void Dungeon(CharacterId character, DungeonParticipationOwner? target) =>
+        Move(character, target is null ? default : new(target.Mode switch
+        {
+            DungeonParticipationMode.Ordinary => SceneKind.Dungeon,
+            DungeonParticipationMode.BossTower => SceneKind.BossTower,
+            DungeonParticipationMode.IllusionTower => SceneKind.IllusionTower,
+            _ => throw new InvalidOperationException("Unmapped dungeon mode.")
+        }, target.RunId), duel: false);
+
+    internal void Duel(CharacterId character, Guid? room) =>
+        Move(character, room is { } id ? new(SceneKind.Duel, id) : default, duel: true);
+
+    private void Move(CharacterId character, GameplayScene scene, bool duel)
+    {
+        DemandExclusive();
+        if (!next.Characters.TryGetValue(character, out var id)) return;
+        var prior = next.Connections[id];
+        if (prior.Scene == scene) return;
+        if (scene.Kind == SceneKind.Town && (prior.Scene.Kind == SceneKind.Duel) != duel) return;
+        var generation = checked(next.Generation + 1);
+        next = next with
+        {
+            Connections = next.Connections.SetItem(id, new(prior.Session, scene, generation)),
+            Generation = generation
+        };
+    }
+
+    // The first load can run guild and entry transactions. Only ordinary subsequent loads are local.
+    internal void Advanced(CharacterId character, Guid run)
+    {
+        DemandExclusive();
+        if (next.Characters.TryGetValue(character, out var id) && next.Connections[id] is { Advanced: false } owner
+            && owner.Scene == new GameplayScene(SceneKind.Dungeon, run))
+            next = next with { Connections = next.Connections.SetItem(id, owner with { Advanced = true }) };
+    }
+
+    internal void Take()
+    {
+        DemandExclusive();
+        directory.Take(this, before);
+        finished = true;
+    }
+
+    internal void Accept() => directory.Accept(this, next);
+
+    internal void Publish()
+    {
+        if (ReferenceEquals(before, next)) return;
+        Take();
+        Accept();
+    }
+}

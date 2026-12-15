@@ -5,15 +5,14 @@ using Microsoft.Extensions.Logging;
 namespace Dfo.Server.Application.Execution;
 
 /// <summary>
-/// The gameplay executor (RQ-001): an unbounded FIFO with one consumer that runs each job to
-/// completion before taking the next. The consumer loop starts on the first enqueue and there is no
-/// path that runs work inline instead, so nothing depends on hosted-service start order.
+/// FIFO by default. With an explicit worker layout, one admission reader orders global jobs
+/// and hands routed jobs to fixed single-consumer lanes. Both paths share job lifecycle and cancellation.
 /// </summary>
 /// <remarks>
 /// Logging failures are swallowed everywhere: a broken log provider must neither change a CMD's
 /// outcome nor stop the loop (RQ-004).
 /// </remarks>
-public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : GameplayJobHost, IAsyncDisposable, IDisposable
+public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) : GameplayJobHost, IAsyncDisposable, IDisposable
 {
     // Not SingleReader: a disposal that times out drains the queue itself while the loop is stuck.
     private readonly System.Threading.Channels.Channel<Job> queue =
@@ -72,6 +71,8 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
             return ValueTask.FromCanceled<T>(cancellationToken);
 
         var job = new Job<T>(this, work, cancellationToken, Stopwatch.GetTimestamp());
+        if (workers is not null && work.Source is { } source && work.Key.IsProtocol)
+            job.Ticket = workers.Directory.Capture(source.ConnectionId);
         job.ArmCancellation();
         if (!queue.Writer.TryWrite(job))
         {
@@ -143,6 +144,11 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
     {
         try
         {
+            if (workers is not null)
+            {
+                await workers.RunAsync(queue.Reader).ConfigureAwait(false);
+                return;
+            }
             while (await queue.Reader.WaitToReadAsync().ConfigureAwait(false))
             {
                 while (queue.Reader.TryRead(out var job))
@@ -201,6 +207,14 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
 
     private abstract class Job
     {
+        internal abstract Dfo.Server.Data.Networking.NetworkConnectionContext? Source { get; }
+        internal abstract GameplayAccess Access { get; }
+        internal GameplayOwner? Ticket;
+        internal bool Exclusive, Stale;
+        internal Task DependsOn = Task.CompletedTask;
+        internal TaskCompletionSource? Finished;
+        internal double QueueMs, BodyMs;
+
         public abstract ValueTask RunAsync();
 
         public abstract void Abandon(Exception? cause);
@@ -212,6 +226,8 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
         CancellationToken cancellationToken,
         long enqueuedAt) : Job
     {
+        internal override Dfo.Server.Data.Networking.NetworkConnectionContext? Source => work.Source;
+        internal override GameplayAccess Access => work.Key.Access;
         private const int Pending = 0;
         private const int Running = 1;
         private const int Cancelled = 2;
@@ -256,7 +272,8 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
             }
             registration.Dispose();
 
-            var queueWait = Stopwatch.GetElapsedTime(enqueuedAt).TotalMilliseconds;
+            var queueWait = QueueMs = Stopwatch.GetElapsedTime(enqueuedAt).TotalMilliseconds;
+            OwnershipChanges? changes = null;
             var chain = work.Chain;
             GameplayJobToken? token = null;
             T value = default!;
@@ -272,6 +289,8 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
                         "queued {QueueWaitMilliseconds} ms",
                         work.CommandType, chain.RootId, chain.ParentId, chain.Depth, chain.Source, queueWait);
                 token = executor.EnterJob(chain);
+                changes = executor.workers?.Directory.Begin(Exclusive, Stale);
+                changes?.Attach();
                 startedAt = Stopwatch.GetTimestamp();
                 value = await work.Body(callerToken).ConfigureAwait(false);
             }
@@ -288,6 +307,12 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
             {
                 try
                 {
+                    // Apply committed transitions even if later encoding or scope cleanup failed.
+                    if (changes is not null)
+                    {
+                        try { executor.workers!.Publish(changes); }
+                        catch (Exception error) { failure ??= error; cancelled = false; }
+                    }
                     // RQ-003: a program error raised inside the job fails it even if the body swallowed it.
                     if (executor.ProgramErrorOf(token) is { } programError)
                     {
@@ -310,7 +335,7 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
                 }
             }
 
-            var elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+            var elapsed = BodyMs = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
             if (failure is not null)
             {
                 executor.Log(LogLevel.Error, failure,

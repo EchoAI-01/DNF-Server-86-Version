@@ -53,6 +53,7 @@ public sealed record GameSetUserAreaCommand(NetworkDispatchContext Dispatch, Set
 }
 public sealed record GameSetUserPositionCommand(NetworkDispatchContext Dispatch, SetUserPositionRequest Input) : IProtocolCommand<bool>
 {
+    public GameplayAccess Access => GameplayAccess.TownStep;
     public IClientNetworkMessage Message => Input;
     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Game(Input.Metadata);
 }

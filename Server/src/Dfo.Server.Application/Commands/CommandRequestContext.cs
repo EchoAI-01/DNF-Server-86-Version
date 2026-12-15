@@ -20,6 +20,7 @@ public interface IProtocolCommand : ICommand
     NetworkDispatchContext Dispatch { get; }
     IClientNetworkMessage Message { get; }
     ProtocolFrameMetadata Frame { get; }
+    GameplayAccess Access => GameplayAccess.Exclusive;
 }
 
 public interface IProtocolCommand<TResult> : ICommand<TResult>, IProtocolCommand where TResult : notnull;

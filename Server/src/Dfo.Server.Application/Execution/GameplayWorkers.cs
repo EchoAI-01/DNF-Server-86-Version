@@ -1,0 +1,193 @@
+using System.Threading.Channels;
+using Dfo.Server.Abstractions.Execution;
+using Dfo.Server.Data.Networking;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Dfo.Server.Application.Execution;
+
+internal sealed record WorkerLayout(int Towns, int Rooms)
+{
+    internal static void Configure(IServiceCollection services, IConfiguration config)
+    {
+        if (!bool.TryParse(config["Gameplay:Partitioned"], out var enabled) || !enabled) return;
+        if (bool.TryParse(config["Database:BufferedWrites"], out var buffered) && buffered)
+            throw new InvalidOperationException("Partitioned gameplay requires immediate persistence.");
+        var layout = new WorkerLayout(Count("TownWorkers", 2), Count("RoomWorkers", 4));
+        services.AddSingleton(provider => new GameplayExecutor(
+            provider.GetRequiredService<ILogger<GameplayExecutor>>(), layout));
+
+        int Count(string name, int fallback) => config["Gameplay:" + name] is not { } raw ? fallback
+            : int.TryParse(raw, out var value) && value is >= 1 and <= 64 ? value
+            : throw new InvalidOperationException($"Gameplay:{name} must be between 1 and 64.");
+    }
+
+    // Zero is the process-wide lane. Room identity does not change on map traversal.
+    internal int Select(GameplayOwnership directory, NetworkConnectionContext? source, GameplayOwner? owner)
+    {
+        if (source is not { EndpointKind: NetworkEndpointKind.Game }) return 0;
+        if (owner is null || owner.Scene.Kind == SceneKind.Town)
+            return 1 + (int)((uint)directory.ChannelOf(source.ListenerPort) % (uint)Towns);
+        return 1 + Towns + (int)((uint)owner.Scene.Instance.GetHashCode() % (uint)Rooms);
+    }
+}
+
+public sealed partial class GameplayExecutor
+{
+    internal GameplayExecutor(ILogger<GameplayExecutor> logger, WorkerLayout layout) : this(logger) =>
+        workers = new Workers(this, layout);
+
+    private readonly Workers? workers;
+    internal GameplayOwnership? Ownership => workers?.Directory;
+    internal int PeakParallelism => workers?.Peak ?? 0;
+
+    /// <summary>
+    /// One admission reader orders all transfers and global operations. Only jobs known to leave
+    /// membership intact may pass each other. One combat writer may overlap local movement and
+    /// readiness, never another writer. The producer never runs the body or waits on a gameplay job.
+    /// </summary>
+    private sealed class Workers(GameplayExecutor executor, WorkerLayout layout)
+    {
+        internal readonly GameplayOwnership Directory = new();
+        private readonly Lane[] lanes = Enumerable.Range(0, 1 + layout.Towns + layout.Rooms)
+            .Select(_ => new Lane()).ToArray();
+        private Task writer = Task.CompletedTask;
+        private int active;
+        internal int Peak;
+        private long transfers;
+        private long stale;
+        private long lateReturns;
+        private readonly long[] scenes = new long[Enum.GetValues<SceneKind>().Length];
+
+        internal async Task RunAsync(ChannelReader<Job> input)
+        {
+            var consumers = lanes.Select(lane => ConsumeLaneAsync(lane)).ToArray();
+            try
+            {
+                await foreach (var job in input.ReadAllAsync().ConfigureAwait(false))
+                {
+                    if (executor.abandoned) { job.Abandon(null); continue; }
+                    try
+                    {
+                        var owner = job.Source is { } source ? Directory.Capture(source.ConnectionId) : null;
+                        var index = layout.Select(Directory, job.Source, owner);
+                        var lane = lanes[index];
+                        job.Stale = job.Ticket is { } ticket && !Directory.IsCurrent(ticket);
+                        if (owner is not null) scenes[(int)owner.Scene.Kind]++;
+                        // The leader can return a whole party before a peer's confirmation reaches the front.
+                        // Let the existing no-run EPLP rules handle it, never a newer run or selection.
+                        if (job.Stale && job.Access == GameplayAccess.ReturnConfirmation
+                            && job.Ticket is { Scene.Kind: not SceneKind.Town and not SceneKind.Duel } old
+                            && owner is { Scene.Kind: SceneKind.Town } && owner.Session == old.Session)
+                        {
+                            job.Stale = false;
+                            lateReturns++;
+                        }
+                        var access = job.Stale ? GameplayAccess.Exclusive : (job.Access, owner) switch
+                        {
+                            (GameplayAccess.TownStep, { Scene.Kind: SceneKind.Town }) => GameplayAccess.TownStep,
+                            (GameplayAccess.RoomReady, { Scene.Kind: SceneKind.Dungeon, Advanced: true }) => GameplayAccess.RoomReady,
+                            (GameplayAccess.CombatWrite, { Scene.Kind: SceneKind.Dungeon }) => GameplayAccess.CombatWrite,
+                            _ => GameplayAccess.Exclusive
+                        };
+                        job.Exclusive = access == GameplayAccess.Exclusive;
+                        if (job.Exclusive)
+                            foreach (var other in lanes) await other.Tail.ConfigureAwait(false);
+                        if (job.Stale) stale++;
+                        job.DependsOn = access == GameplayAccess.CombatWrite ? writer : Task.CompletedTask;
+                        if (index == 0)
+                        {
+                            await job.RunAsync().ConfigureAwait(false);
+                            lane.Record(job);
+                            continue;
+                        }
+                        var end = job.Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                        lane.Tail = end.Task;
+                        if (access == GameplayAccess.CombatWrite) writer = end.Task;
+                        if (!lane.Queue.Writer.TryWrite(job))
+                            throw new InvalidOperationException("Gameplay worker closed during admission.");
+                        // A transition may change any participant's route. Resolve the next input only after it publishes.
+                        if (job.Exclusive) await end.Task.ConfigureAwait(false);
+                    }
+                    catch (Exception error)
+                    {
+                        job.Abandon(error);
+                        throw;
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var lane in lanes) lane.Queue.Writer.TryComplete();
+                await Task.WhenAll(consumers).ConfigureAwait(false);
+                executor.Log(LogLevel.Information, null,
+                    "Gameplay partitions jobs={Jobs} concurrentEligible={Eligible} peak={Peak} transfers={Transfers} stale={Stale} lateReturns={LateReturns} scenes={Scenes} lanes={Lanes} queueMs={QueueMs} bodyMs={BodyMs}",
+                    lanes.Sum(x => x.Jobs), lanes.Sum(x => x.Eligible), Peak, transfers, stale,
+                    lateReturns, string.Join(",", scenes), string.Join(",", lanes.Select(x => x.Jobs)), lanes.Sum(x => x.QueueMs), lanes.Sum(x => x.BodyMs));
+            }
+        }
+
+        private async Task ConsumeLaneAsync(Lane lane)
+        {
+            await foreach (var job in lane.Queue.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                try
+                {
+                    await job.DependsOn.ConfigureAwait(false);
+                    if (executor.abandoned) { job.Abandon(null); continue; }
+                    var count = Interlocked.Increment(ref active);
+                    try
+                    {
+                        int seen;
+                        while ((seen = Volatile.Read(ref Peak)) < count && Interlocked.CompareExchange(ref Peak, count, seen) != seen) { }
+                        await job.RunAsync().ConfigureAwait(false);
+                        lane.Record(job);
+                    }
+                    finally { Interlocked.Decrement(ref active); }
+                }
+                catch (Exception error)
+                {
+                    executor.abandoned = true;
+                    executor.queue.Writer.TryComplete(error);
+                    job.Abandon(error);
+                    executor.Log(LogLevel.Critical, error, "A gameplay worker failed");
+                }
+                finally { job.Finished!.TrySetResult(); }
+            }
+        }
+
+        internal void Publish(OwnershipChanges changes)
+        {
+            try
+            {
+                changes.Publish();
+                if (changes.Transfers != 0) transfers += changes.Transfers;
+            }
+            catch (Exception error)
+            {
+                executor.abandoned = true;
+                executor.queue.Writer.TryComplete(error);
+                throw;
+            }
+        }
+
+        private sealed class Lane
+        {
+            internal readonly System.Threading.Channels.Channel<Job> Queue =
+                System.Threading.Channels.Channel.CreateUnbounded<Job>(new UnboundedChannelOptions
+                { SingleReader = true, SingleWriter = true, AllowSynchronousContinuations = false });
+            internal Task Tail = Task.CompletedTask;
+            internal long Jobs, Eligible;
+            internal double QueueMs, BodyMs;
+
+            internal void Record(Job job)
+            {
+                Jobs++;
+                if (!job.Exclusive) Eligible++;
+                QueueMs += job.QueueMs;
+                BodyMs += job.BodyMs;
+            }
+        }
+    }
+}

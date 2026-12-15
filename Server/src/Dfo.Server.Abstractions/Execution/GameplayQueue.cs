@@ -2,13 +2,15 @@ using Dfo.Server.Data.Networking;
 
 namespace Dfo.Server.Abstractions.Execution;
 
-/// <summary>
-/// Chooses the executor (RQ-002). Only one value space exists today: every key, whatever its scope,
-/// selects the one gameplay executor. The scope is reserved for per-channel sharding.
-/// </summary>
+/// <summary>Only explicitly reviewed operations may overlap. Routing always comes from the current session.</summary>
+public enum GameplayAccess { Exclusive, TownStep, RoomReady, CombatWrite, ReturnConfirmation }
+
 public readonly record struct GameplayShardKey(string? Scope)
 {
     public static GameplayShardKey World => default;
+    public static GameplayShardKey Protocol(GameplayAccess access) => new("protocol") { Access = access };
+    public bool IsProtocol => Scope == "protocol";
+    public GameplayAccess Access { get; private init; }
 }
 
 /// <param name="Source">

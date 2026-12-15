@@ -38,6 +38,7 @@ internal sealed class SelectedSessionBindings
 
         var binding = new SelectedSessionBinding(session, slot, generations[slot]);
         active.Add(connection, binding);
+        Execution.OwnershipChanges.Current?.Bind(session);
         history.AddOrUpdate(session, new(connection, binding));
     }
 
@@ -49,6 +50,7 @@ internal sealed class SelectedSessionBindings
 
         generations[binding.Slot] = checked(binding.Generation + 1);
         active.Remove(connection);
+        Execution.OwnershipChanges.Current?.Release(session);
         free.Push(binding.Slot);
     }
 

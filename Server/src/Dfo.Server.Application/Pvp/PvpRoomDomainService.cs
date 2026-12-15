@@ -1279,14 +1279,21 @@ internal sealed partial class PvpRoomDomainService(
                     if (before is not null)
                         foreach (var (_, member) in before.Snapshot.Members)
                             if (owner.seated.GetValueOrDefault(member.CharacterId) == id)
+                            {
                                 owner.seated.Remove(member.CharacterId);
+                                Execution.OwnershipChanges.Current?.Duel(member.CharacterId, null);
+                            }
                 foreach (var (id, (before, after)) in rooms)
                 {
                     if (after is null) owner.rooms.Remove(id);
                     else
                     {
                         owner.rooms[id] = after;
-                        foreach (var (_, member) in after.Snapshot.Members) owner.seated[member.CharacterId] = id;
+                        foreach (var (_, member) in after.Snapshot.Members)
+                        {
+                            owner.seated[member.CharacterId] = id;
+                            Execution.OwnershipChanges.Current?.Duel(member.CharacterId, id.Value);
+                        }
                     }
                     wake |= Sooner(owner.DueOf(before?.Snapshot), owner.DueOf(after?.Snapshot));
                 }

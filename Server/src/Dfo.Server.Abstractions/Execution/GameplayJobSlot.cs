@@ -11,6 +11,8 @@ public sealed class GameplayJobSlot<T> where T : class
 {
     private readonly ConditionalWeakTable<GameplayJobToken, T> values = new();
 
+    public T? Current => GameplayJob.Active is { } token && values.TryGetValue(token, out var value) ? value : null;
+
     public T GetOrCreate(string operation, Func<T> create)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);

@@ -61,6 +61,7 @@ internal sealed class ChannelEntryDomainService(
 
     private ChannelEntryIdentity EntryOf(ChannelServerInfo channel, int listenerPort)
     {
+        Execution.OwnershipChanges.Current?.Channel(listenerPort, channel.ChannelId);
         return new ChannelEntryIdentity(channel.ChannelId, listenerPort, KindOf(channel), channel.LoginEnvironment);
     }
 

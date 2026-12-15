@@ -41,6 +41,7 @@ internal sealed class DungeonParticipationDomainService(IDomainTransactionAccess
         {
             if (members.GetValueOrDefault(id) != expected) return;
             members.Remove(id);
+            Execution.OwnershipChanges.Current?.Dungeon(id, null);
             activityStore.Drop(CharacterActivity.Dungeon, id, ActivityWrite.Immediate);
         }
     }
@@ -93,6 +94,7 @@ internal sealed class DungeonParticipationDomainService(IDomainTransactionAccess
             lock (owner.gate) foreach (var (id, (_, after)) in changes)
             {
                 if (after is null) owner.members.Remove(id); else owner.members[id] = after;
+                if (changes[id].Before != after) Execution.OwnershipChanges.Current?.Dungeon(id, after);
                 if (owner.reservations.GetValueOrDefault(id) == this) owner.reservations.Remove(id);
             }
             return ValueTask.CompletedTask;

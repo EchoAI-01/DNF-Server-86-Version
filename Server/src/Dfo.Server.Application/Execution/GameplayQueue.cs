@@ -8,7 +8,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Dfo.Server.Application.Execution;
 
-/// <summary>RQ-002: every key selects the one executor until sharding is designed.</summary>
+/// <summary>RQ-002: one admission reader orders transfers before resolving the route for each queued input.</summary>
 public sealed class GameplayShardSelector(GameplayExecutor executor)
 {
     public GameplayExecutor Select(GameplayShardKey key) => executor;

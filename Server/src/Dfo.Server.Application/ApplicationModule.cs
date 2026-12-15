@@ -72,6 +72,7 @@ public sealed class ApplicationModule : IServerModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        Execution.WorkerLayout.Configure(services, configuration);
         services.TryAddSingleton(TimeProvider.System);
         services.AddTaskScheduling();
         Dfo.Server.Application.Transactions.BufferedPersistenceRegistration.Add(services,

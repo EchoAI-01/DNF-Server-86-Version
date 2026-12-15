@@ -29,7 +29,7 @@ internal sealed class CommandBus(
         if (registration.Route == CommandRouteKind.Protocol)
         {
             var protocol = (IProtocolCommand)command;
-            return queue.RunAsync(new GameplayWork<TResult>(GameplayShardKey.World,
+            return queue.RunAsync(new GameplayWork<TResult>(GameplayShardKey.Protocol(protocol.Access),
                 GameplayCallChain.NewRoot(GameplayCallSource.Connection, protocol.Dispatch.Connection.ConnectionId),
                 command.GetType().Name, token => ExplicitAsync(command, registration, protocol, null, token),
                 protocol.Dispatch.Connection), cancellationToken);
@@ -83,6 +83,14 @@ internal sealed class CommandBus(
         IProtocolCommand? protocol, InternalCommandOrigin? origin, CancellationToken ct, ProducerCancellationObservation? cancellation = null) where TResult : notnull
     {
         entry.Begin();
+        if (protocol is not null && Execution.OwnershipChanges.Current is { StaleInput: true })
+        {
+            if (protocol.Access == GameplayAccess.TownStep && typeof(TResult) == typeof(bool))
+                return (TResult)(object)false;
+            // Never apply an old scene's request to a replacement session or a later run.
+            // The ordinary failed-job outbox closes the exact source, without replaying effects.
+            throw new InvalidOperationException("Gameplay input belongs to a previous ownership generation.");
+        }
         CommandRequestContext? request = null;
         SelectedSessionSafety? safety = null;
         AsyncServiceScope? scope = null;
