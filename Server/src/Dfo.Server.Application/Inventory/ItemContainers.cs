@@ -56,12 +56,19 @@ public static class ItemContainerOperations
     {
         var occupied = new HashSet<BusinessSlot>();
         var piles = new List<ItemPile>();
-        foreach (var container in containers)
+        IReadOnlyList<ItemReference>? second = null;
+        for (var i = 0; i < containers.Count; i++)
         {
+            var container = containers[i];
             var openSlots = await container.OpenSlotCountAsync(ct).ConfigureAwait(false);
             var band = container.Space == placement.Destination.Space
                 ? placement.Destination : new BusinessSlotRange(container.Space, 0, 5);
-            foreach (var item in await container.GetAllAsync(ct).ConfigureAwait(false))
+            IReadOnlyList<ItemReference> items;
+            if (i == 0 && containers is [BusinessItemContainer first, BusinessItemContainer other])
+                (items, second) = await first.ReadSpacesAsync(other, ct).ConfigureAwait(false);
+            else
+                items = second ?? await container.GetAllAsync(ct).ConfigureAwait(false);
+            foreach (var item in items)
             {
                 var slot = new BusinessSlot(container.Space, item.SlotIndex);
                 occupied.Add(slot);

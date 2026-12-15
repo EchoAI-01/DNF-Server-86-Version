@@ -359,6 +359,45 @@ public sealed class SqliteItemDomainStoreTests
     }
 
     [Fact]
+    public async Task Bulk_read_orders_slots_and_preserves_the_same_occupancy_as_point_reads()
+    {
+        await using var store = await NewStoreAsync((66, Stone(4)), (3, Potion(5)));
+        await InTransactionAsync(store.Value, async session =>
+        {
+            var items = await session.GetAllAsync(Main, default);
+            Assert.Equal([3, 66], items.Select(item => item.SlotIndex));
+            foreach (var item in items)
+            {
+                var single = (await session.GetAsync(Main, item.SlotIndex, default))!;
+                Assert.True(item.SameOccupancyAs(single));
+                Assert.Equal(single.Snapshot.ToCore(), item.Snapshot.ToCore());
+            }
+
+            var removed = await session.TakeAsync(items[0], null, default);
+            await session.PutAsync(Main, 3, removed, default);
+            var replaced = (await session.GetAllAsync(Main, default))[0];
+            Assert.False(items[0].SameOccupancyAs(replaced));
+            Assert.True(replaced.SameOccupancyAs((await session.GetAsync(Main, 3, default))!));
+        });
+    }
+
+    [Fact]
+    public async Task A_slot_without_an_item_cannot_be_mistaken_for_free_space()
+    {
+        await using var store = await NewStoreAsync((65, Potion(2)));
+        await using (var connection = Open(store.Path))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE item_slots SET core_uid = 999999 WHERE slot_index = 65";
+            Assert.Equal(1, await command.ExecuteNonQueryAsync());
+        }
+        await Assert.ThrowsAsync<InvalidDataException>(() => InTransactionAsync(store.Value, async session =>
+            await session.GetAllAsync(Main, default)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => InTransactionAsync(store.Value, async session =>
+            await session.GetAsync(Main, 65, default)));
+    }
+
+    [Fact]
     public async Task Read_SeesThisSessionsOwnUncommittedWrites()
     {
         await TestGameplay.RunAsync(async () =>

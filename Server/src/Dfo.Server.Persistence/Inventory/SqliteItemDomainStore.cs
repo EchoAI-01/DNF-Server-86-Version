@@ -67,22 +67,35 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
         var row = await ReadAsync(container, slot, ct).ConfigureAwait(false);
         return row is null ? null : Reference(container, slot, row.Value.Snapshot);
     }
+
+    private const string SlotQuery = """
+        SELECT i.item_uid,i.item_core,s.kind,s.count,
+            i.avatar_expire_date,i.avatar_clear_id,i.avatar_jewel_socket,i.avatar_color1,i.avatar_color2,i.avatar_delete_date,
+            i.creature_field04,i.creature_mode_flag,i.creature_progress_value,i.creature_mode1_field0a,
+            i.creature_mode1_field0b,i.creature_field_after_value,i.creature_text,i.creature_tail_flag,
+            i.is_mirror,i.mirror_source_uid,i.appearance_item_id,i.guardian_gem_keys,i.equipment_unlock_at_utc_ticks,i.disjoint_prohibited,s.slot_index
+        FROM item_slots s LEFT JOIN items i ON i.item_uid=s.core_uid
+        WHERE s.owner_scope=@scope AND s.owner_id=@owner AND s.list_type=@list
+        """;
+
     public async ValueTask<IReadOnlyList<ItemReference>> GetAllAsync(ContainerId container, CancellationToken ct)
     {
         Active();
         var place = OwnerOf(container);
-        var slots = new List<int>();
-        await using (var command = await owner.CommandAsync(ct).ConfigureAwait(false))
+        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+        command.CommandText = SlotQuery + " ORDER BY s.slot_index";
+        BindPlace(command, place);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var result = new List<ItemReference>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            command.CommandText = "SELECT slot_index FROM item_slots WHERE owner_scope=@scope AND owner_id=@owner AND list_type=@list ORDER BY slot_index";
-            BindPlace(command, place);
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false)) slots.Add(reader.GetInt32(0));
+            var slot = reader.GetInt32(24);
+            ArgumentOutOfRangeException.ThrowIfNegative(slot);
+            result.Add(Reference(container, slot, DecodeSlot(reader, container, slot).Snapshot));
         }
-        var result = new List<ItemReference>(slots.Count);
-        foreach (var slot in slots) result.Add((await GetAsync(container, slot, ct).ConfigureAwait(false))!);
         return result;
     }
+
     private async ValueTask<(long Uid, ItemSnapshot Snapshot)> ResolveAsync(ItemReference reference, CancellationToken ct)
     {
         Active();
@@ -262,17 +275,16 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
     {
         if (slot < 0) throw new ArgumentOutOfRangeException(nameof(slot));
         await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = """
-            SELECT i.item_uid,i.item_core,s.kind,s.count,
-                i.avatar_expire_date,i.avatar_clear_id,i.avatar_jewel_socket,i.avatar_color1,i.avatar_color2,i.avatar_delete_date,
-                i.creature_field04,i.creature_mode_flag,i.creature_progress_value,i.creature_mode1_field0a,
-                i.creature_mode1_field0b,i.creature_field_after_value,i.creature_text,i.creature_tail_flag,i.is_mirror,i.mirror_source_uid,i.appearance_item_id,i.guardian_gem_keys,i.equipment_unlock_at_utc_ticks,i.disjoint_prohibited
-            FROM item_slots s JOIN items i ON i.item_uid=s.core_uid
-            WHERE s.owner_scope=@scope AND s.owner_id=@owner AND s.list_type=@list AND s.slot_index=@slot
-            """;
+        command.CommandText = SlotQuery + " AND s.slot_index=@slot";
         BindPlace(command, OwnerOf(container)); command.Parameters.AddWithValue("@slot", slot);
         await using var r = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        return DecodeSlot(r, container, slot);
+    }
+
+    private static (long Uid, ItemSnapshot Snapshot) DecodeSlot(SqliteDataReader r, ContainerId container, int slot)
+    {
+        if (r.IsDBNull(0)) throw new InvalidDataException($"Slot {slot} in {container} has no backing item.");
         var uid = r.GetInt64(0);
         var core = InventoryItemCore.Decode((byte[])r.GetValue(1)) with { GuardianGems = new(r.GetInt64(21)) };
         var pile = r.GetString(2) == "template";
