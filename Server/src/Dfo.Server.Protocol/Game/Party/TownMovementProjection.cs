@@ -167,7 +167,7 @@ internal static class TownMovementProjection
         return true;
     }
 
-    private static async ValueTask PublishPeerTransferAsync(ISelectedSessionDomainService sessions,
+    internal static async ValueTask PublishPeerTransferAsync(ISelectedSessionDomainService sessions,
         ITownAreaDomainService towns, ICommandProjections projections, TownAreaMember oldMember,
         UserAreaNotification destination, CancellationToken cancellationToken)
     {

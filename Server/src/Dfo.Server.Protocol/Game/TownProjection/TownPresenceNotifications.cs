@@ -19,7 +19,7 @@ public sealed record TownParticipantPublished(TownPresenceSynchronizationState S
     internal TownArrivalKind Kind { get; init; }
 }
 
-/// <summary>A character left the recipients' area while remaining in town.</summary>
+/// <summary>A character left the recipients' area without ending its session.</summary>
 internal sealed record TownParticipantTransferred(UserAreaNotification Destination)
     : INotification<TownParticipantTransferred>;
 

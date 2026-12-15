@@ -11,11 +11,8 @@ public sealed record TownReturnRequest(
 public sealed record TownReturnAdmission(
     TownReturnRequest Request, TownAreaMembershipChange Change, TownAreaMember? Previous);
 
-public sealed record TownDepartureResult(
-    SelectedSessionIdentity Session,
-    TownAreaMembershipChange Change,
-    TownAreaKey PreviousArea,
-    bool SharedTownPresence);
+/// <summary>The exact standing removed by this departure, before any later arrivals.</summary>
+public sealed record TownDepartureResult(TownAreaMember Previous, TownAreaMembershipChange Change);
 
 /// <summary>
 /// Moves characters being played between town areas, out of town and back into it.
