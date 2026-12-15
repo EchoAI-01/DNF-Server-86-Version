@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Persistence.Schema;
 using Microsoft.Data.Sqlite;
@@ -16,7 +17,7 @@ namespace Dfo.Server.Persistence.Database;
 /// it was handed at construction. It follows the use case currently on this flow, which is why
 /// nothing here is passed down through a signature.
 /// </remarks>
-internal sealed class SqliteDatabase
+internal sealed class SqliteDatabase : IAsyncDisposable, IDisposable
 {
     private readonly IDomainTransactionAccessor transactions;
 
@@ -26,7 +27,7 @@ internal sealed class SqliteDatabase
     /// file is what this is. It also removes the old arrangement's surprise, where whether a table
     /// existed depended on which repository had been asked for first.
     /// </remarks>
-    public SqliteDatabase(string databasePath, IDomainTransactionAccessor transactions)
+    public SqliteDatabase(string databasePath, IDomainTransactionAccessor transactions, SqliteSessionOptions? session = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentNullException.ThrowIfNull(transactions);
@@ -41,7 +42,24 @@ internal sealed class SqliteDatabase
             new SqliteConnectionStringBuilder { DataSource = fullPath }.ToString();
         this.transactions = transactions;
         CharacterDatabaseSchema.Ensure(this.ConnectionString);
+        if ((session ?? DefaultSession) is { } options) Session = SqliteSession.Acquire(this.ConnectionString, options);
     }
+
+    /// <summary>The session used when none is configured; null keeps a connection per use case.</summary>
+    /// <remarks>Lets a test run switch every database in the process to sessions at once.</remarks>
+    internal static SqliteSessionOptions? DefaultSession { get; set; }
+
+    /// <summary>The shared writer session every use case runs on, when the database is configured for one.</summary>
+    internal SqliteSession? Session { get; }
+
+    private int disposed;
+
+    /// <summary>Gives back this database's hold on the session; the last holder commits and closes it.</summary>
+    public ValueTask DisposeAsync() =>
+        Interlocked.Exchange(ref disposed, 1) == 0 && Session is { } session ? session.DisposeAsync() : ValueTask.CompletedTask;
+
+    /// <remarks>A container disposed synchronously still has to commit what the session holds.</remarks>
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     /// <summary>What enlistment is keyed on, shared with every store over the same file.</summary>
     public string ConnectionString { get; }
@@ -62,15 +80,77 @@ internal sealed class SqliteDatabase
         ArgumentNullException.ThrowIfNull(read);
         if (this.Participant() is { } ambient)
         {
-            await using var joined = await ambient.CommandAsync(cancellationToken)
+            await using var joined = await ambient.CommandAsync(read.Method, 0, cancellationToken)
                 .ConfigureAwait(false);
             return await read(joined, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (Session is { } session)
+        {
+            // Reads on their own still read through the session, so they see every released use case.
+            await session.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await using var shared = session.Rent(read.Method);
+                return await read(shared, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                session.Left();
+                session.Gate.Release();
+            }
         }
 
         await using var connection = new SqliteConnection(this.ConnectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var alone = connection.CreateCommand();
         return await read(alone, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs one statement, prepared once and reused when the database has a session.
+    /// </summary>
+    internal async ValueTask<TResult> StatementAsync<TResult>(
+        string statement,
+        Action<SqliteParameterCollection> bind,
+        bool write,
+        Func<SqliteCommand, CancellationToken, ValueTask<TResult>> run,
+        CancellationToken cancellationToken)
+    {
+        if (write && this.transactions.Current?.IsReadOnly == true)
+            throw new InvalidOperationException("A read-only query cannot write to the database.");
+        if (this.Participant() is { } ambient)
+        {
+            await using var command = await ambient.StatementAsync(statement, cancellationToken).ConfigureAwait(false);
+            bind(command.Parameters);
+            return await run(command, cancellationToken).ConfigureAwait(false);
+        }
+        if (write)
+            throw new InvalidOperationException(
+                "This database keeps what is written to it past this process, so it is only "
+                + "changed inside a use case.");
+        if (Session is { } session)
+        {
+            await session.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await using var command = session.Rent(statement, -1);
+                command.CommandText = statement;
+                bind(command.Parameters);
+                return await run(command, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                session.Left();
+                session.Gate.Release();
+            }
+        }
+        return await this.ReadAsync((command, token) =>
+        {
+            command.CommandText = statement;
+            bind(command.Parameters);
+            return run(command, token);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Writes through the running use case.</summary>
@@ -91,7 +171,7 @@ internal sealed class SqliteDatabase
             ?? throw new InvalidOperationException(
                 "This database keeps what is written to it past this process, so it is only "
                 + "changed inside a use case.");
-        await using var command = await ambient.CommandAsync(cancellationToken)
+        await using var command = await ambient.CommandAsync(write.Method, 0, cancellationToken)
             .ConfigureAwait(false);
         await write(command, cancellationToken).ConfigureAwait(false);
     }

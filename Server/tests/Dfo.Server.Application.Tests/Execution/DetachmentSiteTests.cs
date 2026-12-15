@@ -25,6 +25,8 @@ public sealed class DetachmentSiteTests
         ["Dfo.Server.Protocol/Game/CardReward/DungeonCardPresentationCoordinator.cs"] =
             "card timers outlive the job that scheduled them; only the drain waits for them",
         ["Dfo.Server.Networking/Outbound/OutboundSender.cs"] = "admission and per-connection drain loops and the failure close",
+        ["Dfo.Server.Persistence/Database/SqliteSession.cs"] =
+            "the session's group-commit and checkpoint loop outlives the use case that first opened the database",
     };
 
     private static readonly Regex RunDetachedCall = new(@"\bRunDetached(?:Async)?\s*(?:<[^>()]*>)?\s*\(", RegexOptions.Compiled);

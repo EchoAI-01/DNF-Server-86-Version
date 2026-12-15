@@ -87,8 +87,21 @@ public sealed class PersistenceModule : IServerModule
             : Path.Combine(AppContext.BaseDirectory, configuredDatabasePath);
         // The database first: it is what every table below reaches through, and it is what
         // puts the file in shape.
+        // Database:Session runs every use case on one long-lived connection with batched commits.
+        var session = bool.TryParse(configuration["Database:Session"], out var shared) && shared
+            ? SqliteSessionOptions.Default with
+            {
+                IdleCommit = Milliseconds(configuration["Database:SessionIdleCommitMs"], SqliteSessionOptions.Default.IdleCommit),
+                MaxBatch = Milliseconds(configuration["Database:SessionMaxBatchMs"], SqliteSessionOptions.Default.MaxBatch),
+                CheckpointIdle = Milliseconds(configuration["Database:SessionCheckpointIdleMs"], SqliteSessionOptions.Default.CheckpointIdle),
+                CheckpointWalBytes = int.TryParse(configuration["Database:SessionWalLimitMiB"], System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var mib) && mib > 0
+                    ? (long)mib << 20 : SqliteSessionOptions.Default.CheckpointWalBytes,
+                FullSync = bool.TryParse(configuration["Database:SessionFullSync"], out var full) && full,
+            }
+            : null;
         services.TryAddSingleton(provider => new SqliteDatabase(
-            databasePath, provider.GetRequiredService<IDomainTransactionAccessor>()));
+            databasePath, provider.GetRequiredService<IDomainTransactionAccessor>(), session));
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageProposalDomainStore, Dfo.Server.Persistence.Marriage.SqliteMarriageProposalDomainStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Characters.IMercenaryExpeditionDomainStore,
             Dfo.Server.Persistence.Characters.SqliteMercenaryExpeditionDomainStore>();
@@ -302,4 +315,8 @@ public sealed class PersistenceModule : IServerModule
             provider => new SqliteDarkKnightComboDomainStore(
                 databasePath, provider.GetRequiredService<ICharacterComboPageTable>()));
     }
+
+    private static TimeSpan Milliseconds(string? value, TimeSpan fallback) =>
+        int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var ms) && ms >= 0
+            ? TimeSpan.FromMilliseconds(ms) : fallback;
 }

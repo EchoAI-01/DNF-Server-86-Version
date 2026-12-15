@@ -81,6 +81,7 @@ public sealed class LockRemovalSourceTests(ITestOutputHelper output)
     private static readonly IReadOnlyDictionary<string, (int Count, string Reason)> Semaphores =
         new Dictionary<string, (int Count, string Reason)>(StringComparer.Ordinal)
     {
+        ["Dfo.Server.Persistence/Database/SqliteSession.cs"] = (1, "one use case at a time on the shared writer connection; the group commit takes the same turn"),
         ["Dfo.Server.Application/Execution/TypedGameplayTimerSource.cs"] = (1, "accepted F-07 scan/session rounds serialize only off the executor; no world-state gate"),
         ["Dfo.Server.Application/Events/Features/Joust/JoustRuleService.cs"] = (1, "rule initialization (appendix F keep); stays"),
         ["Dfo.Server.Application/Characters/CharacterStatRuleService.cs"] = (1, "rule initialization (appendix F keep); stays"),
