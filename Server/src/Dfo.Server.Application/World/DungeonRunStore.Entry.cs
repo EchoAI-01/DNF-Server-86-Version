@@ -193,9 +193,9 @@ internal sealed partial class DungeonRunStore
                 aggregate.EntryRevision++;
                 // Starts the limit, or lets a completion that was waiting for a ready participant come due.
                 if (aggregate.Layout.Mode is DungeonRunMode.LostLand) this.deadlines.Wake(DungeonDeadlineKind.LostLandCompletion);
-                if (aggregate.Participants.All(member => aggregate.ReadyParticipants.Contains(member.CharacterId)))
+                if (aggregate.Cells[aggregate.CurrentCell] is { Mechanisms.Count: > 0 } cell
+                    && aggregate.Participants.All(member => aggregate.ReadyParticipants.Contains(member.CharacterId)))
                 {
-                    var cell = aggregate.Cells[aggregate.CurrentCell];
                     cell.Mechanisms = cell.Mechanisms.Select(state => this.mechanismRules.Start(state, this.clock.GetUtcNow())).ToArray();
                     if (cell.IsCleared)
                         cell.Mechanisms = cell.Mechanisms.Select(state => this.mechanismRules.Complete(state, this.clock.GetUtcNow())).ToArray();
@@ -400,6 +400,7 @@ internal sealed partial class DungeonRunStore
         private void CommitMovement(DungeonRunAggregate run, MazeCell target,
             DungeonRunModeState? nextModeState, bool reviveOnLanding)
         {
+            var leavingMechanism = run.Cells[run.CurrentCell].Mechanisms.Count != 0;
             run.CurrentCell = target;
             run.VisitedCells = run.VisitedCells.Add(target);
             run.RoomVersion++;
@@ -416,7 +417,9 @@ internal sealed partial class DungeonRunStore
                 run.Claims.WipeDeadline = null;
                 run.RuntimeRevision++;
             }
-            deadlines.Wake(DungeonDeadlineKind.RoomMechanism);
+            // Retire the old projection even when the destination has no mechanism.
+            if (leavingMechanism || run.Cells[target].Mechanisms.Count != 0)
+                deadlines.Wake(DungeonDeadlineKind.RoomMechanism);
         }
 
         private bool IsCurrentLeader(DungeonRunAggregate aggregate, CharacterId characterId)

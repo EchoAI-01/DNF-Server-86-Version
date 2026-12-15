@@ -17,6 +17,12 @@ public interface ICommand;
 public interface ICommand<TResult> : ICommand
     where TResult : notnull;
 
+/// <summary>A timer projection confined to one run. Recheck the view before emitting any notification.</summary>
+public interface IRoomProjectionCommand : ICommand<bool>
+{
+    Guid RunId { get; }
+}
+
 public interface ICommandBus
 {
     ValueTask<TResult> SendAsync<TResult>(

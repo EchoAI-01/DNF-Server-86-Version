@@ -332,7 +332,7 @@ internal sealed class IllusionTowerDomainService(
                 .EnqueueAsync(new DungeonMapCleared(new(next.RunId), next.DungeonId, DungeonDifficulty.Normal,
                     new(0, checked((byte)(next.Room.State.Level - 1))), next.Room.State.MapId, next.Room.State.Version,
                     next.Room.State.ClearedAt!.Value, [.. participants.Select(member =>
-                        new DungeonRunParticipant(member.Session.AccountId, member.Session.CharacterId, member.Slot, member.IsLeader))]),
+                        new DungeonRunParticipant(member.Session.AccountId, member.Session.CharacterId, member.Slot, member.IsLeader))]) { IsMirror = false },
                     token).ConfigureAwait(false);
         }
         var wasSettled = current.Completion is { Settled: true };

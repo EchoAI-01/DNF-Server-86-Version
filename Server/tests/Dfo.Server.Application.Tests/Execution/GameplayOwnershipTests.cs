@@ -57,6 +57,39 @@ public sealed class GameplayOwnershipTests
             "test", body, Connection(session)), ct).AsTask();
 
     [Fact]
+    public async Task RoomProjectionWaitsForItsOwnRunWhileAnotherRunCanProject()
+    {
+        await using var executor = Start(true);
+        var world = World(executor.Ownership);
+        var batch = world.Begin(true);
+        Enter(batch, Alice, First);
+        Enter(batch, Bob, Second);
+        batch.Publish();
+        var entered = Signal();
+        var release = Signal();
+        var kill = Run(executor, Alice, GameplayAccess.RoomKill, async _ =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+        });
+        await entered.Task.WaitAsync(ExecutionTest.Patience);
+        Task Project(Guid run) => executor.RunAsync(new GameplayWork(GameplayShardKey.RoomProjection(run),
+            GameplayCallChain.NewRoot(GameplayCallSource.Timer), "room", _ =>
+            {
+                if (run == First) Assert.True(release.Task.IsCompleted);
+                return ValueTask.CompletedTask;
+            }), default).AsTask();
+        var same = Project(First);
+        try
+        {
+            await Project(Second).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(same.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+        await Task.WhenAll(kill, same).WaitAsync(ExecutionTest.Patience);
+    }
+
+    [Fact]
     public async Task RepeatMovementKeepsPartyOrderedWhileAnotherRunCanKill()
     {
         await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),

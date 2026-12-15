@@ -32,12 +32,16 @@ public sealed class ObjectiveInterestTests
         {
             Grade = QuestGrade.Challenge, ObjectiveTypeCode = "hunt monster", ObjectiveArguments = [145, 2, 201, 3]
         };
+        public QuestDefinition Collection(int id) => Hunt with
+        {
+            QuestId = id, ObjectiveTypeCode = "seeking", SeekingItems = [new(id - 1699, 2)]
+        };
         public ValueTask<IReadOnlyList<QuestDefinition>> AllAsync(CancellationToken ct) => IsLoaded
             ? ValueTask.FromResult<IReadOnlyList<QuestDefinition>>([Hunt,
-                Hunt with { QuestId = 2100, ObjectiveTypeCode = "seeking", SeekingItems = [new(401, 2)] }])
+                Collection(2100), Collection(2101)])
             : throw new InvalidOperationException("Cold quests must not be opened by publication.");
         public ValueTask<QuestDefinition?> FindAsync(int id, CancellationToken ct) =>
-            ValueTask.FromResult(id == Hunt.QuestId ? Hunt : null);
+            ValueTask.FromResult(id == Hunt.QuestId ? Hunt : id is 2100 or 2101 ? Collection(id) : null);
         public ValueTask<IReadOnlyList<TrainingQuestAvailability>> TrainingAvailabilityAsync(CancellationToken ct) =>
             throw new NotSupportedException();
         public QuestParameters Parameters() => throw new NotSupportedException();
@@ -61,6 +65,46 @@ public sealed class ObjectiveInterestTests
 
     private static int Sent(LearningFixture f, string subscriber) =>
         f.Scalar($"SELECT COUNT(*) FROM domain_event_deliveries WHERE subscriber_id='{subscriber}'");
+
+    [Fact]
+    public async Task Daily_collection_uses_only_committed_current_targets_and_preserves_other_subscriptions()
+    {
+        await using var f = Fixture(new Catalog());
+        await f.SeedAsync();
+        const string daily = "quest.daily-challenge-collection";
+        var bag = new InventoryContentsChanged(ContainerId.ForCharacter(new(71), InventoryContainerType.Main));
+        var change = bag with { ChangedItemIds = [401] };
+        var period = f.Services.GetRequiredService<IDailyResetRuleService>()
+            .PeriodStart(f.Services.GetRequiredService<TimeProvider>().GetUtcNow()).UtcTicks;
+        async Task Assign(long day, bool commit)
+        {
+            await TestGameplay.RunAsync(f.Services, async () =>
+            {
+                await using var tx = f.Scope.Begin();
+                await f.Services.GetRequiredService<IDailyChallengeStore>().ReplaceAsync(new(71), day,
+                    [new(4, 1, [new(2101, 2)])], default);
+                await f.Services.GetRequiredService<IEventService>().EnqueueAsync(change);
+                if (commit) await tx.CommitAsync(default);
+            });
+        }
+        var before = Sent(f, daily);
+        await Assign(period, false);
+        await Publish(f, change);
+        await Assign(period - TimeSpan.TicksPerDay, true);
+        Assert.Equal(before + 2, Sent(f, daily));
+        var ordinary = Sent(f, "quest.inventory");
+        await Assign(period, true);
+        await Publish(f, change);
+        Assert.Equal(ordinary + 2, Sent(f, "quest.inventory"));
+        Assert.Equal(before + 2, Sent(f, daily));
+        // Removing a held item can reopen a completed collection.
+        f.Sql("UPDATE character_daily_challenge_entries SET value_b=0 WHERE character_id=71");
+        await Publish(f, bag with { ChangedItemIds = [401, 402] });
+        await Publish(f, bag);
+        await Publish(f, new InventoryContentsChanged(ContainerId.ForAccount(new(1), InventoryContainerType.SharedMaterial))
+            { ChangedItemIds = [401] });
+        Assert.Equal(before + 5, Sent(f, daily));
+    }
 
     [Fact]
     public async Task Material_ids_narrow_new_deliveries_but_keep_unknown_and_shared_changes()

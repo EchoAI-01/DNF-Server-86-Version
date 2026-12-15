@@ -36,8 +36,10 @@ internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = fals
         if (source is not { EndpointKind: NetworkEndpointKind.Game }) return 0;
         if (owner is null || owner.Scene.Kind == SceneKind.Town)
             return 1 + (int)((uint)directory.ChannelOf(source.ListenerPort) % (uint)Towns);
-        return 1 + Towns + (int)((uint)owner.Scene.Instance.GetHashCode() % (uint)Rooms);
+        return Room(owner.Scene.Instance);
     }
+
+    internal int Room(Guid instance) => 1 + Towns + (int)((uint)instance.GetHashCode() % (uint)Rooms);
 }
 
 public sealed partial class GameplayExecutor

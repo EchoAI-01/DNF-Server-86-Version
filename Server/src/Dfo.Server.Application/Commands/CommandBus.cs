@@ -51,7 +51,10 @@ internal sealed class CommandBus(
             return ValueTask.FromException<TResult>(new InvalidOperationException("Only an internal command accepts an internal origin."));
         ExceptionDispatchInfo? cancelled = null;
         var bodyOnly = origin.Cancellation == InternalCommandCancellation.BodyOnly;
-        var queued = queue.RunAsync(new GameplayWork<TResult>(GameplayShardKey.World, origin.Chain, origin.CommandType,
+        var key = origin is { Kind: GameplayCallSource.Timer, SourceConnection: null }
+            && command is IRoomProjectionCommand projection
+            ? GameplayShardKey.RoomProjection(projection.RunId) : GameplayShardKey.World;
+        var queued = queue.RunAsync(new GameplayWork<TResult>(key, origin.Chain, origin.CommandType,
             async token =>
             {
                 var observation = bodyOnly ? new ProducerCancellationObservation(cancellationToken) : null;

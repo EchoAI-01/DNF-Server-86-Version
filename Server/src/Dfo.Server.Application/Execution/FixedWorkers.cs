@@ -50,7 +50,8 @@ public sealed partial class GameplayExecutor
         private void Route(Job job)
         {
             var owner = job.Source is { } source ? Directory.Capture(source.ConnectionId) : null;
-            var index = layout.Select(Directory, job.Source, owner);
+            var projection = job.ProjectionRun != Guid.Empty;
+            var index = projection ? layout.Room(job.ProjectionRun) : layout.Select(Directory, job.Source, owner);
             var lane = lanes[index];
             // The producer captured the route before queueing. Do not grant local permissions
             // to a job that entered unbound, or after that selection has already changed.
@@ -61,12 +62,18 @@ public sealed partial class GameplayExecutor
             job.Returning = job.Access == GameplayAccess.ReturnConfirmation
                 && owner is { Scene.Kind: SceneKind.Dungeon, Advanced: true }
                 && job.Ticket?.Generation == owner.Generation && job.Source is { EndpointKind: Data.Networking.NetworkEndpointKind.Game };
-            job.Exclusive = access == GameplayAccess.Exclusive && !job.Returning;
+            job.Exclusive = access == GameplayAccess.Exclusive && !job.Returning && !projection;
             var end = job.Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
             // Once the town receives a transfer, unrelated runs hashed to the source lane
             // can proceed. Keep the departing run behind its publication, including stale inputs.
             var after = job.Ticket?.Scene == lane.Departing ? Both(global, lane.Departure) : global;
-            if (job.Returning)
+            if (projection)
+            {
+                // The source lane can already be free while a party is being handed to town.
+                // Wait for publication before rechecking the room and its recipients.
+                after = Both(after, lastReturn);
+            }
+            else if (job.Returning)
             {
                 // Reserve source and destination as one ordered operation. Ownership writers
                 // share the directory. Other rooms retain their own queues and valid tickets.

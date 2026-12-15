@@ -3,6 +3,7 @@ using System.Reflection;
 using Dfo.Server.Abstractions.DomainEvents;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Application.DomainEvents;
+using Dfo.Server.Application.Execution;
 using Dfo.Server.Protocol.Game.Dungeons;
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Networking;
@@ -89,9 +90,12 @@ public sealed class WorldMaintenanceFailureIsolationTests
         Assert.All(trace.States.Values, value => Assert.Equal(1, value.Generation));
     }
 
-    [Fact]
-    public async Task A_room_subscriber_cleanup_failure_is_isolated_and_the_undelivered_snapshot_retries_without_wake()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_room_subscriber_cleanup_failure_is_isolated_and_the_undelivered_snapshot_retries_without_wake(bool fixedWorkers)
     {
+        var layout = new WorkerLayout(2, 4, RoomWrites: true, Fixed: true);
         var runs = TestParties.Runs();
         var trace = new RoomTrace();
         await using var host = new TimerSourceHost(services =>
@@ -100,6 +104,8 @@ public sealed class WorldMaintenanceFailureIsolationTests
             services.AddDungeonRunViews();
             services.AddSingleton<ISelectedSessionSnapshotQuery>(new EmptySessions());
             services.AddSingleton(trace);
+            if (fixedWorkers)
+                services.AddSingleton(_ => new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(), layout));
             services.AddRuntimeEventSubscriber<DungeonRoomMechanismsChanged, RoomSubscriber>();
         });
         await TestGameplay.RunAsync(host.Services, () =>
@@ -118,6 +124,7 @@ public sealed class WorldMaintenanceFailureIsolationTests
         Assert.Equal(2, trace.Seen.Count(x => x.Run == trace.FailedRun));
         Assert.Single(trace.Seen, x => x.Run != trace.FailedRun);
         Assert.Equal(1, trace.CleanupFailures);
+        Assert.All(trace.Seen, x => Assert.Equal(fixedWorkers ? layout.Room(x.Run.Value) : 0, x.Worker));
     }
 
     private static DungeonRunState Prepare(IDungeonRunDomainService runs, CharacterId character, DateTimeOffset now, bool mechanisms)
@@ -145,7 +152,7 @@ public sealed class WorldMaintenanceFailureIsolationTests
     {
         internal DungeonRunId FailedRun;
         internal int CleanupFailures;
-        internal ConcurrentQueue<(DungeonRunId Run, Guid Job)> Seen { get; } = new();
+        internal ConcurrentQueue<(DungeonRunId Run, Guid Job, int Worker)> Seen { get; } = new();
     }
     private sealed class RoomSubscriber(RoomTrace trace) : IDomainEventSubscriber<DungeonRoomMechanismsChanged>, IAsyncDisposable
     {
@@ -153,7 +160,7 @@ public sealed class WorldMaintenanceFailureIsolationTests
         public ValueTask HandleAsync(DomainEventEnvelope<DungeonRoomMechanismsChanged> envelope, CancellationToken token)
         {
             run = envelope.Payload.View.RunId;
-            trace.Seen.Enqueue((run, GameplayJob.Current!.Value.Id));
+            trace.Seen.Enqueue((run, GameplayJob.Current!.Value.Id, OwnershipChanges.Current?.Worker ?? 0));
             return ValueTask.CompletedTask;
         }
         public ValueTask DisposeAsync() => run == trace.FailedRun && Interlocked.CompareExchange(ref trace.CleanupFailures, 1, 0) == 0

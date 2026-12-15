@@ -116,6 +116,7 @@ public sealed class GameplayWriteEntryTableTests
         typeof(Dfo.Server.Application.Benefits.GameplayBenefitRegistry),
         // TASK-30: the rest of the in-process gameplay state, found by GameplayStateCensusTests.
         typeof(ClientSettingsDomainService),
+        typeof(DailyCollectionInterests),
         typeof(QuestOfferDomainService),
         typeof(WeaknessDomainService),
         // Private to Application: the handle WeaknessDomainService.For hands out behind IWeakness.
@@ -250,6 +251,10 @@ public sealed class GameplayWriteEntryTableTests
         ["StreetAssaultResultNotices.Put(SelectedSessionIdentity, String)"] = W,
         ["StreetAssaultResultNotices.Take(SelectedSessionIdentity)"] = W,
 
+        ["DailyCollectionInterests.MatchesAsync(InventoryContentsChanged, DateTimeOffset, CancellationToken)"] = R,
+        ["DailyCollectionInterests.RememberAsync(CharacterId, Int64, IEnumerable<Int32>, CancellationToken)"] = W,
+        ["OnlineCharacterLocationDomainService.Dfo.Server.Application.World.ITownPartyLeaderIndex.LeadersIn(TownAreaKey)"] = R,
+        ["OnlineCharacterLocationDomainService.Dfo.Server.Application.World.ITownPartyLeaderIndex.SetLeader(CharacterId, Boolean)"] = W,
         ["QuestOfferDomainService.ReadAvailableAsync(WorldContentSubject, CancellationToken)"] = W,
         ["QuestOfferDomainService.RemoveOnCommit(CharacterId, QuestDefinition)"] = W,
         ["SelectedSessionBindings.Bind(NetworkConnectionContext, SelectedSessionIdentity)"] = W,

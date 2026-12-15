@@ -55,6 +55,7 @@ internal static class QuestsRegistration
         services.TryAddSingleton<StoryBookRuleService>();
         services.TryAddSingleton<IQuestDefinitionDomainService, QuestDefinitionDomainService>();
         services.TryAddSingleton<QuestEventInterests>();
+        services.TryAddSingleton<DailyCollectionInterests>();
         services.TryAddSingleton<DailyChallengeRuleService>();
         services.TryAddSingleton<DailyChallengeDomainService>();
         services.TryAddSingleton<IDailyChallengeDomainService>(sp => sp.GetRequiredService<DailyChallengeDomainService>());
@@ -77,8 +78,8 @@ internal static class QuestsRegistration
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Inventory.InventoryContentsChanged, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-collection", DomainEventDeliveryPolicy.Reliable,
             interest: InventoryEventInterests.Materials,
-            mayDeliver: static (sp, change, _, ct) => sp.GetRequiredService<QuestEventInterests>()
-                .ItemsAsync(change, daily: true, ct));
+            mayDeliver: static (sp, change, at, ct) => sp.GetRequiredService<DailyCollectionInterests>()
+                .MatchesAsync(change, at, ct));
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Achievements.QuestCompleted, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-quest", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<DailyChallengeChanged, DailyChallengeNotificationSubscriber>(

@@ -29,7 +29,7 @@ public sealed class DungeonDeadlineSchedulerTests
     {
         await using var host = new TimerSourceHost();
         await host.StartAsync(host.Hosted(nameof(DungeonDeadlineScheduler)));
-        await Until(() => Scans(host, Altar) >= 2 && Scans(host, Guardian) >= 2 && Scans(host, Room) >= 2);
+        await Until(() => Scans(host, Altar) >= 2 && Scans(host, Guardian) >= 2 && Scans(host, Room) >= 1);
         var (altar, guardian, room) = (Scans(host, Altar), Scans(host, Guardian), Scans(host, Room));
 
         host.Services.GetRequiredService<IDungeonDeadlineWake>().Wake(DungeonDeadlineKind.Altar);
@@ -37,6 +37,7 @@ public sealed class DungeonDeadlineSchedulerTests
         await Task.Delay(200);
 
         Assert.Equal(guardian, Scans(host, Guardian));
+        Assert.Equal(1, room);
         Assert.Equal(room, Scans(host, Room));
     }
 
@@ -45,7 +46,7 @@ public sealed class DungeonDeadlineSchedulerTests
     {
         await using var host = new TimerSourceHost();
         await host.StartAsync(host.Hosted(nameof(DungeonDeadlineScheduler)));
-        await Until(() => Scans(host, Altar) >= 2 && Scans(host, Guardian) >= 2 && Scans(host, Room) >= 2
+        await Until(() => Scans(host, Altar) >= 2 && Scans(host, Guardian) >= 2 && Scans(host, Room) >= 1
             && host.Clock.ActiveTimers > 0);
         var (altar, guardian, room) = (Scans(host, Altar), Scans(host, Guardian), Scans(host, Room));
 
@@ -54,6 +55,7 @@ public sealed class DungeonDeadlineSchedulerTests
         await Task.Delay(200);
 
         Assert.Equal(altar, Scans(host, Altar));
+        Assert.Equal(1, room);
         Assert.Equal(room, Scans(host, Room));
     }
 
@@ -117,6 +119,7 @@ public sealed class DungeonDeadlineSchedulerTests
 
             Assert.NotNull(runs.TryMarkParticipantReady(new(2), run.RunId, run.RoomVersion));
 
+            Assert.DoesNotContain(DungeonDeadlineKind.RoomMechanism, wake.Kinds);
             Assert.Contains(DungeonDeadlineKind.LostLandCompletion, wake.Kinds);
             Assert.NotNull(runs.NextLostLandCompletionAt());
         });

@@ -16,7 +16,7 @@ internal sealed class DailyChallengeDomainService(IDailyChallengeStore store,
     ICharacterDailyChallengeTable groups, ICharacterDailyChallengeEntryTable entries, ICharacterQuestLogDomainService quests,
     ICharacterDomainService characters, IItemDeliveryDomainService delivery,
     ICharacterTable owners, IQuestContentRuleService content, IQuestFactsDomainService questFacts,
-    IQuestStateRuleService questState, IEventService events)
+    IQuestStateRuleService questState, IEventService events, DailyCollectionInterests interests)
     : IDailyChallengeDomainService
 {
     public async ValueTask<bool> IsCurrentAsync(CharacterId character, long period, CancellationToken ct) =>
@@ -35,6 +35,8 @@ internal sealed class DailyChallengeDomainService(IDailyChallengeStore store,
         var groups = await rules.BuildAsync(character, level, career, days.PeriodDay(at), ct).ConfigureAwait(false);
         await store.ReplaceAsync(character, period, groups, ct).ConfigureAwait(false);
         await RefreshCollectionAsync(character, period, null, ct).ConfigureAwait(false);
+        var assigned = groups.FirstOrDefault(group => group.Index == 4);
+        await interests.RememberAsync(character, period, assigned?.Entries.Select(x => x.QuestId) ?? [], ct).ConfigureAwait(false);
         return true;
     }
 

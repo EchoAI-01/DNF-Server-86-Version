@@ -168,10 +168,12 @@ internal sealed partial class DungeonRunStore
                     epicPieceShopAppeared = this.epicPieceShop.RollAppearance();
                     aggregate.ModeState = new DungeonRunModeState.Hell(epicPieceShopAppeared);
                 }
-                if (cell.IsCleared)
+                if (cell.IsCleared && cell.Mechanisms.Count != 0)
+                {
                     cell.Mechanisms = cell.Mechanisms.Select(state => this.mechanismRules.Complete(state,
                         claim.OccurredAt ?? this.clock.GetUtcNow())).ToArray();
-                this.deadlines.Wake(DungeonDeadlineKind.RoomMechanism);
+                    this.deadlines.Wake(DungeonDeadlineKind.RoomMechanism);
+                }
                 // Altar rounds and guardian waves read the living actors when their deadline is evaluated.
                 if (aggregate.Layout.Mode is DungeonRunMode.Altar) this.deadlines.Wake(DungeonDeadlineKind.Altar);
                 else if (aggregate.Layout.Mode is DungeonRunMode.Guardian) this.deadlines.Wake(DungeonDeadlineKind.GuardianAltar);

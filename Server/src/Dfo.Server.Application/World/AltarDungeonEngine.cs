@@ -286,7 +286,7 @@ internal sealed class AltarDungeonEngine(IAltarDungeonRuleService rules,
     }
     private ValueTask<Guid> ClearMapAsync(DungeonRunState run, DateTimeOffset now, CancellationToken ct) =>
         events.EnqueueAsync(new DungeonMapCleared(run.RunId, run.Layout.DungeonId, run.Difficulty, run.CurrentCell,
-            run.CurrentRoomMapId, run.RoomVersion, now, run.Participants.ToImmutableArray()), ct);
+            run.CurrentRoomMapId, run.RoomVersion, now, run.Participants.ToImmutableArray()) { IsMirror = false }, ct);
     private async ValueTask<IReadOnlyList<DungeonCellActorState>> CreateActorsAsync(DungeonRunState run, IReadOnlyList<AltarSpawn> spawns, CancellationToken ct)
     {
         if (spawns.Count == 0) return [];

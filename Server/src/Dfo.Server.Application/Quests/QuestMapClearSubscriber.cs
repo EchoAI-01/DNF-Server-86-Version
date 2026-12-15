@@ -58,6 +58,8 @@ internal sealed class QuestProgressNotificationSubscriber(IEventService events) 
 
 internal static class QuestMapClearRegistration
 {
+    private static readonly DomainEventKey<DungeonMapCleared, bool> PossibleMirror = new(clear => clear.IsMirror != false);
+
     internal static void AddMapClearQuests(this IServiceCollection services)
     {
         services.TryAddSingleton<IQuestMapClearRuleService, QuestMapClearRuleService>();
@@ -68,7 +70,8 @@ internal static class QuestMapClearRegistration
             interest: InventoryEventInterests.Materials,
             mayDeliver: static (sp, change, _, ct) => sp.GetRequiredService<QuestEventInterests>()
                 .ItemsAsync(change, daily: false, ct));
-        services.AddDomainSubscriber<DungeonMapCleared, MirrorAradQuestDomainService>("quest.mirror-map-clear", DomainEventDeliveryPolicy.Reliable);
+        services.AddDomainSubscriber<DungeonMapCleared, MirrorAradQuestDomainService>("quest.mirror-map-clear",
+            DomainEventDeliveryPolicy.Reliable, interest: PossibleMirror.In(true));
         services.AddDomainSubscriber<QuestProgressChanged, QuestProgressNotificationSubscriber>("quest.progress-notification",
             DomainEventDeliveryPolicy.LiveOnly, x => x.CharacterId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }

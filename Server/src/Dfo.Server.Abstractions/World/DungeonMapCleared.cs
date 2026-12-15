@@ -10,5 +10,7 @@ public sealed record DungeonMapCleared(DungeonRunId RunId, int DungeonId, Dungeo
     MazeCell Cell, int MapId, long RoomVersion, DateTimeOffset ClearedAt,
     ImmutableArray<DungeonRunParticipant> Participants) : IDomainEvent
 {
+    // Old publishers do not describe the mode. Unknown must retain the mirror delivery.
+    public bool? IsMirror { get; init; }
     public bool IsBossRoom { get; init; }
 }

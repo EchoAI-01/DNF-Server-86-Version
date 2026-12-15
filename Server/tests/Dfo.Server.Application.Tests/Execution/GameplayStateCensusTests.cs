@@ -110,6 +110,12 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
             "typed timer round admission, coalescing and producer drain; owns no tower world state"),
         [typeof(Dfo.Server.Protocol.Game.IllusionTowerReturnSweepService)] = new(Category.E1, ProducerRow,
             "typed timer round admission, coalescing and producer drain; owns no tower world state"),
+        [typeof(Dfo.Server.Application.Execution.GameplayExecutor).GetNestedType("Workers", BindingFlags.NonPublic)!] =
+            new(Category.E1, ProducerRow, "executor worker queues and admission dependencies"),
+        [typeof(Dfo.Server.Application.Execution.GameplayOwnership)] = new(Category.E1, ProducerRow,
+            "committed session routing tickets and the outstanding handoff"),
+        [typeof(Dfo.Server.Application.Characters.CharacterSkillPointDomainService)] = new(Category.E1, EncodingRow,
+            "committed versioned protocol points only, never used to authorize spending"),
         [typeof(Dfo.Server.Application.Execution.GameplayExecutor)] = new(Category.E1, ProducerRow,
             "the executor's own started and abandoned marks"),
         [typeof(Dfo.Server.Application.Scheduling.ScheduledTaskHostedService)] = new(Category.E1, ProducerRow,

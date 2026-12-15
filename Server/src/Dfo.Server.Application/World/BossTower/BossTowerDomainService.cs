@@ -367,7 +367,7 @@ internal sealed class BossTowerDomainService(
                 .EnqueueAsync(new DungeonMapCleared(new(next.RunId), next.DungeonId, DungeonDifficulty.Normal,
                     new(checked((byte)(next.Room.State.Level % 2)), 0), next.Room.State.MapId, next.Room.State.Version,
                     next.Room.State.ClearedAt!.Value, [.. participants.Select(member =>
-                        new DungeonRunParticipant(member.Session.AccountId, member.Session.CharacterId, member.Slot, member.IsLeader))]),
+                        new DungeonRunParticipant(member.Session.AccountId, member.Session.CharacterId, member.Slot, member.IsLeader))]) { IsMirror = false },
                     token).ConfigureAwait(false);
         }
         var wasSettled = current.Completion is { Settled: true };

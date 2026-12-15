@@ -52,7 +52,10 @@ internal sealed class RoomMechanismNotificationHandler(IDungeonRunQueryDomainSer
 
 
 internal sealed record MaintainRoomMechanismsCommand : ICommand<RoomMechanismNextDeadline>;
-internal sealed record ProjectRoomMechanismCommand(DungeonRoomMechanismView View) : ICommand<bool>;
+internal sealed record ProjectRoomMechanismCommand(DungeonRoomMechanismView View) : IRoomProjectionCommand
+{
+    public Guid RunId => View.RunId.Value;
+}
 internal sealed record RoomMechanismNextDeadline(DateTimeOffset? At, IReadOnlyList<DungeonRoomMechanismView> Views);
 internal sealed class MaintainRoomMechanismsCommandHandler(IRoomMechanismMaintenanceDomainService maintenance, TimeProvider clock)
     : ICommandHandler<MaintainRoomMechanismsCommand, RoomMechanismNextDeadline>, ICommandHandler<ProjectRoomMechanismCommand, bool>
@@ -74,6 +77,7 @@ internal sealed class RoomMechanismDeadlineSource(TimeProvider clock) : DungeonD
     public override async ValueTask<DateTimeOffset?> RunAsync(DungeonDeadlineRound round, CancellationToken token)
     {
         var scan = await round.SubmitAsync(new MaintainRoomMechanismsCommand(), token).ConfigureAwait(false);
+        if (scan.Views.Count == 0) return scan.At;
         foreach (var view in scan.Views)
             await round.ItemAsync(new ProjectRoomMechanismCommand(view), "room", token).ConfigureAwait(false);
         var remaining = await round.SubmitAsync(new MaintainRoomMechanismsCommand(), token).ConfigureAwait(false);

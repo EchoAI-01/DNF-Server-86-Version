@@ -9,6 +9,8 @@ public readonly record struct GameplayShardKey(string? Scope)
 {
     public static GameplayShardKey World => default;
     public static GameplayShardKey Protocol(GameplayAccess access) => new("protocol") { Access = access };
+    public static GameplayShardKey RoomProjection(Guid run) => new("room-projection") { ProjectionRun = run };
+    public Guid ProjectionRun { get; private init; }
     public bool IsProtocol => Scope == "protocol";
     public GameplayAccess Access { get; private init; }
 }

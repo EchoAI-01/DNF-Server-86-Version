@@ -209,6 +209,7 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
     private abstract class Job
     {
         internal abstract Dfo.Server.Data.Networking.NetworkConnectionContext? Source { get; }
+        internal abstract Guid ProjectionRun { get; }
         internal abstract GameplayAccess Access { get; }
         internal GameplayOwner? Ticket;
         internal bool Exclusive, Stale, Returning;
@@ -230,6 +231,8 @@ public sealed partial class GameplayExecutor(ILogger<GameplayExecutor> logger) :
         long enqueuedAt) : Job
     {
         internal override Dfo.Server.Data.Networking.NetworkConnectionContext? Source => work.Source;
+        internal override Guid ProjectionRun => work.Source is null && work.Chain.Source == GameplayCallSource.Timer
+            ? work.Key.ProjectionRun : Guid.Empty;
         internal override GameplayAccess Access => work.Key.Access;
         private const int Pending = 0;
         private const int Running = 1;

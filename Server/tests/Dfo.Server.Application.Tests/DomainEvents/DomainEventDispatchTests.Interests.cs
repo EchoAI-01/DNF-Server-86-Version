@@ -113,6 +113,8 @@ public sealed partial class DomainEventDispatchTests
             [new(new(1), new(1), 0, true), new(new(2), new(2), 1, false)]);
         string[] Targets(DungeonMapCleared clear) => registry.SubscribersFor(clear).Select(r => r.SubscriberId).Order().ToArray();
         Assert.Equal(["quest.map-clear", "quest.mirror-map-clear"], Targets(map));
+        Assert.Equal(["quest.map-clear", "quest.mirror-map-clear"], Targets(map with { IsMirror = true }));
+        Assert.Equal(["quest.map-clear"], Targets(map with { IsMirror = false }));
         Assert.Equal(["marriage.capsule-clear", "quest.map-clear", "quest.mirror-map-clear", "quest.wedding-trial"],
             Targets(map with { IsBossRoom = true }));
         Assert.DoesNotContain("quest.wedding-trial", Targets(map with { IsBossRoom = true, Participants = [map.Participants[0]] }));
