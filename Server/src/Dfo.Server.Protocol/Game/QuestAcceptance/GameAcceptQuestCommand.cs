@@ -39,7 +39,6 @@ public sealed record GameAcceptQuestCommand(NetworkDispatchContext Dispatch, Acc
 public sealed class GameAcceptQuestCommandHandler(
     ICharacterDomainService characters,
     ISelectedSessionDomainService selectedSessions,
-    ISelectedCharacterCurrentViewDomainService currentViews,
     ICommandWorkUnits units,
     IGameCommandOutbox outbox,
     IQuestOfferRefreshDomainService offers,
@@ -127,42 +126,19 @@ public sealed class GameAcceptQuestCommandHandler(
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var result = await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (result is null)
-        {
-            logger.LogWarning(
-                "Accept quest {ConnectionId}: quest {Quest} was taken but the session holds no "
-                    + "entry result, so the offer list was not refreshed",
-                context.Connection.ConnectionId, message.QuestId);
+        // An accepted quest must disappear immediately, even if its other prerequisites still hold.
+        if (!selectedSessions.IsInWorld(session))
             return outcome;
-        }
-
-        // The offer list is worked out again, because taking a quest on changes one of its inputs.
-        // The quest just accepted leaves it, which is a deliberate difference from the reference
-        // server: its list builder is never given the carried set and therefore names a quest the
-        // character is already holding. The client believes that list -- it raised its own accept
-        // prompt again for a quest just accepted, and the second acceptance was refused. Seen live
-        // on 2026-08-27 and reproduced by the reference server on the same client. Recorded in
-        // Docs/ProtocolScaffoldDissonances.md.
         var currentProgress = await characters.Get(session.CharacterId).ProgressAsync(cancellationToken).ConfigureAwait(false);
         if (currentProgress is null)
             return outcome;
-        result = await offers.RefreshAsync(
-            result,
-            session.AccountId,
-            session.CharacterId,
-            currentProgress.Level,
-            cancellationToken).ConfigureAwait(false);
-
-        await outbox.RegisterExplicitAsync(
-            context.Connection.ConnectionId,
-            new GameExplicitMessageDelivery(
-                [
-                    new AvailableQuestListMessage(
-                        currentProgress.Level, result.World.Content.AvailableQuests),
-                ],
-                []),
-            cancellationToken).ConfigureAwait(false);
+        var available = await offers.ReadAvailableAsync(
+            session.AccountId, session.CharacterId, currentProgress.Level, cancellationToken).ConfigureAwait(false);
+        if (selectedSessions.IsInWorld(session))
+            await outbox.RegisterExplicitAsync(
+                context.Connection.ConnectionId,
+                new GameExplicitMessageDelivery([new AvailableQuestListMessage(currentProgress.Level, available)], []),
+                cancellationToken).ConfigureAwait(false);
         return outcome;
     }
 
