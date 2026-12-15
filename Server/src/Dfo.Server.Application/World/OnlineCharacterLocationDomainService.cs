@@ -6,6 +6,16 @@ using Dfo.Server.Data.World;
 namespace Dfo.Server.Application.World;
 
 /// <summary>
+/// Secondary index over shared town occupants. The party service updates leadership under
+/// its own lock, then takes the location lock. Location changes never call back into parties.
+/// </summary>
+internal interface ITownPartyLeaderIndex
+{
+    void SetLeader(CharacterId characterId, bool leader);
+    CharacterId[] LeadersIn(TownAreaKey area);
+}
+
+/// <summary>
 /// Where every character being played is: standing in a town area, or away from town with the
 /// place it left. The one record of a played character's position.
 /// </summary>
@@ -25,12 +35,32 @@ namespace Dfo.Server.Application.World;
 /// teardown stores it.
 /// </para>
 /// </remarks>
-internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainService, ISameChannelDomainService, ITownDisplayDirectory
+internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainService, ISameChannelDomainService, ITownDisplayDirectory, ITownPartyLeaderIndex
 {
     private readonly object sync = new();
     private readonly Dictionary<TownAreaKey, TownArea> areas = [];
     private readonly Dictionary<CharacterId, Location> byCharacter = [];
+    // Leadership survives a dungeon visit. Only the shared, standing subset is in each area.
+    private readonly HashSet<CharacterId> partyLeaders = [];
     private long nextVisitId;
+
+    void ITownPartyLeaderIndex.SetLeader(CharacterId characterId, bool leader)
+    {
+        lock (sync)
+        {
+            if (leader) partyLeaders.Add(characterId);
+            else partyLeaders.Remove(characterId);
+            if (byCharacter.TryGetValue(characterId, out var location)
+                && location.Standing is { SharesTownPresence: true } member)
+                AreaRequired(member.Area).IndexLeader(characterId, leader);
+        }
+    }
+
+    CharacterId[] ITownPartyLeaderIndex.LeadersIn(TownAreaKey area)
+    {
+        lock (sync)
+            return areas.TryGetValue(area, out var current) ? current.Leaders() : [];
+    }
 
     /// <summary>
     /// Starts the record of a session entering the world, standing in its first area. Any earlier
@@ -293,6 +323,8 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             var area = AreaRequired(member.Area);
             byCharacter[member.CharacterId] = next;
             area.Replace(next.Standing!, movement: false);
+            if (partyLeaders.Contains(member.CharacterId))
+                area.IndexLeader(member.CharacterId, member.SharesTownPresence);
             var current = area.Snapshot();
             change = new(kind, member.CharacterId, current, current,
                 crossingOnly ? null : TownAreaDepartureReason.AreaTransfer);
@@ -317,6 +349,8 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         }
 
         area.Add(member);
+        if (member.SharesTownPresence && partyLeaders.Contains(member.CharacterId))
+            area.IndexLeader(member.CharacterId, true);
         return area.Snapshot();
     }
 
@@ -355,6 +389,15 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         private TownAreaSnapshot? snapshot;
         private IReadOnlyList<SelectedSessionIdentity>? audience;
         private long revision;
+        private HashSet<CharacterId>? leaders;
+
+        public CharacterId[] Leaders() => leaders is null ? [] : [.. leaders];
+
+        public void IndexLeader(CharacterId id, bool leader)
+        {
+            if (leader) (leaders ??= []).Add(id);
+            else leaders?.Remove(id);
+        }
 
         public int Count => members.Count;
         public IReadOnlyList<SelectedSessionIdentity> Audience => audience ??=
@@ -400,6 +443,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
 
         public void Remove(CharacterId id)
         {
+            leaders?.Remove(id);
             members.RemoveAt(Index(id));
             MembershipChanged();
         }

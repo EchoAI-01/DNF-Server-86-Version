@@ -2,6 +2,7 @@ using Dfo.Server.Abstractions.Execution;
 using System.Collections.Immutable;
 using Dfo.Server.Abstractions.Parties;
 using Dfo.Server.Abstractions.World;
+using Dfo.Server.Application.World;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Parties;
 
@@ -27,6 +28,7 @@ public sealed partial class PartyService(
     internal static readonly TimeSpan InvitationLifetime = TimeSpan.FromSeconds(30);
 
     private readonly object sync = new();
+    private readonly ITownPartyLeaderIndex? leaders = townAreas as ITownPartyLeaderIndex;
     private readonly Dictionary<PartyKey, PartyInstance> parties = [];
     private readonly Dictionary<CharacterId, PartyInstance> membership = [];
     // One pending request per recipient and sender. 70 keeps only a type byte on the recipient and
@@ -48,16 +50,17 @@ public sealed partial class PartyService(
 
         lock (sync)
         {
-            var area = townAreas.Find(new TownAreaKey(
-                query.Scope.ChannelId, query.Scope.TownId, query.Scope.AreaId, query.Scope.Instance));
-            if (area is null)
+            var area = new TownAreaKey(
+                query.Scope.ChannelId, query.Scope.TownId, query.Scope.AreaId, query.Scope.Instance);
+            var candidates = leaders?.LeadersIn(area) ?? townAreas.Find(area)?.Members
+                .Where(member => member.SharesTownPresence)
+                .Select(member => member.CharacterId).ToArray();
+            if (candidates is not { Length: > 0 })
                 return [];
 
-            // The parties led by someone standing here, in the order of their keys.
-            return area.Members
-                .Where(member => member.SharesTownPresence)
-                .Select(member => membership.TryGetValue(member.CharacterId, out var party)
-                    && party.Lease is null && party.IsLeader(member.CharacterId) ? party : null)
+            return candidates
+                .Select(id => membership.TryGetValue(id, out var party)
+                    && party.Lease is null && party.IsLeader(id) ? party : null)
                 .OfType<PartyInstance>()
                 .OrderBy(party => party.Key)
                 .Where(party => query.Category is null || party.Settings.Category == query.Category)
@@ -347,6 +350,8 @@ public sealed partial class PartyService(
 
             var previous = DirectoryScopeOf(party);
             party.TransferLeadership(nextLeaderCharacterId);
+            leaders?.SetLeader(currentLeaderCharacterId, false);
+            leaders?.SetLeader(nextLeaderCharacterId, true);
             var snapshot = Snapshot(party);
             return PartyOperationResult.Success(new PartyNotificationPlan(
                 [],
@@ -498,6 +503,7 @@ public sealed partial class PartyService(
                 .Select(value => value!.Character.CharacterId)
                 .ToImmutableArray();
             party.PromoteBeforeDeparture(characterId);
+            leaders?.SetLeader(party.LeaderCharacterId, true);
         }
 
         party.Remove(characterId);
@@ -522,12 +528,15 @@ public sealed partial class PartyService(
     private void Join(CharacterId characterId, PartyInstance party)
     {
         membership.Add(characterId, party);
+        if (party.Lease is null && party.IsLeader(characterId))
+            leaders?.SetLeader(characterId, true);
         moved.Add(characterId);
     }
 
     private void Part(CharacterId characterId)
     {
         membership.Remove(characterId);
+        leaders?.SetLeader(characterId, false);
         moved.Add(characterId);
     }
 

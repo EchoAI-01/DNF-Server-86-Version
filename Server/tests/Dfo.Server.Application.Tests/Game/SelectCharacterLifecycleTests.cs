@@ -688,16 +688,15 @@ public sealed partial class SelectCharacterLifecycleTests
             var partySteps = fixture.Ledger
                 .Where(value => value.StartsWith("party:", StringComparison.Ordinal))
                 .ToArray();
-            Assert.Equal(["party:501", "party:4243"], partySteps);
+            Assert.Equal(["party:501"], partySteps);
             var firstParty = fixture.Ledger.IndexOf(partySteps[0]);
             Assert.Equal("pre", fixture.Ledger[firstParty - 1]);
             Assert.Equal("target", fixture.Ledger[firstParty + 1]);
-            Assert.Equal(partySteps[1], fixture.Ledger[firstParty + 2]);
         });
     }
 
     [Fact]
-    public async Task TransientTownPublicationFailureRetriesBeforeSendingPartyState()
+    public async Task TransientTownPublicationRetriesWithoutReplayingTheBystandersDirectory()
     {
         await TestGameplay.RunAsync(async () =>
         {
@@ -709,7 +708,7 @@ public sealed partial class SelectCharacterLifecycleTests
                 fixture.Context, fixture.Command, CancellationToken.None);
 
             Assert.Equal(
-                ["party:501", "party:4243"],
+                ["party:501"],
                 fixture.Ledger
                     .Where(value => value.StartsWith("party:", StringComparison.Ordinal)));
             Assert.Equal(2, AssertSupplementalDelivery(fixture).Count);
