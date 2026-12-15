@@ -5,6 +5,43 @@ namespace DbMigrate.Tests;
 
 public sealed class SchemaVersionTests
 {
+    [Fact]
+    public void Skill_revisions_upgrade_existing_rows_and_follow_both_owners_and_rollbacks()
+    {
+        var path = Unversioned.NewPath("skill-revisions");
+        try
+        {
+            _ = Unversioned.Open(path);
+            var freshShape = ShapeOf(path);
+            foreach (var table in new[] { "character_skills", "character_skill_builds" })
+                foreach (var operation in new[] { "INSERT", "UPDATE", "DELETE" })
+                    Execute(path, $"DROP TRIGGER {table}_revision_{operation};");
+            Execute(path, """
+                DROP TABLE character_skill_revisions;
+                INSERT INTO accounts(account_id,m_id) VALUES(7,'kept');
+                INSERT INTO characters(character_id,account_id,name,slot_index) VALUES(71,7,'one',0),(72,7,'two',1);
+                INSERT INTO character_skills(character_id,mode,page_index,slot,skill_id,level) VALUES(71,'pve',0,1,2,1);
+                PRAGMA user_version=108;
+                """);
+            var migrated = Migrator.Migrate(path, backup: false);
+            Assert.Equal((108L, (long)CharacterDatabaseSchema.Version), (migrated.From, migrated.To));
+            Assert.Equal(freshShape, ShapeOf(path));
+            Execute(path, """
+                UPDATE character_skills SET character_id=72 WHERE character_id=71;
+                BEGIN;
+                DELETE FROM character_skills WHERE character_id=72;
+                ROLLBACK;
+                INSERT INTO character_skill_builds VALUES(71,1,0);
+                UPDATE character_skill_builds SET unlocked=1 WHERE character_id=71;
+                DELETE FROM character_skill_builds WHERE character_id=71;
+                """);
+            Assert.Equal(4, Scalar(path, "SELECT revision FROM character_skill_revisions WHERE character_id=71"));
+            Assert.Equal(1, Scalar(path, "SELECT revision FROM character_skill_revisions WHERE character_id=72"));
+            Assert.Equal(1, Scalar(path, "SELECT COUNT(*) FROM character_skills WHERE character_id=72"));
+        }
+        finally { SqliteConnection.ClearAllPools(); File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(63, "")]
     [InlineData(64, "daily")]

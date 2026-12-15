@@ -18,6 +18,9 @@ public sealed record CharacterSummaryRow(
     public CharacterCareerChangeState? CareerChange { get; init; }
 }
 
+/// <summary>All mutable inputs to the ordinary skill point projection, excluding experience within a level.</summary>
+public sealed record SkillPointVersion(int Job, int GrowType, int Level, int BonusSp, int BonusTp, int ActiveBuild, long Revision);
+
 /// <summary>How far along a character is.</summary>
 public sealed record CharacterProgressRow(int Level, long Experience);
 
@@ -174,6 +177,13 @@ public interface ICharacterTable
     /// deleted or missing character touches none.
     /// </summary>
     ValueTask<int> OpenAuraSkinSlotAsync(CharacterId characterId, CancellationToken cancellationToken);
+
+    /// <summary>A missing version requires a full read of the ordinary skill ledger.</summary>
+    ValueTask<SkillPointVersion?> FindSkillPointVersionAsync(CharacterId characterId, CancellationToken ct) =>
+        ValueTask.FromResult<SkillPointVersion?>(null);
+
+    ValueTask<int> SetExperienceAsync(CharacterId characterId, CharacterProgressRow before, long experience, CancellationToken ct) =>
+        SetProgressAsync(characterId, before.Level, experience, ct);
 
     ValueTask<int> SetProgressAsync(
         CharacterId characterId, int level, long experience, CancellationToken cancellationToken);

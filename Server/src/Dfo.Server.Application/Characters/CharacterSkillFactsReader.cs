@@ -10,6 +10,9 @@ internal sealed class CharacterSkillFactsReader(
     ICharacterEntryTable entries,
     ICharacterPvpSkillStateTable pvpSkillState)
 {
+    internal ValueTask<SkillPointVersion?> ReadVersionAsync(CharacterId id, CancellationToken ct) =>
+        characters.FindSkillPointVersionAsync(id, ct);
+
     public async ValueTask<bool> CanEditAsync(CharacterId characterId, SkillGroup group, SkillBuildId build,
         CancellationToken ct)
     {

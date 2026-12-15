@@ -72,6 +72,7 @@ updated: 2026-12-13
 - **SP/TP 账本（`SkillPointLedgerRules`）**：
   - `SkillPointLedgerAsync` 返回各页完整 `long` 余额（总预算 + 角色共享额外 `bonus_sp`/`bonus_tp` - 当前页投入），不持久化“退款余额”。
   - `ToProtocolMirror()` 仅在协议编码时将余额夹取到 `ushort`；选角、余额查询与新账本共用同一算术实现。
+  - `RemainingSkillPointsAsync` 在事务内按角色、等级、职业、转职、额外点数、当前配置及技能版本复用双页协议余额。技能和配置行写入通过触发器更新 `character_skill_revisions`。完整计算成功且写事务提交后才发布，未命中时重算。学习和重置仍使用完整账本。
   - 普通组与决斗组使用同一套预算与扣点规则；找不到费用定义的未知已学技能保留原事实、按零投入兼容处理，并在结果 `MissingSkillIds` / `IsComplete` 标记不完整与记警告。
 
 ### 2. 多套技能配置与双页切换

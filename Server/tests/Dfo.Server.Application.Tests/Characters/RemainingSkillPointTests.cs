@@ -143,13 +143,43 @@ public sealed class RemainingSkillPointTests
     }
 
     /// <summary>The character, over the stand-ins, reached the way business reaches one.</summary>
+    [Fact]
+    public async Task OnlyCommittedAndMatchingPointVersionsReuseTheWireBalance()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var row = new MovableCharacterRow(3);
+            var scope = TestRequired.TransactionScope();
+            var (character, archive) = Ledger(row, scope);
+            async Task Read(bool commit = true)
+            {
+                await using var tx = scope.Begin();
+                Assert.Equal(Expected(checked((byte)row.Level)), await character.RemainingSkillPointsAsync(default));
+                if (commit) await tx.CommitAsync(default);
+            }
+
+            await Read();
+            await Read();
+            Assert.Equal([(byte)3], archive.LevelsAsked);
+            row.Revision++;
+            await Read(commit: false);
+            await Read(); // A rolled-back revision can be reused by a different edit.
+            await Read();
+            Assert.Equal([(byte)3, (byte)3, (byte)3], archive.LevelsAsked);
+            row.Level = 6;
+            await Read();
+            await Read();
+            Assert.Equal([(byte)3, (byte)3, (byte)3, (byte)6], archive.LevelsAsked);
+        });
+    }
+
     private static (ICharacter Character, LevelPricedArchive Archive) Ledger(
-        MovableCharacterRow row)
+        MovableCharacterRow row, Dfo.Server.Application.Transactions.DomainTransactionScope? scope = null)
     {
         var archive = new LevelPricedArchive();
         var points = new CharacterSkillPointDomainService(
             new CharacterSkillFactsReader(row, new OneLearnedSkill(), new BuildTable(), new StoredBonusPoints(), null!), archive,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<CharacterSkillPointDomainService>.Instance);
+            scope ?? TestRequired.TransactionScope(), Microsoft.Extensions.Logging.Abstractions.NullLogger<CharacterSkillPointDomainService>.Instance);
         return (
             new PlayingCharacter(Who, new NoCarriedGold(), new StoredCarryLimitOnly(), row,
                 points, null!, null!, new Dfo.Server.Application.Tests.Support.TestExperienceRules(), null!, Dfo.Server.Testing.TestRequired.InitialHonor, null!, null!),
@@ -171,6 +201,11 @@ public sealed class RemainingSkillPointTests
 
         /// <summary>The level on the row, which a level-up moves.</summary>
         public int Level { get; set; } = level;
+
+        public long Revision { get; set; }
+
+        public ValueTask<SkillPointVersion?> FindSkillPointVersionAsync(CharacterId id, CancellationToken ct) =>
+            ValueTask.FromResult<SkillPointVersion?>(new(2, 0x11, Level, BonusSp, 0, 0, Revision));
 
         public ValueTask<CharacterStandingRow?> FindStandingAsync(
             CharacterId characterId, CancellationToken cancellationToken) =>

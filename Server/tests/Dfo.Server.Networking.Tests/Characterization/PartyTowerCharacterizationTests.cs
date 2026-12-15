@@ -1,7 +1,7 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Testing;
-using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using static Dfo.Server.Networking.Tests.Characterization.CharacterizationSteps;
 
 namespace Dfo.Server.Networking.Tests.Characterization;
@@ -56,7 +56,7 @@ public sealed class PartyTowerCharacterizationTests
     internal static async Task PrepareEveryCharacterAsync(
         CharacterizationHost server, byte level, int ticket, CancellationToken cancellationToken)
     {
-        var experience = await ExperienceForLevelAsync(server, level, cancellationToken);
+        var experience = server.Services.GetRequiredService<IExperienceRuleService>().CharacterScale().ExperienceForLevel(level);
         await server.ExecuteSqlAsync(
             $"UPDATE characters SET exp = {experience.ToString(CultureInfo.InvariantCulture)} WHERE level < {level};",
             cancellationToken);
@@ -85,21 +85,4 @@ public sealed class PartyTowerCharacterizationTests
     }
 
     private const int TowerTicket = 4183;
-
-    /// <summary>
-    /// The least experience that projects to <paramref name="level"/>, read off the projection trigger
-    /// the server installed from its own experience table (CharacterExperienceStoragePolicy).
-    /// </summary>
-    private static async Task<long> ExperienceForLevelAsync(
-        CharacterizationHost server, byte level, CancellationToken cancellationToken)
-    {
-        await using var connection = new SqliteConnection($"Data Source={server.DatabasePath};Pooling=False");
-        await connection.OpenAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='character_level_update_projection';";
-        var sql = (string)(await command.ExecuteScalarAsync(cancellationToken))!;
-        var match = Regex.Match(sql, $@"WHEN NEW\.exp < (\d+) THEN {level - 1} ");
-        Assert.True(match.Success, "The level projection trigger has no threshold for level " + level);
-        return long.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-    }
 }

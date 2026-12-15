@@ -30,6 +30,20 @@ public sealed class CharacterExperienceTests
     private static readonly uint[] Thresholds = [100, 250, 450, 700];
 
     [Fact]
+    public async Task OnlyTheAwardReachingTheThresholdWritesLevelColumns()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            using var fixture = new AwardFixture(1, 90);
+            Assert.False((await fixture.AwardAsync(_ => Worth(9), default))!.LeveledUp);
+            Assert.Equal(0, fixture.LevelWrites);
+            Assert.True((await fixture.AwardAsync(_ => Worth(1), default))!.LeveledUp);
+            Assert.Equal(1, fixture.LevelWrites);
+            Assert.Equal((2, 100u), fixture.LastWrite);
+        });
+    }
+
+    [Fact]
     public async Task AnAwardRaisesTheStoredTotal()
     {
         await TestGameplay.RunAsync(async () =>
@@ -425,7 +439,13 @@ public sealed class CharacterExperienceTests
                 s.AddSingleton<IExperienceRuleService>(new FixedProgression(Thresholds));
             });
             shop.Sql($"UPDATE characters SET level={level},exp={experience} WHERE character_id=1; CREATE TABLE xp_writes(level INTEGER,exp INTEGER); CREATE TRIGGER xp_audit AFTER UPDATE OF exp ON characters BEGIN INSERT INTO xp_writes VALUES(NEW.level,NEW.exp); END");
+            shop.Sql("""
+                CREATE TABLE level_writes(level INTEGER);
+                CREATE TRIGGER level_audit AFTER UPDATE OF level,highest_level ON characters
+                BEGIN INSERT INTO level_writes VALUES(NEW.level); END;
+                """);
         }
+        public int LevelWrites => shop.Scalar("SELECT COUNT(*) FROM level_writes");
         public int Capsule => shop.Scalar("SELECT growth_capsule_exp FROM accounts WHERE account_id=1");
         public int Honour => shop.Scalar("SELECT honor_exp FROM accounts WHERE account_id=1");
         public async Task AwardWithoutCommitAsync(uint gain)
