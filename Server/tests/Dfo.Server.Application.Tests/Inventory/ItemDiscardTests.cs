@@ -1,9 +1,11 @@
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Application.Inventory;
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Networking;
+using Dfo.Server.Infrastructure.Content;
 using Dfo.Server.Protocol.Game.DeleteItem;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -130,9 +132,148 @@ public sealed class ItemDiscardTests
         Assert.Empty(bag.Sender.Messages);
     }
 
+    [Fact]
+    public async Task Trade_delete_equipment_refusal_keeps_item_and_stays_consistent_across_relogin()
+    {
+        const int yulongjueTradeDelete = 2747723;
+        using var bag = new ShopFixture(services =>
+        {
+            services.AddSingleton<IItemPlacementDefinitionSource>(new EquipmentPlacements(yulongjueTradeDelete));
+            services.AddSingleton<IMailItemDefinitionSource>(new MapAttachTypes(new Dictionary<int, MailItemAttachType>
+            {
+                [yulongjueTradeDelete] = MailItemAttachType.TradeDelete,
+            }));
+        });
+        var seeded = StackableItemCore.Create(1, yulongjueTradeDelete, 1) with
+        {
+            Durability = 35,
+            AmplifyType = 3,
+            AmplifyValue = 6,
+        };
+        await bag.SeedCore(64, seeded);
+        var uidBefore = bag.Scalar("SELECT core_uid FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND slot_index=64");
+
+        await Discard(bag, 64, yulongjueTradeDelete, 1);
+
+        var response = Assert.IsType<DeleteItemResponse>(Assert.Single(bag.Sender.Messages));
+        Assert.False(response.Success);
+        Assert.Equal(DeleteItemResponse.CannotDelete, response.ErrorCode);
+        Assert.Equal(1, bag.Count(yulongjueTradeDelete));
+        Assert.Equal(uidBefore, bag.Scalar("SELECT core_uid FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND slot_index=64"));
+
+        // Re-select character (teardown containers, re-enter session, read fresh SQLite entry projection).
+        var mainItems = await ReloginAndReadMainItemsAsync(bag);
+        var slotItem = Assert.Single(mainItems, item => item.SlotIndex == 64);
+        Assert.Equal(yulongjueTradeDelete, slotItem.Core.ItemId);
+        Assert.Equal(uidBefore, slotItem.Identity!.Value.Value);
+        Assert.Equal(3, slotItem.Core.AmplifyType);
+        Assert.Equal(6, slotItem.Core.AmplifyValue);
+    }
+
+    [Fact]
+    public async Task Legal_equipment_discard_persists_removal_across_relogin()
+    {
+        const int yulongjueSealing = 101000016;
+        using var bag = new ShopFixture(services =>
+        {
+            services.AddSingleton<IItemPlacementDefinitionSource>(new EquipmentPlacements(yulongjueSealing));
+            services.AddSingleton<IMailItemDefinitionSource>(new MapAttachTypes(new Dictionary<int, MailItemAttachType>
+            {
+                [yulongjueSealing] = MailItemAttachType.Sealing,
+            }));
+        });
+        await bag.SeedCore(64, StackableItemCore.Create(1, yulongjueSealing, 1) with { Durability = 45, SealFlag = 1 });
+
+        await Discard(bag, 64, yulongjueSealing, 1);
+
+        var response = Assert.IsType<DeleteItemResponse>(Assert.Single(bag.Sender.Messages));
+        Assert.True(response.Success);
+        Assert.Equal(1, response.AppliedCount);
+        Assert.Equal(0, bag.Count(yulongjueSealing));
+        Assert.Equal(0, bag.Scalar("SELECT COUNT(*) FROM items"));
+
+        // Re-select character and confirm item stays absent in SQLite entry projection.
+        var mainItems = await ReloginAndReadMainItemsAsync(bag);
+        Assert.DoesNotContain(mainItems, item => item.SlotIndex == 64 || item.Core.ItemId == yulongjueSealing);
+    }
+
+    [SkippableTheory]
+    [InlineData(2747723, false)]    // 御龙决 (chn_newmoon_101000031.equ): [rarity] 3, [attach type] [trade delete]
+    [InlineData(401000039, false)]  // [幸运星]御龙决: [rarity] 3, [attach type] [trade delete]
+    [InlineData(101000016, true)]   // 御龙决 (normal drop): [rarity] 3, [attach type] [sealing]
+    [InlineData(101000565, true)]   // [活动]御龙决: [rarity] 3, [attach type] [trade]
+    public async Task Real_pvf_yulongjue_variants_enforce_trade_delete_and_preserve_relogin_inventory(
+        int itemId, bool canDiscard)
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+        using var bag = new ShopFixture(services =>
+        {
+            services.AddSingleton<IItemPlacementDefinitionSource, PvfItemPlacementDefinitionSource>();
+        }, useArchive: true);
+        await bag.SeedCore(64, StackableItemCore.Create(1, itemId, 1) with
+        {
+            Durability = 35,
+            AmplifyType = 3,
+            AmplifyValue = 6,
+        });
+        var uidBefore = bag.Scalar("SELECT core_uid FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND slot_index=64");
+
+        await Discard(bag, 64, itemId, 1);
+
+        var response = Assert.IsType<DeleteItemResponse>(Assert.Single(bag.Sender.Messages));
+        Assert.Equal(canDiscard, response.Success);
+        if (!canDiscard)
+            Assert.Equal(DeleteItemResponse.CannotDelete, response.ErrorCode);
+        Assert.Equal(canDiscard ? 0 : 1, bag.Count(itemId));
+
+        var mainItems = await ReloginAndReadMainItemsAsync(bag);
+        if (canDiscard)
+        {
+            Assert.DoesNotContain(mainItems, item => item.SlotIndex == 64 || item.Core.ItemId == itemId);
+        }
+        else
+        {
+            var preserved = Assert.Single(mainItems, item => item.SlotIndex == 64);
+            Assert.Equal(itemId, preserved.Core.ItemId);
+            Assert.Equal(uidBefore, preserved.Identity!.Value.Value);
+            Assert.Equal(3, preserved.Core.AmplifyType);
+            Assert.Equal(6, preserved.Core.AmplifyValue);
+        }
+    }
+
+    private static async Task<IReadOnlyList<InventoryItemState>> ReloginAndReadMainItemsAsync(ShopFixture bag)
+    {
+        var characterId = bag.Session.CharacterId;
+        TestGameplay.Run(bag.Services, () =>
+            bag.Services.GetRequiredService<ICharacterContainerDomainService>().Clear(characterId));
+        bag.Select(2);
+        bag.Select(characterId.Value);
+        var reloaded = await bag.Services.GetRequiredService<ICharacterInventoryEntryDomainService>()
+            .ReadCurrentAsync(bag.Session.AccountId, bag.Session.CharacterId, default);
+        return reloaded.Containers.Single(c => c.ContainerType == InventoryContainerType.Main).Items;
+    }
+
     private static async ValueTask Discard(ShopFixture bag, ushort slot, int itemId, int count,
         ushort operationType = 1, byte safeModeSkipIndex = 0) =>
         _ = await DeleteWire.Send(bag, slot, itemId, count, operationType, safe: safeModeSkipIndex);
+
+    private sealed class EquipmentPlacements(params int[] equipmentIds) : IItemPlacementDefinitionSource
+    {
+        private readonly HashSet<int> ids = [.. equipmentIds];
+
+        public ValueTask<ItemPlacement?> GetAsync(int itemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<ItemPlacement?>(ids.Contains(itemId)
+                ? new(1, 1, new(BusinessInventorySpace.CarriedEquipment, 0, 55)) { ItemId = itemId, WorldClass = ItemWorldClass.Equipment }
+                : new(2, 10, new(BusinessInventorySpace.Consumable, 0, 1)) { ItemId = itemId });
+    }
+
+    private sealed class MapAttachTypes(IReadOnlyDictionary<int, MailItemAttachType> map) : IMailItemDefinitionSource
+    {
+        public ValueTask<MailItemDefinition?> GetAsync(int itemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(map.TryGetValue(itemId, out var attach)
+                ? new MailItemDefinition(attach, attach.ToString(), null)
+                : null);
+    }
 
     private sealed class HeldItemQuestRules : IQuestContentRuleService
     {

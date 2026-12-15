@@ -4,7 +4,7 @@ using Dfo.Server.Data.Inventory;
 
 namespace Dfo.Server.Application.Inventory;
 
-internal sealed class ItemDiscardRuleService : IItemDiscardRuleService
+internal sealed class ItemDiscardRuleService(IMailItemDefinitionSource attachTypes) : IItemDiscardRuleService
 {
     public ItemDiscardRejection ValidateRequest(
         BusinessSlot slot,
@@ -20,7 +20,8 @@ internal sealed class ItemDiscardRuleService : IItemDiscardRuleService
             ? ItemDiscardRejection.None
             : ItemDiscardRejection.InvalidRequest;
 
-    public ItemDiscardRejection ValidateItem(ItemReference item, int itemId, int count)
+    public async ValueTask<ItemDiscardRejection> ValidateItemAsync(
+        ItemReference item, int itemId, int count, CancellationToken cancellationToken)
     {
         if (item.ItemId != itemId)
             return ItemDiscardRejection.ItemUnavailable;
@@ -28,8 +29,12 @@ internal sealed class ItemDiscardRuleService : IItemDiscardRuleService
             return ItemDiscardRejection.InvalidRequest;
         if (item.Snapshot.EquipmentLockId != 0)
             return ItemDiscardRejection.Locked;
-        return (item.IsPile || item.Type.HasFlag(ItemTraits.Equipment))
-            ? ItemDiscardRejection.None
-            : ItemDiscardRejection.CannotDiscard;
+        if (!item.IsPile && !item.Type.HasFlag(ItemTraits.Equipment))
+            return ItemDiscardRejection.CannotDiscard;
+        // A21 IRDItem::isDeletable (0x00EE7BF0, vtable+0x74) rejects [attach type] [trade delete] (enum 2).
+        var definition = await attachTypes.GetAsync(item.ItemId, cancellationToken).ConfigureAwait(false);
+        return definition?.AttachType == MailItemAttachType.TradeDelete
+            ? ItemDiscardRejection.CannotDiscard
+            : ItemDiscardRejection.None;
     }
 }

@@ -19,7 +19,7 @@ internal sealed class ShopFixtureContent : IGoldCarryLimitSource, IPremiumServic
     ITownDefinitionSource, IDespairTowerContentSource, IEpicBookDefinitionSource,
     ICollectionBoxDefinitionSource, IDungeonDefinitionSource, IAltarDungeonContentSource,
     ITournamentDungeonContentSource, IGoldSilverHornContentSource, IDimensionDungeonContentSource, ILuckyStarRentalContentSource,
-    IExtraDropContentSource, IAntonRaidContentSource, IAntonConquestContentSource, IGuildRedPacketRuleSource, IEpicPieceShopContentSource
+    IExtraDropContentSource, IAntonRaidContentSource, IAntonConquestContentSource, IGuildRedPacketRuleSource, IEpicPieceShopContentSource, IMailItemDefinitionSource
 {
     internal static void NoExpertJobs(IServiceCollection services) =>
         services.AddSingleton<Dfo.Server.Abstractions.ExpertJobs.IExpertJobDefinitionSource, EmptyExpertJobs>();
@@ -60,6 +60,7 @@ internal sealed class ShopFixtureContent : IGoldCarryLimitSource, IPremiumServic
         services.AddSingleton<IAntonRaidContentSource>(content);
         services.AddSingleton<IAntonConquestContentSource>(content);
         services.AddSingleton<IGuildRedPacketRuleSource>(content);
+        services.AddSingleton<IMailItemDefinitionSource>(content);
         services.AddSingleton<ICreatureEquipmentLifetimeSource, StubCreatureEquipmentLifetimeSource>();
     }
 
@@ -88,6 +89,7 @@ internal sealed class ShopFixtureContent : IGoldCarryLimitSource, IPremiumServic
         services.AddSingleton<IAntonRaidContentSource, PvfAntonRaidContentSource>();
         services.AddSingleton<IAntonConquestContentSource, PvfAntonConquestContentSource>();
         services.AddSingleton<IGuildRedPacketRuleSource, PvfGuildRedPacketRuleSource>();
+        services.AddSingleton<IMailItemDefinitionSource, PvfMailItemDefinitionSource>();
         services.AddSingleton<ICreatureEquipmentLifetimeSource, PvfCreatureEquipmentLifetimeSource>();
     }
 
@@ -139,4 +141,6 @@ internal sealed class ShopFixtureContent : IGoldCarryLimitSource, IPremiumServic
     GoldSilverHornContent IGoldSilverHornContentSource.Load() => new(4123, 3);
     DimensionDungeonContent IDimensionDungeonContentSource.Load() => new(new HashSet<int>(), 3, 0,
         new Dictionary<(int, int), DimensionChroniclePool>(), new(3037, 1, DropRarity.Common, DropItemKind.Stackable));
+    ValueTask<MailItemDefinition?> IMailItemDefinitionSource.GetAsync(int itemId, CancellationToken ct) =>
+        ValueTask.FromResult<MailItemDefinition?>(null);
 }

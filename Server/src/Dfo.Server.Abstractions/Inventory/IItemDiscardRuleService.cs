@@ -11,5 +11,9 @@ public interface IItemDiscardRuleService
         int itemId,
         int count);
 
-    ItemDiscardRejection ValidateItem(ItemReference item, int itemId, int count);
+    ValueTask<ItemDiscardRejection> ValidateItemAsync(
+        ItemReference item,
+        int itemId,
+        int count,
+        CancellationToken cancellationToken);
 }
