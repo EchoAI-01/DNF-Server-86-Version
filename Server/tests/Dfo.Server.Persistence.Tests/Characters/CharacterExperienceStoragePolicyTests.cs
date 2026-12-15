@@ -16,7 +16,8 @@ public sealed class CharacterExperienceStoragePolicyTests
         var path = Path.Combine(Path.GetTempPath(), $"dfo-experience-policy-{Guid.NewGuid():N}.db");
         try
         {
-            var database = new SqliteDatabase(path, TestRequired.TransactionScope());
+            var scope = TestRequired.TransactionScope();
+            var database = new SqliteDatabase(path, scope);
             using var link = new SqliteConnection(database.ConnectionString);
             await link.OpenAsync();
             void Sql(string text)
@@ -55,6 +56,20 @@ public sealed class CharacterExperienceStoragePolicyTests
             Assert.Equal(4, (await table.FindStandingAsync(new(3), default))!.CareerChange.HighestLevel);
             await policy.InstallAsync(scale, default);
             Assert.Equal(changed, await table.FindProgressAsync(new(1), default));
+            var points = await table.FindSkillPointVersionAsync(new(1), default);
+            await TestGameplay.RunAsync(async () =>
+            {
+                await using var tx = scope.Begin();
+                Assert.Equal(1, await table.SetExperienceAsync(new(1), changed, 249, default));
+                Assert.Equal(0, await table.SetExperienceAsync(new(1), changed, 200, default));
+                await tx.CommitAsync(default);
+            });
+            Assert.Equal(points, await table.FindSkillPointVersionAsync(new(1), default));
+            Sql("UPDATE characters SET exp=250 WHERE character_id=1");
+            Assert.Equal(points! with { Level = 3 }, await table.FindSkillPointVersionAsync(new(1), default));
+            Sql("UPDATE characters SET bonus_tp=1,bonus_sp=7,grow_type=2,job=1,active_skill_build=1 WHERE character_id=1");
+            Assert.Equal(points with { Level = 3, BonusTp = 1, BonusSp = 7, GrowType = 2, Job = 1, ActiveBuild = 1 },
+                await table.FindSkillPointVersionAsync(new(1), default));
         }
         finally
         {

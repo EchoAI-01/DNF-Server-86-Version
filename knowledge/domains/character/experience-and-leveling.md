@@ -58,6 +58,7 @@ updated: 2026-12-13
 - **唯一真源**：`characters.exp` 是成长唯一真源，`ProgressAsync` 每次由累计经验按 `IExperienceRuleService.CharacterScale()` 推导等级。
 - **86 级封顶**：`CharacterExperienceScale.ServerTopLevel = 86`，可玩累计经验上限取 PVF `character/ExpTable.tbl` 第 85 个值（索引 84，当前开发 PVF 为 **`1,046,561,640`**），即使 PVF 包含更高门槛也不突破。
 - **数据库兼容投影**：`characters.level` 仅作 SQL 查询兼容投影，由启动阶段安装的 SQLite 约束与触发器随 `exp` 自动维护；直接改写 `level` 不改变真实等级，越界 `exp` 写入会被 SQLite 约束拒绝。
+- 同级经验变化仅比较原等级与原经验并写入 `exp`。跨级时同步等级、历史最高等级并登记等级事件，满级溢出沿用账号胶囊和荣誉结算。启动时将 PVF 阈值固化为 SQLite 触发器中的 JSON 数组，直接 SQL 写入同样受等级投影约束。
 - **Setter 行为**：`SetLevelAsync(level)` 内部调用 `SetExpAsync` 设为该等级起点经验；`SetExpAsync` 将输入夹在 `[0, 上限]` 并协调免费技能，**均不产生胶囊或荣誉溢出**。
 - **`ExperienceAward` 四个关键量**：
 

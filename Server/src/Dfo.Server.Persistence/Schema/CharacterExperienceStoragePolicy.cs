@@ -18,9 +18,11 @@ internal sealed class CharacterExperienceStoragePolicy(SqliteDatabase database) 
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         var maximum = scale.MaximumExperience.ToString(CultureInfo.InvariantCulture);
-        var level = "CASE " + string.Join(" ", scale.Thresholds.Select((value, index) =>
-            $"WHEN exp < {value.ToString(CultureInfo.InvariantCulture)} THEN {index + 1}")) + $" ELSE {scale.TopLevel} END";
-        var newLevel = level.Replace("exp <", "NEW.exp <", StringComparison.Ordinal);
+        // Keep the archive thresholds in one SQL literal. Expanding a CASE per level in
+        // every projection made SQLite compile hundreds of branches on each exp write.
+        var thresholds = string.Join(",", scale.Thresholds.Select(value => value.ToString(CultureInfo.InvariantCulture)));
+        var level = $"SELECT 1 + count(*) FROM json_each('[{thresholds}]') WHERE value <= characters.exp";
+        var newLevel = $"SELECT 1 + count(*) FROM json_each('[{thresholds}]') WHERE value <= NEW.exp";
         command.CommandText = $"""
             DROP TRIGGER IF EXISTS character_exp_insert_guard;
             DROP TRIGGER IF EXISTS character_exp_update_guard;
@@ -37,13 +39,13 @@ internal sealed class CharacterExperienceStoragePolicy(SqliteDatabase database) 
             WHEN typeof(NEW.exp)<>'integer' OR NEW.exp<0 OR NEW.exp>{maximum}
             BEGIN SELECT RAISE(ABORT,'Character experience outside playable range'); END;
             CREATE TRIGGER character_level_insert_projection AFTER INSERT ON characters
-            WHEN NEW.level<>({newLevel}) OR NEW.highest_level<({newLevel})
+            WHEN NEW.level<>({newLevel}) OR NEW.highest_level<NEW.level
             BEGIN
                 UPDATE characters SET level=({level}),highest_level=MAX(highest_level,({level}))
                 WHERE character_id=NEW.character_id;
             END;
             CREATE TRIGGER character_level_update_projection AFTER UPDATE OF exp,level ON characters
-            WHEN NEW.level<>({newLevel}) OR NEW.highest_level<({newLevel})
+            WHEN NEW.level<>({newLevel}) OR NEW.highest_level<NEW.level
             BEGIN
                 UPDATE characters SET level=({level}),highest_level=MAX(highest_level,({level}))
                 WHERE character_id=NEW.character_id;

@@ -87,6 +87,7 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
             if (!sessions.IsInWorld(session)
                 || runs.Find(session.CharacterId)?.RunId != run.RunId)
                 throw new InvalidOperationException("A frozen dungeon participant changed before settlement.");
+        if (run.CurrentCellState.FindActor(request.Actor) is { IsDead: true }) return Refused("AlreadyDead");
         var identification = await kills.IdentifyAsync(run, request.Actor, ct).ConfigureAwait(false);
         if (identification.Kill is not { } kill) return Refused("UnidentifiedActor");
         var pointLedgers = new Dictionary<CharacterId, Dfo.Server.Data.Characters.CharacterSkillProtocolMirrorState>();

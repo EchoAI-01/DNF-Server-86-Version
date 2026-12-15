@@ -66,10 +66,11 @@ internal sealed partial class PlayingCharacter
         var current = await characters.FindProgressAsync(Id, ct).ConfigureAwait(false);
         if (current is null || experienceRules.CharacterScale().ProgressFor(current.Experience) != expected) return false;
         var next = experienceRules.CharacterScale().ProgressFor(experience);
-        if (current.Level == next.Level && current.Experience == next.Experience) return true;
+        if (current.Level == next.Level)
+            return current.Experience == next.Experience
+                || await characters.SetExperienceAsync(Id, current, next.Experience, ct).ConfigureAwait(false) == 1;
         if (await characters.SetProgressAsync(Id, next.Level, next.Experience, ct).ConfigureAwait(false) != 1) return false;
-        if (current.Level != next.Level)
-            await events.EnqueueAsync(new Dfo.Server.Abstractions.Achievements.CharacterLevelChanged(Id, current.Level, next.Level), ct);
+        await events.EnqueueAsync(new Dfo.Server.Abstractions.Achievements.CharacterLevelChanged(Id, current.Level, next.Level), ct);
         return true;
     }
 

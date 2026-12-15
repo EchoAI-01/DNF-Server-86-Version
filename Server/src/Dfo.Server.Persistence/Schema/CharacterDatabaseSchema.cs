@@ -19,7 +19,7 @@ namespace Dfo.Server.Persistence.Schema;
 internal static class CharacterDatabaseSchema
 {
     /// <summary>The shape this server reads and writes, as stamped in <c>user_version</c>.</summary>
-    public const int Version = 108;
+    public const int Version = 109;
 
     internal const string PcRoomTimePointDeclaration = """
         CREATE TABLE IF NOT EXISTS event_pcroom_timepoint (
@@ -222,6 +222,7 @@ internal static class CharacterDatabaseSchema
         DeclareLetheSkillSnapshots(connection, transaction);
         DeclareAccountCeraPurchaseGroups(connection, transaction);
         DeclarePotionBuffs(connection, transaction);
+        DeclareSkillRevisions(connection, transaction);
         DeclareMainHudSettings(connection, transaction);
         DeclareConsumableCooldowns(connection, transaction);
         DeclareTimedItemEffects(connection, transaction);
@@ -511,6 +512,37 @@ internal static class CharacterDatabaseSchema
                 notice_kind INTEGER NOT NULL CHECK(notice_kind IN (1,2)),
                 notice_param INTEGER NOT NULL CHECK(notice_param BETWEEN 0 AND 255));
             """]);
+
+    internal static void DeclareSkillRevisions(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        // Bump in the writer's transaction, including direct SQL edits and transfers between characters.
+        Apply(connection, transaction, ["""
+            CREATE TABLE IF NOT EXISTS character_skill_revisions (
+                character_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
+            """]);
+        foreach (var table in new[] { "character_skills", "character_skill_builds" })
+        {
+            foreach (var operation in new[] { "INSERT", "UPDATE", "DELETE" })
+            {
+                var row = operation == "DELETE" ? "OLD" : "NEW";
+                var previous = operation == "UPDATE"
+                    ? """
+                      INSERT INTO character_skill_revisions(character_id,revision)
+                      SELECT OLD.character_id,1 WHERE OLD.character_id<>NEW.character_id
+                      ON CONFLICT(character_id) DO UPDATE SET revision=revision+1;
+                      """
+                    : "";
+                Apply(connection, transaction, [$"""
+                    CREATE TRIGGER IF NOT EXISTS {table}_revision_{operation} AFTER {operation} ON {table}
+                    BEGIN
+                        INSERT INTO character_skill_revisions(character_id,revision) VALUES({row}.character_id,1)
+                        ON CONFLICT(character_id) DO UPDATE SET revision=revision+1;
+                        {previous}
+                    END;
+                    """]);
+            }
+        }
+    }
 
     internal static void DeclarePotionBuffs(SqliteConnection connection, SqliteTransaction? transaction) =>
         Apply(connection, transaction,

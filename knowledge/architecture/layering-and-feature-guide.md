@@ -130,7 +130,7 @@ updated: 2026-12-13
 
 - **严禁判别列复用语义**：禁止用单个类型列决定同一载荷列代表两种不同业务含义（如历史 `character_item_values` 已拆为 `character_item_cooldowns` 与 `character_item_effects`）。
 - **唯一建表与离线迁移（`DatabaseSchemaMigration`）**：
-  - 唯一表结构声明位于 `Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs`，当前 **`Version = 107`**（写入 SQLite `PRAGMA user_version`）。
+  - 唯一表结构声明位于 `Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs`，当前 **`Version = 109`**（写入 SQLite `PRAGMA user_version`）。
   - 服务端启动只接受空库（全量建表）或等于当前 `Version` 的库；**旧库一律拒绝启动**，服务端不执行运行时自动补列或迁移。
   - 修改 `CharacterDatabaseSchema` 必须在**同一改动**中完成三件事：① `Version` +1；② 在 `Tool/DbMigrate` 新增迁移步骤并登记到 `Migrator.Steps`；③ 补齐 `Tool/DbMigrate.Tests`（`SchemaVersionTests` 强制校验“从旧库迁移的结果”与“服务端新建库”结构完全一致）。
   - 运维升级顺序：停服 → 运行 `DbMigrate <db路径>`（自动 `VACUUM INTO` 备份后升级）→ 启动新版服务端。
