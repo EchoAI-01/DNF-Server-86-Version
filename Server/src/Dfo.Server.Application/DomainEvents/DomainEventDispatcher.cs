@@ -23,14 +23,10 @@ internal sealed class DomainEventWakeups(DomainEventRegistry registry)
     public void Wake(string subscriberId) => channels[subscriberId].Writer.TryWrite(0);
 }
 
-/// <summary>Each subscriber ID is serial; retries can be overtaken by later due facts.</summary>
+/// <summary>One producer per subscriber ID. Only opted-in live views may queue ahead.</summary>
 /// <remarks>
-/// The dispatcher is a producer (RQ-041): it reads due deliveries off the executor (read-only SQLite) and
-/// consumes each one as its own event CMD, waiting for it before the next. A group stays serial because
-/// it has one drain loop, and that loop waits for each event CMD before it queues the next. A test that
-/// drains a group from its own thread while the loop runs interleaves the reads, not the consumption:
-/// each delivery is still consumed once, and a backed-off one is not retried early, because
-/// <c>TryBeginAsync</c> claims a delivery only while it is pending and due.
+/// Each delivery still has a separate FIFO exclusive command, call chain, outbox and transaction.
+/// TryBeginAsync claims only pending, due deliveries. Retried facts can be overtaken.
 /// </remarks>
 internal sealed class DomainEventDispatcher(DomainEventRegistry registry, IServiceProvider services,
     DomainTransactionScope transactions, DomainEventWakeups wakeups, DomainEventInstance instance,
@@ -58,47 +54,67 @@ internal sealed class DomainEventDispatcher(DomainEventRegistry registry, IServi
         var due = await Persistence.ReadDueAsync(subscriberId, clock.GetUtcNow(), options.BatchSize, cancellationToken)
             .ConfigureAwait(false);
         var processed = 0;
-        foreach (var delivery in due)
+        var group = registry.Groups[subscriberId][0];
+        if (due.Count > 1 && group.Policy == DomainEventDeliveryPolicy.LiveOnly &&
+            (group.PipelineLiveNotifications || clock.GetUtcNow() - due[0].Event.OccurredAt >= options.LiveEventLifetime / 10))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (failures.Find(delivery) is { } previous)
+            // A single queue round trip per player can outlive a whole tower run. Submit in
+            // due order, observing every result before reserving another bounded window.
+            foreach (var window in due.Chunk(32))
             {
-                if (previous.Failure.FinalFailure is { } final)
-                {
-                    await SettleFailureAsync(previous, final, cancellationToken).ConfigureAwait(false);
-                    processed++;
-                }
-                continue;
-            }
-            bool consumed;
-            var attempt = new ConsumeDomainEventCommand(delivery);
-            try
-            {
-                var chain = ChainOf(delivery);
-                consumed = await commands.SendInternalAsync(attempt,
-                    new(chain.Source, chain, CommandTypeOf(delivery), Dfo.Server.Application.Commands.InternalCommandCancellation.BodyOnly),
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch (GameplayDepthExceededException refused) when (!GameplayJob.EndedAJob(refused))
-            {
-                consumed = await SettleAsync(delivery, refused, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException error) when (attempt.Failure.WasCleanlyCancelled(error))
-            {
-                failures.Settled(attempt);
-                throw;
-            }
-            catch (Exception error) when (GameplayJob.EndedAJob(error) && attempt.Failure.Observed)
-            {
-                failures.Finalize(attempt, error);
                 cancellationToken.ThrowIfCancellationRequested();
-                // The failed request is already closed; only this new command may record its retry or quarantine.
-                await SettleFailureAsync(attempt, error, cancellationToken).ConfigureAwait(false);
-                consumed = true;
+                var results = await Task.WhenAll(window.Select(row => DispatchAsync(row, cancellationToken).AsTask()))
+                    .ConfigureAwait(false);
+                processed += results.Count(done => done);
             }
-            if (consumed) processed++;
+        }
+        else
+        {
+            foreach (var delivery in due)
+                if (await DispatchAsync(delivery, cancellationToken).ConfigureAwait(false)) processed++;
         }
         return processed;
+    }
+
+    private async ValueTask<bool> DispatchAsync(PendingDomainEventDelivery delivery, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (failures.Find(delivery) is { } previous)
+        {
+            if (previous.Failure.FinalFailure is { } final)
+            {
+                await SettleFailureAsync(previous, final, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+            return false;
+        }
+        bool consumed;
+        var attempt = new ConsumeDomainEventCommand(delivery);
+        try
+        {
+            var chain = ChainOf(delivery);
+            consumed = await commands.SendInternalAsync(attempt,
+                new(chain.Source, chain, CommandTypeOf(delivery), Dfo.Server.Application.Commands.InternalCommandCancellation.BodyOnly),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (GameplayDepthExceededException refused) when (!GameplayJob.EndedAJob(refused))
+        {
+            consumed = await SettleAsync(delivery, refused, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error) when (attempt.Failure.WasCleanlyCancelled(error))
+        {
+            failures.Settled(attempt);
+            throw;
+        }
+        catch (Exception error) when (GameplayJob.EndedAJob(error) && attempt.Failure.Observed)
+        {
+            failures.Finalize(attempt, error);
+            cancellationToken.ThrowIfCancellationRequested();
+            // The failed request is already closed; only this new command may record its retry or quarantine.
+            await SettleFailureAsync(attempt, error, cancellationToken).ConfigureAwait(false);
+            consumed = true;
+        }
+        return consumed;
     }
 
     private ValueTask<bool> SettleFailureAsync(ConsumeDomainEventCommand attempt, Exception error, CancellationToken token) =>

@@ -122,8 +122,9 @@ internal sealed record UserPositionNotification(
     short X,
     short Y,
     byte Direction,
-    ushort Trailer) : IGameNotiMessage
+    ushort Trailer) : IGameNotiMessage, Dfo.Server.Abstractions.Execution.IObserverMotion
 {
+    public bool IsObserverMotion { get; init; }
     public ServerMessageType MessageType => ServerMessageType.GameUserPosition;
 }
 

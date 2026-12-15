@@ -69,6 +69,11 @@ internal sealed class ExpertSkillEntryReconciliationDomainService(
     public async ValueTask<bool> ReconcileAsync(
         AccountId accountId, ActiveCharacterState character, CancellationToken cancellationToken)
     {
+        var types = preparationRules.OverSkillPremiumTypes();
+        if (!await expertSkillReconciliation.MayNeedReconciliationAsync(accountId, types, cancellationToken)
+                .ConfigureAwait(false))
+            return false;
+
         var characterEntry = await characterEntries.LoadAsync(
             accountId,
             character.Identity.CharacterId,
@@ -82,7 +87,7 @@ internal sealed class ExpertSkillEntryReconciliationDomainService(
             .ToDictionary(group => group.Key, group => group.Max(value => value.Level));
         return await expertSkillReconciliation.ReconcileAsync(
             accountId, character.Identity.CharacterId,
-            preparationRules.OverSkillPremiumTypes(), reconciliationDefinitions.Skills,
+            types, reconciliationDefinitions.Skills,
             freeBaseline, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -15,6 +15,7 @@ internal sealed class RegistryOutboundEncoder(
     ServerMessageEncoderRegistry encoders,
     ILogger<RegistryOutboundEncoder> logger) : IOutboundMessageEncoder
 {
+    public bool ShareBroadcastFrames => !logger.IsEnabled(LogLevel.Debug);
     public byte[] EncodeMessage(NetworkConnectionContext connection, IServerNetworkMessage message)
     {
         ArgumentNullException.ThrowIfNull(connection);

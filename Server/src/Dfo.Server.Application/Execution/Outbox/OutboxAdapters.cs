@@ -115,7 +115,22 @@ internal sealed class OutboxNetworkMessageSender : INetworkMessageSender, IComma
         { Dropped(expectedConnection.ConnectionId); return ValueTask.FromResult(false); }
         var outbox = outboxes.Current;
         byte[] frames;
-        try { frames = EncodeBatch(expectedConnection, batch, attempt); }
+        try
+        {
+            if (messages is BroadcastMessages broadcast && encoder.ShareBroadcastFrames)
+            {
+                var cached = outbox.LastBroadcast;
+                if (cached.Kind == expectedConnection.EndpointKind && cached.Frames is not null
+                    && ReferenceEquals(broadcast, cached.Messages))
+                    frames = cached.Frames;
+                else
+                {
+                    frames = EncodeBatch(expectedConnection, batch, attempt);
+                    outbox.LastBroadcast = (expectedConnection.EndpointKind, broadcast, frames);
+                }
+            }
+            else frames = EncodeBatch(expectedConnection, batch, attempt);
+        }
         catch (Exception error) { outbox.RecordRequiredEncodingFailure(expectedConnection, error); throw; }
         outbox.Register(OutboundEntry.Batch(expectedConnection, batch, frames), exact, connectionOnly: false);
         return ValueTask.FromResult(true);

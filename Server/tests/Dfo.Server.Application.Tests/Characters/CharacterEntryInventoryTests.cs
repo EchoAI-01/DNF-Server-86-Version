@@ -279,8 +279,10 @@ public sealed class CharacterEntryInventoryTests
         Assert.Equal(normal.Skills.KnightShieldDeck, duel.CharacterEntry.Skills.KnightShieldDeck);
     }
 
-    [Fact]
-    public async Task CharacterEntry_OrdinarySelectionReconcilesExpiredExpertSkillsAndReloadsTypedTruth()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CharacterEntry_OnlyLoadsSkillsBeforeTheSnapshotForAnExpiredExpertContract(bool expired)
     {
         var accountId = new AccountId(441);
         var selected = Character(6022, 2);
@@ -297,7 +299,7 @@ public sealed class CharacterEntryInventoryTests
                 Pages = [new CharacterSkillPageState(0, [new CharacterSkillState(3, 777, 2, [])])]
             }
         };
-        var reconciliation = new ChangedExpertReconciliation();
+        var reconciliation = new ChangedExpertReconciliation(expired);
         var entry = EntryServices.Create(
             new StubCharacterDomainService(selected),
             new StubInventoryEntryService(EmptyInventory(accountId, selected.Identity.CharacterId)),
@@ -308,8 +310,8 @@ public sealed class CharacterEntryInventoryTests
         var result = await entry.EnterAsync(
             accountId, 2, StubChannelEntryPolicy.GeneralChannel, CancellationToken.None);
 
-        Assert.Equal(1, reconciliation.Calls);
-        Assert.Equal((byte)2, Assert.Single(result.CharacterEntry.Skills.Pages[0].Skills).Level);
+        Assert.Equal(expired ? 1 : 0, reconciliation.Calls);
+        Assert.Equal(expired ? (byte)2 : (byte)4, Assert.Single(result.CharacterEntry.Skills.Pages[0].Skills).Level);
     }
 
     /// <summary>
@@ -1032,8 +1034,11 @@ public sealed class CharacterEntryInventoryTests
         public IReadOnlySet<int> GetOverSkillPremiumTypes() => new HashSet<int> { 580 };
     }
 
-    private sealed class ChangedExpertReconciliation : IExpertSkillContractReconciliationRepository
+    private sealed class ChangedExpertReconciliation(bool expired) : IExpertSkillContractReconciliationRepository
     {
+        public ValueTask<bool> MayNeedReconciliationAsync(AccountId accountId, IReadOnlySet<int> premiumTypes,
+            CancellationToken cancellationToken) => ValueTask.FromResult(expired);
+
         public int Calls { get; private set; }
         public ValueTask<bool> ReconcileAsync(
             AccountId accountId, CharacterId characterId, IReadOnlySet<int> premiumTypes,

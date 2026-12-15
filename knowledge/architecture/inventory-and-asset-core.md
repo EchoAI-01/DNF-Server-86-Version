@@ -24,7 +24,7 @@ evidence:
   - eacd6d279731:Docs/CharacterEntryFacesInventory.md
   - eacd6d279731:Document/ItemContainers.md
   - eacd6d279731:Document/AssetGrantServices.md
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 # 新版背包底座、统一资产赋予与副职业架构
@@ -59,6 +59,8 @@ updated: 2026-12-13
   - 副武器槽（wire Equipment 24，业务 `WornEquipment[12]`）支持 `[support weapon]`/`[earring]` 及转职 `[support weapon sub type]` 允许的武器（如流浪武士光剑），容器校验“可放武器”，穿戴职业校验在 `IItemMovementDomainService.MayWearAtAsync` 执行。
 
 ## 二、统一资产赋予与唯一修改入口（`AssetGrantServices`）
+
+宠物装备（物品种类 6）的发奖耐久由放置定义按 PVF 的耐久字段读取，可缺省为 0。此类模板可缺少玩家装备的最低等级。普通装备仍须通过完整装备定义校验。
 
 初始化、GM、商店、任务、活动、掉落与邮箱等所有业务**必须复用以下唯一领域修改入口**，严禁直接写资产表（由 `AssetMutationOwnershipTests` 扫描 `Application`、`Protocol`、`GmWeb` 强制守卫）：
 

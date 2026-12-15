@@ -44,6 +44,7 @@ internal sealed class TownPresenceEntryParticipant(ISelectedSessionDomainService
             cancellationToken).ConfigureAwait(false);
         if (!sessions.IsInWorld(session)) return;
         await PartyExactNotificationDelivery.PublishWithRetryAsync(projections, publication.Audience,
-            new TownParticipantPublished(publication.State), cancellationToken).ConfigureAwait(false);
+            new TownParticipantPublished(publication.State) { Kind = TownArrivalKind.CharacterEntry },
+            cancellationToken).ConfigureAwait(false);
     }
 }

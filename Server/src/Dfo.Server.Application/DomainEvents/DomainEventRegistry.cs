@@ -30,7 +30,8 @@ internal sealed record DomainSubscriberRegistration(
     Type PayloadType, Type HandlerType, string SubscriberId, DomainEventDeliveryPolicy Policy,
     IndexedInterest? Interest, Func<object, string?> CoalescingKey,
     Func<IServiceProvider, object, DateTimeOffset, CancellationToken, ValueTask<bool>>? MayDeliver,
-    Func<IServiceProvider, object, CancellationToken, ValueTask> Invoke);
+    Func<IServiceProvider, object, CancellationToken, ValueTask> Invoke,
+    bool PipelineLiveNotifications = false);
 
 internal sealed record RuntimeSubscriberRegistration(Type PayloadType, Type HandlerType,
     Func<IServiceProvider, object, CancellationToken, ValueTask> Invoke);
@@ -67,8 +68,9 @@ internal sealed class DomainEventRegistry
                 throw new InvalidOperationException($"Reliable subscriber '{registration.SubscriberId}' cannot reenter the command pipeline while holding database admission.");
             if (!grouped.TryGetValue(registration.SubscriberId, out var group))
                 grouped.Add(registration.SubscriberId, group = []);
-            if (group.Count != 0 && (group[0].Policy != registration.Policy || group[0].HandlerType != registration.HandlerType))
-                throw new InvalidOperationException($"Subscriber group '{registration.SubscriberId}' must use one handler type and delivery policy.");
+            if (group.Count != 0 && (group[0].Policy != registration.Policy || group[0].HandlerType != registration.HandlerType
+                || group[0].PipelineLiveNotifications != registration.PipelineLiveNotifications))
+                throw new InvalidOperationException($"Subscriber group '{registration.SubscriberId}' must use one handler type, delivery policy and scheduling mode.");
             group.Add(registration);
         }
         Groups = grouped.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal);

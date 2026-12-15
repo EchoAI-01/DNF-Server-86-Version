@@ -34,7 +34,7 @@ internal static class UsageQuotasRegistration
         services.AddDomainSubscriber<Dfo.Server.Abstractions.UsageQuotas.UsageQuotaChanged,
             Dfo.Server.Application.UsageQuotas.UsageQuotaNotificationSubscriber>("usage-quota.notifications",
             Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.LiveOnly,
-            fact => $"{fact.CharacterId.Value}:{(int)fact.Family}");
+            fact => $"{fact.CharacterId.Value}:{(int)fact.Family}", pipelineLiveNotifications: true);
         services.AddRuntimeEventSubscriber<Dfo.Server.Abstractions.UsageQuotas.DimensionEntryRecorded,
             Dfo.Server.Application.UsageQuotas.UsageQuotaDomainService>();
         services.AddRuntimeEventSubscriber<Dfo.Server.Abstractions.UsageQuotas.DimensionBonusRecorded,

@@ -172,6 +172,8 @@ public sealed class GameplayOutbox
     }
 
     private readonly ILogger logger;
+    // At most one immutable projection per job. Session validation and delivery remain per recipient.
+    internal (NetworkEndpointKind Kind, BroadcastMessages? Messages, byte[]? Frames) LastBroadcast;
     private readonly List<Slot> slots = [];
     private GameplayOutboxUnit? open;
     private GameplayOutboxUnit? pendingSelfSettlement;

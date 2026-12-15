@@ -76,6 +76,9 @@ public sealed record ItemPlacement(
 
     public ItemLifetimeDefinition Lifetime { get; init; }
 
+    // Creature artifacts can omit the player equipment level fields.
+    public ushort? ArtifactDurability { get; init; }
+
     public ItemTraits Traits => ItemTraitClassification.For(ItemKind, ItemId);
 }
 

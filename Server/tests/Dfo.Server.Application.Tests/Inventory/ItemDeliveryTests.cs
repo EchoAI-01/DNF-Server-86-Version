@@ -20,6 +20,30 @@ namespace Dfo.Server.Application.Tests.Inventory;
 public sealed partial class ItemDeliveryTests
 {
     [SkippableTheory]
+    [InlineData(63501)]
+    [InlineData(63522)]
+    public async Task Card_artifact_can_be_granted_without_a_player_level(int item)
+    {
+        Skip.IfNot(Dfo.Server.Application.Tests.World.ContentArchive.Available,
+            Dfo.Server.Application.Tests.World.ContentArchive.SkipReason);
+        await TestGameplay.RunAsync(async () =>
+        {
+            using var f = new ShopFixture(s => s.AddSingleton<IItemPlacementDefinitionSource,
+                Dfo.Server.Infrastructure.Content.PvfItemPlacementDefinitionSource>(), useArchive: true);
+            TestGameplay.Run(f.Services, () =>
+                f.Services.GetRequiredService<ICharacterContainerDomainService>().Register(f.Session.CharacterId,
+                    new Dfo.Server.Application.Inventory.PersistentItemContainer(
+                        ContainerId.ForCharacter(f.Session.CharacterId, InventoryContainerType.Pet), new(InventoryContainerType.Pet, 0),
+                        f.Services.GetRequiredService<IItemDomainStore>(), f.Services.GetRequiredService<IDomainTransactionAccessor>(),
+                        f.Services.GetRequiredService<IItemPlacementRuleService>(), f.Services.GetRequiredService<IItemSlotRuleService>())));
+            var receipt = await Grant(f, new ItemDeliveryGrant(item, 1));
+            var actual = Assert.Single(receipt.Inventory).Snapshot;
+            Assert.Equal(item, actual.ItemId);
+            Assert.Equal(6, actual.LegacyKind);
+        });
+    }
+
+    [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task New_quest_equipment_starts_full_in_inventory_or_overflow_mail(bool overflow)

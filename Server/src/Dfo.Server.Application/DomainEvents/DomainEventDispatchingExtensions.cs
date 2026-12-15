@@ -48,12 +48,15 @@ public static class DomainEventDispatchingExtensions
     public static IServiceCollection AddDomainSubscriber<TEvent, THandler>(this IServiceCollection services,
         string subscriberId, DomainEventDeliveryPolicy policy,
         Func<TEvent, string?>? coalescingKey = null, DomainEventInterest<TEvent>? interest = null,
-        Func<IServiceProvider, TEvent, DateTimeOffset, CancellationToken, ValueTask<bool>>? mayDeliver = null)
+        Func<IServiceProvider, TEvent, DateTimeOffset, CancellationToken, ValueTask<bool>>? mayDeliver = null,
+        bool pipelineLiveNotifications = false)
         where TEvent : class, IDomainEvent where THandler : class, IDomainEventSubscriber<TEvent>
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriberId);
         if (!Enum.IsDefined(policy)) throw new ArgumentOutOfRangeException(nameof(policy));
+        if (pipelineLiveNotifications && policy != DomainEventDeliveryPolicy.LiveOnly)
+            throw new ArgumentException("Only live projections can be pipelined.", nameof(pipelineLiveNotifications));
         if (coalescingKey is not null && policy != DomainEventDeliveryPolicy.LiveOnly)
             throw new ArgumentException("Reliable subscribers consume every fact and cannot coalesce.", nameof(coalescingKey));
         services.TryAddScoped<THandler>();
@@ -61,7 +64,7 @@ public static class DomainEventDispatchingExtensions
             payload => coalescingKey?.Invoke((TEvent)payload),
             mayDeliver is null ? null : (provider, payload, at, ct) => mayDeliver(provider, (TEvent)payload, at, ct),
             (provider, envelope, ct) => provider.GetRequiredService<THandler>()
-                .HandleAsync((DomainEventEnvelope<TEvent>)envelope, ct)));
+                .HandleAsync((DomainEventEnvelope<TEvent>)envelope, ct), pipelineLiveNotifications));
         return services;
     }
 
