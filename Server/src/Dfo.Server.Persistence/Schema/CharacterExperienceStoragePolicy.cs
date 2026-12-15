@@ -12,8 +12,18 @@ internal sealed class CharacterExperienceStoragePolicy(SqliteDatabase database) 
     {
         ArgumentNullException.ThrowIfNull(scale);
         // Schema setup owns this transaction, like CharacterDatabaseSchema.Ensure. No game use case is running.
+        if (database.Session is { } session)
+        {
+            await session.ExclusiveAsync((connection, token) => InstallAsync(connection, scale, token), ct).ConfigureAwait(false);
+            return;
+        }
         await using var connection = new SqliteConnection(database.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
+        await InstallAsync(connection, scale, ct).ConfigureAwait(false);
+    }
+
+    private static async ValueTask InstallAsync(SqliteConnection connection, CharacterExperienceScale scale, CancellationToken ct)
+    {
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;

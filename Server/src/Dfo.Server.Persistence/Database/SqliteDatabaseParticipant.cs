@@ -47,11 +47,18 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
     private bool prepared;
     private bool reserved;
 
+    /// <summary>The shared writer session, when the database runs on one; null for a connection per use case.</summary>
+    private readonly SqliteSession? session = SqliteSession.For(connectionString);
+    /// <summary>Whether this use case holds a savepoint in the session.</summary>
+    private bool saved;
+    private SemaphoreSlim? Gate => session?.Gate ?? (readOnly ? null : buffer?.Writer);
+
     // A deferred WAL reader cannot safely upgrade after a competing commit. Reserve before
     // taking either the pending batch snapshot or the first SQLite snapshot, whichever comes first.
+    // On a session every use case, reading or writing, takes its turn on the one connection.
     internal async ValueTask ReserveAsync(CancellationToken ct)
     {
-        if (readOnly || reserved || buffer?.Writer is not { } writer) return;
+        if (reserved || Gate is not { } writer) return;
         await GameplayJob.ReserveWriterAsync(writer, ct).ConfigureAwait(false);
         reserved = true;
     }
@@ -108,11 +115,31 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
     internal async ValueTask<SqliteCommand> CommandAsync(CancellationToken cancellationToken)
     {
         var link = await this.OpenAsync(cancellationToken).ConfigureAwait(false);
+        if (session is not null) return session.Command();
         this.pending ??= link.BeginTransaction(deferred: true);
         var command = link.CreateCommand();
         command.Transaction = this.pending;
         return command;
     }
+
+    /// <summary>
+    /// A prepared command for <paramref name="statement"/> inside this use case's transaction. On a
+    /// session the command comes from its statement cache and goes back when the lease is disposed.
+    /// </summary>
+    internal async ValueTask<SqliteSession.Lease> StatementAsync(string statement, CancellationToken cancellationToken)
+    {
+        if (session is null)
+        {
+            var command = await this.CommandAsync(cancellationToken).ConfigureAwait(false);
+            command.CommandText = statement;
+            return new(null!, command, null);
+        }
+        await this.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return session.Statement(statement);
+    }
+
+    /// <summary>After a failed statement on the session: fail-stop if SQLite dropped the whole batch.</summary>
+    internal void Failed(Exception cause) => session?.CheckIntact(cause);
 
     private async ValueTask<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
     {
@@ -122,6 +149,18 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         }
 
         await ReserveAsync(cancellationToken).ConfigureAwait(false);
+        if (session is not null)
+        {
+            if (!readOnly)
+            {
+                session.Enter();
+                saved = true;
+            }
+            if (buffer?.MemoryEnabled == true)
+                session.EnsureUpdateHook(buffer, InvalidateRooms);
+            this.initialChanges = SQLitePCL.raw.sqlite3_total_changes(session.Connection.Handle);
+            return this.connection = session.Connection;
+        }
         var link = new SqliteConnection(readOnly
             ? new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadOnly }.ToString()
             : connectionString);
@@ -139,17 +178,19 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         // Character writes drain their owner's batch. Global or cross-owner changes can
         // invalidate an otherwise unchanged room as well. Rollbacks merely cost a cache miss.
         if (!readOnly && buffer?.MemoryEnabled == true)
-            SQLitePCL.raw.sqlite3_update_hook(link.Handle, static (state, _, _, table, _) =>
-            {
-                if (table.utf8_to_string() is "guild_members" or "account_premiums" or "event_configuration"
-                    or "character_active_quests" or "character_daily_challenge_periods"
-                    or "character_daily_challenge_entries" or "character_daily_challenges")
-                    ((SqliteWriteBuffer)state).Invalidate();
-            }, buffer);
+            SQLitePCL.raw.sqlite3_update_hook(link.Handle, InvalidateRooms, buffer);
         this.initialChanges = SQLitePCL.raw.sqlite3_total_changes(link.Handle);
         this.connection = link;
         return link;
     }
+
+    private static readonly SQLitePCL.delegate_update InvalidateRooms = static (state, _, _, table, _) =>
+    {
+        if (table.utf8_to_string() is "guild_members" or "account_premiums" or "event_configuration"
+            or "character_active_quests" or "character_daily_challenge_periods"
+            or "character_daily_challenge_entries" or "character_daily_challenges")
+            ((SqliteWriteBuffer)state).Invalidate();
+    };
 
     /// <remarks>
     /// Every facet's staged writes are applied here, inside a database transaction that is left
@@ -187,7 +228,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             // Whoever read first already began it, and beginning a second one on the same connection
             // is not a thing SQLite offers. Deferred like the reads' one: the write lock is taken by
             // the first statement below that needs it, not by the act of starting.
-            this.pending ??= link.BeginTransaction(deferred: true);
+            if (session is null) this.pending ??= link.BeginTransaction(deferred: true);
 
             foreach (var facet in this.order)
             {
@@ -198,7 +239,10 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
                 await BufferUnit.PrepareAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (SqliteException cause)
-        { LastFailure = new(this, cause, TransactionFailurePhase.Prepare, TransactionFailureKind.KnownStorage); throw; }
+        {
+            Failed(cause);
+            LastFailure = new(this, cause, TransactionFailurePhase.Prepare, TransactionFailureKind.KnownStorage); throw;
+        }
 
         this.prepared = true;
     }
@@ -223,9 +267,22 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         {
             if (commit && !this.prepared && (BufferUnit is not null || this.order.Any(facet => facet.HasStagedWork)))
                 throw Guard("The database was committed before it was prepared, so it wrote nothing.", TransactionFailurePhase.FallibleCommit);
-            if (commit && this.pending is null && BufferUnit is { Pinned: true })
+            if (commit && this.pending is null && !this.saved && BufferUnit is { Pinned: true })
                 BufferUnit.Publish();
-            if (this.pending is not null)
+            if (this.saved)
+            {
+                this.saved = false;
+                if (commit)
+                {
+                    try { session!.Release(); }
+                    catch (SqliteException cause)
+                    { LastFailure = new(this, cause, TransactionFailurePhase.FallibleCommit, TransactionFailureKind.KnownStorage); throw; }
+                    durableCommitted = true;
+                    BufferUnit?.Publish();
+                }
+                else session!.Undo();
+            }
+            else if (this.pending is not null)
             {
                 if (commit)
                 {
@@ -263,7 +320,8 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             if (reserved)
             {
                 reserved = false;
-                buffer!.Writer!.Release();
+                session?.Left();
+                Gate!.Release();
             }
         }
         if (operationFailure is not null)
@@ -290,7 +348,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         }
         var link = this.connection;
         this.connection = null;
-        if (link is not null)
+        if (link is not null && session is null)
         {
             if (!readOnly && buffer?.MemoryEnabled == true)
                 SQLitePCL.raw.sqlite3_update_hook(link.Handle, (SQLitePCL.delegate_update)null!, null);

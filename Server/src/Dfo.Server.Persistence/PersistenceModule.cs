@@ -87,8 +87,18 @@ public sealed class PersistenceModule : IServerModule
             : Path.Combine(AppContext.BaseDirectory, configuredDatabasePath);
         // The database first: it is what every table below reaches through, and it is what
         // puts the file in shape.
+        // Database:Session runs every use case on one long-lived connection with batched commits.
+        var session = bool.TryParse(configuration["Database:Session"], out var shared) && shared
+            ? SqliteSessionOptions.Default with
+            {
+                IdleCommit = Milliseconds(configuration["Database:SessionIdleCommitMs"], SqliteSessionOptions.Default.IdleCommit),
+                MaxBatch = Milliseconds(configuration["Database:SessionMaxBatchMs"], SqliteSessionOptions.Default.MaxBatch),
+                CheckpointIdle = Milliseconds(configuration["Database:SessionCheckpointIdleMs"], SqliteSessionOptions.Default.CheckpointIdle),
+                FullSync = bool.TryParse(configuration["Database:SessionFullSync"], out var full) && full,
+            }
+            : null;
         services.TryAddSingleton(provider => new SqliteDatabase(
-            databasePath, provider.GetRequiredService<IDomainTransactionAccessor>()));
+            databasePath, provider.GetRequiredService<IDomainTransactionAccessor>(), session));
         var rooms = bool.TryParse(configuration["Database:RoomWrites"], out var enabled) && enabled;
         var memory = bool.TryParse(configuration["Database:MemoryKills"], out var repeat) && repeat;
         if (memory && !rooms) throw new InvalidOperationException("MemoryKills requires RoomWrites.");
@@ -313,4 +323,8 @@ public sealed class PersistenceModule : IServerModule
             provider => new SqliteDarkKnightComboDomainStore(
                 databasePath, provider.GetRequiredService<ICharacterComboPageTable>()));
     }
+
+    private static TimeSpan Milliseconds(string? value, TimeSpan fallback) =>
+        int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var ms) && ms >= 0
+            ? TimeSpan.FromMilliseconds(ms) : fallback;
 }

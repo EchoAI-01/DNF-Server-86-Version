@@ -28,10 +28,9 @@ internal static class SqliteTable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        return database.ReadAsync(
+        return database.StatementAsync(statement, bind, write: false,
             async (command, token) =>
             {
-                Prepare(command, statement, bind);
                 var rows = new List<TRow>();
                 await using var reader = await command.ExecuteReaderAsync(token)
                     .ConfigureAwait(false);
@@ -55,10 +54,9 @@ internal static class SqliteTable
         where TRow : class
     {
         ArgumentNullException.ThrowIfNull(database);
-        return database.ReadAsync(
+        return database.StatementAsync(statement, bind, write: false,
             async (command, token) =>
             {
-                Prepare(command, statement, bind);
                 await using var reader = await command.ExecuteReaderAsync(token)
                     .ConfigureAwait(false);
                 return await reader.ReadAsync(token).ConfigureAwait(false) ? read(reader) : null;
@@ -84,24 +82,16 @@ internal static class SqliteTable
         where TRow : class
     {
         ArgumentNullException.ThrowIfNull(database);
-        TRow? answer = null;
-        return WriteThenAnswer();
-
-        async ValueTask<TRow?> WriteThenAnswer()
-        {
-            await database.WriteAsync(
-                async (command, token) =>
-                {
-                    Prepare(command, statement, bind);
-                    await using var reader = await command.ExecuteReaderAsync(token)
-                        .ConfigureAwait(false);
-                    answer = await reader.ReadAsync(token).ConfigureAwait(false)
-                        ? read(reader)
-                        : null;
-                },
-                cancellationToken).ConfigureAwait(false);
-            return answer;
-        }
+        return database.StatementAsync(statement, bind, write: true,
+            async (command, token) =>
+            {
+                await using var reader = await command.ExecuteReaderAsync(token)
+                    .ConfigureAwait(false);
+                return await reader.ReadAsync(token).ConfigureAwait(false)
+                    ? read(reader)
+                    : null;
+            },
+            cancellationToken);
     }
 
     /// <summary>Carries the statement out, and says how many rows it touched.</summary>
@@ -112,26 +102,8 @@ internal static class SqliteTable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        var touched = 0;
-        return WriteThenCount();
-
-        async ValueTask<int> WriteThenCount()
-        {
-            await database.WriteAsync(
-                async (command, token) =>
-                {
-                    Prepare(command, statement, bind);
-                    touched = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-                },
-                cancellationToken).ConfigureAwait(false);
-            return touched;
-        }
-    }
-
-    private static void Prepare(
-        SqliteCommand command, string statement, Action<SqliteParameterCollection> bind)
-    {
-        command.CommandText = statement;
-        bind(command.Parameters);
+        return database.StatementAsync(statement, bind, write: true,
+            (command, token) => new ValueTask<int>(command.ExecuteNonQueryAsync(token)),
+            cancellationToken);
     }
 }

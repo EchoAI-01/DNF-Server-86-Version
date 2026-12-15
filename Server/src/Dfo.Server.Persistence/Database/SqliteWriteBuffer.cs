@@ -14,7 +14,8 @@ namespace Dfo.Server.Persistence.Database;
 internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider clock, bool rooms = false,
     bool memory = false) : IBufferedPersistence, IRoomWriteBuffer, IKillMemory
 {
-    internal SemaphoreSlim? Writer { get; } = rooms ? new(1, 1) : null;
+    // On a session the writer is the session's gate: every SQLite write already takes turns there.
+    internal SemaphoreSlim? Writer { get; } = rooms ? database.Session?.Gate ?? new(1, 1) : null;
     internal bool MemoryEnabled => memory;
     private long revision;
     internal long Revision => Volatile.Read(ref revision);
@@ -164,6 +165,33 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
     private async ValueTask PersistAsync(PendingBatch[] work, CancellationToken ct)
     {
         if (work.Length == 0) return;
+        if (database.Session is { } session)
+        {
+            // With rooms on, every caller already holds the gate (it is the writer). Without, take it.
+            var take = Writer is null;
+            if (take) await GameplayJob.ReserveWriterAsync(session.Gate, ct).ConfigureAwait(false);
+            try
+            {
+                session.Enter();
+                var kept = false;
+                try
+                {
+                    using var shared = session.Command();
+                    foreach (var batch in work)
+                        await batch.WriteAsync(shared, ct).ConfigureAwait(false);
+                    session.Release();
+                    kept = true;
+                }
+                finally { if (!kept) session.Undo(); }
+                foreach (var batch in work) Remove(batch);
+            }
+            finally
+            {
+                session.Left();
+                if (take) session.Gate.Release();
+            }
+            return;
+        }
         await using var link = new SqliteConnection(database.ConnectionString);
         await link.OpenAsync(ct).ConfigureAwait(false);
         using var tx = link.BeginTransaction();
