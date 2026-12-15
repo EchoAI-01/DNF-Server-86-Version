@@ -9,19 +9,45 @@ using Dfo.Server.Application.Sessions.Lifecycle;
 using Dfo.Server.Data.Characters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Application.Transactions;
 
 internal static class BufferedPersistenceRegistration
 {
-    internal static void Add(IServiceCollection services, bool enabled)
+    internal static void Add(IServiceCollection services, bool enabled, bool rooms = false)
     {
         services.AddSessionDepartureParticipant<BufferedDeparture>();
-        if (!enabled) return;
+        if (!enabled && !rooms) return;
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICommandWriteObserver, BufferedWriteObserver>());
+        if (rooms)
+        {
+            services.AddHostedService<RoomWriteWorker>();
+            return;
+        }
         services.AddScoped<FlushBufferedWritesTask>();
         services.AddScheduledTask(new("persistence.flush", new IntervalTaskSchedule(TimeSpan.FromSeconds(1)),
             typeof(FlushBufferedWritesTask)));
+    }
+}
+
+// Only immutable committed batches cross this boundary. This worker never runs gameplay.
+internal sealed class RoomWriteWorker(IRoomWriteBuffer store, TimeProvider clock, ILogger<RoomWriteWorker> logger)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var ticks = new PeriodicTimer(TimeSpan.FromMilliseconds(250), clock);
+        while (await ticks.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+        {
+            try { await store.FlushRoomsAsync(stoppingToken).ConfigureAwait(false); }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(error, "Room persistence flush failed. Retaining the batch for retry");
+                await Task.Delay(TimeSpan.FromSeconds(1), clock, stoppingToken).ConfigureAwait(false);
+            }
+        }
     }
 }
 

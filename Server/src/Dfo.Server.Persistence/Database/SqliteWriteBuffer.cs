@@ -8,9 +8,11 @@ using Microsoft.Data.Sqlite;
 
 namespace Dfo.Server.Persistence.Database;
 
-/// <summary>One database, one gameplay writer. Readers only see immutable committed batches.</summary>
-internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider clock) : IBufferedPersistence
+/// <summary>The bounded owner index is also the queue. A newer batch includes all earlier unflushed edits.</summary>
+internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider clock, bool rooms = false)
+    : IBufferedPersistence, IRoomWriteBuffer
 {
+    internal SemaphoreSlim? Writer { get; } = rooms ? new(1, 1) : null;
     internal const int MaxOwners = 4096;
     internal const int MaxEventsPerBatch = 128;
     private readonly ConcurrentDictionary<CharacterId, PendingBatch> pending = new();
@@ -36,6 +38,11 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
 
     public async ValueTask BeginAsync(WriteIntent intent, IReadOnlyCollection<CharacterId> owners, CancellationToken ct)
     {
+        if (Writer is not null)
+        {
+            await database.WritableParticipant().ReserveAsync(ct).ConfigureAwait(false);
+            if (intent == WriteIntent.LearnSkill) intent = WriteIntent.Durable;
+        }
         if (owners.Count == 0) return;
         if (intent == WriteIntent.Durable && !owners.Any(HasPending)) return;
         var unit = Unit();
@@ -61,19 +68,53 @@ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider cl
                 await Unit().FlushAsync(pair.Key, ct).ConfigureAwait(false);
     }
 
-    // Called only after the executor has drained. No gameplay or producer can race final shutdown.
+    public async ValueTask FlushRoomsAsync(CancellationToken ct)
+    {
+        // No queue of timer ticks behind a busy command. Durable operations can always drain inline.
+        if (Writer is null || pending.IsEmpty || !await Writer.WaitAsync(0, ct).ConfigureAwait(false)) return;
+        try
+        {
+            var work = pending.Values.Distinct().OrderBy(x => x.Created).Take(32).ToArray();
+            await PersistAsync(work, ct).ConfigureAwait(false);
+        }
+        finally { Writer.Release(); }
+    }
+
+    public async ValueTask FlushPartyAsync(IEnumerable<CharacterId> owners, CancellationToken ct)
+    {
+        if (Writer is null || pending.IsEmpty) return;
+        var ids = owners.ToArray();
+        if (!ids.Any(HasPending)) return;
+        await Writer.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // Capture *after* acquiring the writer. A preceding successful flush may already cover us.
+            var work = ids.Select(Committed).OfType<PendingBatch>().Distinct().ToArray();
+            await PersistAsync(work, ct).ConfigureAwait(false);
+        }
+        finally { Writer.Release(); }
+    }
+
+    // The host stops the worker and drains gameplay before flushing the remaining batches.
     public async ValueTask DrainAfterStopAsync(CancellationToken ct)
     {
-        if (pending.IsEmpty) return;
+        if (Writer is not null) await Writer.WaitAsync(ct).ConfigureAwait(false);
+        try { await PersistAsync(pending.Values.Distinct().ToArray(), ct).ConfigureAwait(false); }
+        finally { Writer?.Release(); }
+    }
+
+    private async ValueTask PersistAsync(PendingBatch[] work, CancellationToken ct)
+    {
+        if (work.Length == 0) return;
         await using var link = new SqliteConnection(database.ConnectionString);
         await link.OpenAsync(ct).ConfigureAwait(false);
         using var tx = link.BeginTransaction();
         using var command = link.CreateCommand();
         command.Transaction = tx;
-        foreach (var batch in pending.Values.Distinct())
+        foreach (var batch in work)
             await batch.WriteAsync(command, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        pending.Clear();
+        foreach (var batch in work) Remove(batch);
     }
 
     internal void Publish(PendingBatch batch)

@@ -1,6 +1,7 @@
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Guilds;
 using Dfo.Server.Abstractions.Parties;
+using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Characters;
@@ -17,7 +18,8 @@ public sealed class DungeonClearDomainService(
     IGuildMembershipQueryDomainService guilds,
     ICharacterDomainService characters,
     IPartyHellInterestDomainService interest,
-    IPartyAncientGateInterestDomainService ancientGateInterest) : IDungeonClearDomainService
+    IPartyAncientGateInterestDomainService ancientGateInterest,
+    IRoomWriteBuffer? roomWrites = null) : IDungeonClearDomainService
 {
     public async ValueTask<DungeonClearChange?> TryOpenClearAsync(
         AccountId accountId,
@@ -54,6 +56,11 @@ public sealed class DungeonClearDomainService(
         {
             return null;
         }
+
+        // Includes object and pickup clears. No shop or clear state can escape a failed flush.
+        if (roomWrites is not null)
+            await roomWrites.FlushPartyAsync(run.Participants.Select(x => x.CharacterId), cancellationToken)
+                .ConfigureAwait(false);
 
         // The room's verified clear is the dungeon fact. Quest objectives consume that fact;
         // they cannot be a prerequisite for opening the very clear that completes them.

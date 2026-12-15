@@ -16,6 +16,72 @@ public sealed class BufferedPersistenceTests
     private static readonly CharacterId Other = new(2);
 
     [Fact]
+    public Task ClearWaitsForTheLatestPartyCommitAndCanRetryAfterCancellation() => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true);
+        await f.Kill(10, party: true);
+        await using (var tx = f.Scope.Begin())
+        {
+            await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who, Other], default);
+            var before = (await f.Characters.FindProgressAsync(Other, default))!;
+            Assert.Equal(1, await f.Characters.SetExperienceAsync(Other, before, 21, default));
+            using var cancel = new CancellationTokenSource();
+            var cancelled = f.Buffer.FlushPartyAsync([Who], cancel.Token).AsTask();
+            Assert.False(cancelled.IsCompleted);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+            var through = f.Buffer.FlushPartyAsync([Who], default).AsTask();
+            Assert.False(through.IsCompleted);
+            await tx.CommitAsync(default);
+            await through.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        Assert.Equal(31, f.Count("SELECT sum(exp) FROM characters"));
+        Assert.Equal(2, f.Events);
+        Assert.False(f.Buffer.HasPending(Other));
+    });
+
+    [Fact]
+    public Task RoomFlushCoalescesPartyExperienceAndKeepsFailedFactsForTheNextAttempt() => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true);
+        await f.Kill(4, party: true);
+        await f.Kill(6, party: true);
+        Assert.Equal(0, f.Stored);
+        f.Sql("CREATE TRIGGER deny BEFORE INSERT ON domain_events BEGIN SELECT RAISE(ABORT,'blocked'); END");
+        await Assert.ThrowsAsync<SqliteException>(() => f.Buffer.FlushRoomsAsync(default).AsTask());
+        Assert.True(f.Buffer.HasPending(Other));
+        Assert.Equal(0, f.Stored);
+        f.Sql("DROP TRIGGER deny");
+        await f.Buffer.FlushRoomsAsync(default);
+        await f.Buffer.FlushRoomsAsync(default);
+        Assert.Equal(20, f.Count("SELECT sum(exp) FROM characters"));
+        Assert.Equal(4, f.Events);
+        Assert.False(f.Buffer.HasPending(Who));
+        Assert.False(f.Buffer.HasPending(Other));
+    });
+
+    [Fact]
+    public Task RoomWriterDoesNotDrainAnUnsettledTransactionOrDeferSkills() => TestGameplay.RunAsync(async () =>
+    {
+        using var f = new Fixture(rooms: true);
+        await f.Kill(4);
+        await using (var tx = f.Scope.Begin())
+        {
+            await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who], default);
+            await f.Buffer.FlushRoomsAsync(default);
+            Assert.Equal(0, f.Stored);
+        }
+        await using (var tx = f.Scope.Begin())
+        {
+            await f.Buffer.BeginAsync(WriteIntent.LearnSkill, [Who], default);
+            Assert.False(new SqliteCharacterSkillTable(f.Db).TryStageLearning(Who, 0, [], [new(2,10,3,[])]));
+            await tx.CommitAsync(default);
+        }
+        Assert.Equal(4, f.Stored);
+        Assert.Equal(1, f.Events);
+    });
+
+    [Fact]
     public Task SameLevelProgressAndFactsAreVisibleTogetherAndAgeFromFirstCommit() => TestGameplay.RunAsync(async () =>
     {
         using var f = new Fixture();
@@ -36,10 +102,12 @@ public sealed class BufferedPersistenceTests
         Assert.False(f.Buffer.HasPending(Who));
     });
 
-    [Fact]
-    public Task RollbackAndFailedFlushLeavePreviousCommittedBatchRetryable() => TestGameplay.RunAsync(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RollbackAndFailedFlushLeavePreviousCommittedBatchRetryable(bool rooms) => TestGameplay.RunAsync(async () =>
     {
-        using var f = new Fixture();
+        using var f = new Fixture(rooms);
         await f.Kill(10);
         await f.Kill(20, commit: false);
         Assert.Equal(10, (await f.Characters.FindProgressAsync(Who, default))!.Experience);
@@ -53,10 +121,12 @@ public sealed class BufferedPersistenceTests
         Assert.Equal(1, f.Events);
     });
 
-    [Fact]
-    public Task AssetWriteOrSubscriptionPromotesAllPriorFactsInTheSameTransaction() => TestGameplay.RunAsync(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AssetWriteOrSubscriptionPromotesAllPriorFactsInTheSameTransaction(bool rooms) => TestGameplay.RunAsync(async () =>
     {
-        using var f = new Fixture();
+        using var f = new Fixture(rooms);
         await f.Kill(10);
         await f.Kill(2, durable: true, commit: false);
         Assert.Equal(0, f.Stored);
@@ -90,10 +160,12 @@ public sealed class BufferedPersistenceTests
         Assert.Equal(60, f.Count("SELECT sum(exp) FROM characters"));
     });
 
-    [Fact]
-    public Task FullFactBatchForcesACommitWithoutDroppingEvents() => TestGameplay.RunAsync(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FullFactBatchForcesACommitWithoutDroppingEvents(bool rooms) => TestGameplay.RunAsync(async () =>
     {
-        using var f = new Fixture();
+        using var f = new Fixture(rooms);
         for (var i = 0; i < SqliteWriteBuffer.MaxEventsPerBatch; i++)
             await f.Kill(1);
         Assert.False(f.Buffer.HasPending(Who));
@@ -101,10 +173,12 @@ public sealed class BufferedPersistenceTests
         Assert.Equal(f.Stored, f.Events);
     });
 
-    [Fact]
-    public Task PartyChangesAndLevelUpFlushTheRightPlayersExactlyOnce() => TestGameplay.RunAsync(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PartyChangesAndLevelUpFlushTheRightPlayersExactlyOnce(bool rooms) => TestGameplay.RunAsync(async () =>
     {
-        using var f = new Fixture();
+        using var f = new Fixture(rooms);
         await f.Kill(10, party: true);
         await f.Kill(5, party: true);
         await f.Barrier(Other);
@@ -174,10 +248,12 @@ public sealed class BufferedPersistenceTests
         Assert.False(f.Buffer.HasPending(Who));
     });
 
-    [Fact]
-    public Task RestartSeesOnlyFlushedWorkAndShutdownDrainsOnce() => TestGameplay.RunAsync(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RestartSeesOnlyFlushedWorkAndShutdownDrainsOnce(bool rooms) => TestGameplay.RunAsync(async () =>
     {
-        using var f = new Fixture();
+        using var f = new Fixture(rooms);
         await f.Kill(12);
         var cold = new SqliteCharacterTable(new SqliteDatabase(f.Path, TestRequired.TransactionScope()));
         Assert.Equal(0, (await cold.FindProgressAsync(Who, default))!.Experience);
@@ -217,10 +293,10 @@ public sealed class BufferedPersistenceTests
         public int Stored => Count("SELECT exp FROM characters WHERE character_id=1");
         public int Events => Count("SELECT count(*) FROM domain_events");
 
-        public Fixture()
+        public Fixture(bool rooms = false)
         {
             Db = new(Path, Scope);
-            Buffer = Db.EnableBuffer(Clock);
+            Buffer = Db.EnableBuffer(Clock, rooms);
             Characters = new(Db);
             link = new(Db.ConnectionString);
             link.Open();

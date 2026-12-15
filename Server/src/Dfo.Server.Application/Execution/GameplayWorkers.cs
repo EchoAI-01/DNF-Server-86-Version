@@ -7,14 +7,19 @@ using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Application.Execution;
 
-internal sealed record WorkerLayout(int Towns, int Rooms)
+internal sealed record WorkerLayout(int Towns, int Rooms, bool RoomWrites = false)
 {
     internal static void Configure(IServiceCollection services, IConfiguration config)
     {
-        if (!bool.TryParse(config["Gameplay:Partitioned"], out var enabled) || !enabled) return;
+        var rooms = bool.TryParse(config["Database:RoomWrites"], out var value) && value;
+        if (!bool.TryParse(config["Gameplay:Partitioned"], out var enabled) || !enabled)
+        {
+            if (rooms) throw new InvalidOperationException("Database:RoomWrites requires Gameplay:Partitioned.");
+            return;
+        }
         if (bool.TryParse(config["Database:BufferedWrites"], out var buffered) && buffered)
-            throw new InvalidOperationException("Partitioned gameplay requires immediate persistence.");
-        var layout = new WorkerLayout(Count("TownWorkers", 2), Count("RoomWorkers", 4));
+            throw new InvalidOperationException("Partitioned gameplay cannot use Database:BufferedWrites.");
+        var layout = new WorkerLayout(Count("TownWorkers", 2), Count("RoomWorkers", 4), rooms);
         services.AddSingleton(provider => new GameplayExecutor(
             provider.GetRequiredService<ILogger<GameplayExecutor>>(), layout));
 
@@ -44,8 +49,8 @@ public sealed partial class GameplayExecutor
 
     /// <summary>
     /// One admission reader orders all transfers and global operations. Only jobs known to leave
-    /// membership intact may pass each other. One combat writer may overlap local movement and
-    /// readiness, never another writer. The producer never runs the body or waits on a gameplay job.
+    /// membership intact may pass each other. Room kills can overlap between ordinary runs.
+    /// Pickups and other combat writers still fence all earlier kills and precede later kills.
     /// </summary>
     private sealed class Workers(GameplayExecutor executor, WorkerLayout layout)
     {
@@ -108,7 +113,10 @@ public sealed partial class GameplayExecutor
                         {
                             (GameplayAccess.TownStep, { Scene.Kind: SceneKind.Town }) => GameplayAccess.TownStep,
                             (GameplayAccess.RoomReady, { Scene.Kind: SceneKind.Dungeon, Advanced: true }) => GameplayAccess.RoomReady,
-                            (GameplayAccess.CombatWrite, { Scene.Kind: SceneKind.Dungeon }) => GameplayAccess.CombatWrite,
+                            (GameplayAccess.RoomKill, { Scene.Kind: SceneKind.Dungeon, Advanced: true })
+                                when layout.RoomWrites => GameplayAccess.RoomKill,
+                            (GameplayAccess.RoomKill or GameplayAccess.CombatWrite, { Scene.Kind: SceneKind.Dungeon })
+                                => GameplayAccess.CombatWrite,
                             _ => GameplayAccess.Exclusive
                         };
                         job.Exclusive = access == GameplayAccess.Exclusive;
@@ -116,7 +124,14 @@ public sealed partial class GameplayExecutor
                             foreach (var other in lanes) await other.Tail.ConfigureAwait(false);
                         if (executor.abandoned) { job.Abandon(null); continue; }
                         if (job.Stale) stale++;
-                        job.DependsOn = access == GameplayAccess.CombatWrite ? writer : Task.CompletedTask;
+                        if (access == GameplayAccess.CombatWrite && layout.RoomWrites)
+                        {
+                            // The last kill per lane covers every earlier kill there (FIFO).
+                            foreach (var other in lanes)
+                                if (!other.LastKill.IsCompleted) writer = Task.WhenAll(writer, other.LastKill);
+                        }
+                        job.DependsOn = access is GameplayAccess.CombatWrite or GameplayAccess.RoomKill
+                            ? writer : Task.CompletedTask;
                         if (index == 0)
                         {
                             await job.RunAsync().ConfigureAwait(false);
@@ -126,6 +141,7 @@ public sealed partial class GameplayExecutor
                         var end = job.Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
                         lane.Tail = end.Task;
                         if (access == GameplayAccess.CombatWrite) writer = end.Task;
+                        if (access == GameplayAccess.RoomKill) lane.LastKill = end.Task;
                         if (!lane.Queue.Writer.TryWrite(job))
                             throw new InvalidOperationException("Gameplay worker closed during admission.");
                         if (executor.abandoned) job.Abandon(null);
@@ -204,6 +220,7 @@ public sealed partial class GameplayExecutor
                 { SingleReader = false, SingleWriter = true, AllowSynchronousContinuations = false });
             internal volatile Job? Waiting;
             internal Task Tail = Task.CompletedTask;
+            internal Task LastKill = Task.CompletedTask;
             internal long Jobs, Eligible;
             internal double QueueMs, BodyMs;
 

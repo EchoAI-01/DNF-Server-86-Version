@@ -19,7 +19,7 @@ namespace Dfo.Server.Persistence.Database;
 /// in their own vocabulary and are asked to flush during prepare; they never open a connection,
 /// begin a transaction, or commit.
 /// </remarks>
-internal sealed class SqliteDatabaseParticipant(string connectionString, bool readOnly = false) : ITransactionParticipant, ITransactionFailureSource
+internal sealed class SqliteDatabaseParticipant(string connectionString, bool readOnly = false, SqliteWriteBuffer? buffer = null) : ITransactionParticipant, ITransactionFailureSource
 {
     public TransactionFailureFact? LastFailure { get; private set; }
     private InvalidOperationException Guard(string message, TransactionFailurePhase phase)
@@ -44,6 +44,17 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
     private SqliteTransaction? pending;
 
     private bool prepared;
+    private bool reserved;
+
+    // A deferred WAL reader cannot safely upgrade after a competing commit. Reserve before
+    // taking either the pending batch snapshot or the first SQLite snapshot, whichever comes first.
+    internal async ValueTask ReserveAsync(CancellationToken ct)
+    {
+        if (readOnly || reserved || buffer?.Writer is not { } writer) return;
+        await writer.WaitAsync(ct).ConfigureAwait(false);
+        reserved = true;
+    }
+
     internal BufferedWriteUnit? BufferUnit { get; set; }
     private int initialChanges;
     internal bool HasSqlChanges => connection is not null && SQLitePCL.raw.sqlite3_total_changes(connection.Handle) != initialChanges;
@@ -109,6 +120,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             return this.connection;
         }
 
+        await ReserveAsync(cancellationToken).ConfigureAwait(false);
         var link = new SqliteConnection(readOnly
             ? new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadOnly }.ToString()
             : connectionString);
@@ -225,6 +237,14 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
                     : TransactionUncertaintyReason.SettlementCleanupFailure,
                 "The database settlement could not release all of its resources reliably.",
                 operationFailure is null ? cleanupFailure : new AggregateException(operationFailure, cleanupFailure));
+        }
+        finally
+        {
+            if (reserved)
+            {
+                reserved = false;
+                buffer!.Writer!.Release();
+            }
         }
         if (operationFailure is not null)
             ExceptionDispatchInfo.Capture(operationFailure).Throw();

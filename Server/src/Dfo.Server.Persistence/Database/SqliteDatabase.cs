@@ -44,7 +44,7 @@ internal sealed class SqliteDatabase
     }
 
     internal SqliteWriteBuffer? Buffer { get; private set; }
-    internal SqliteWriteBuffer EnableBuffer(TimeProvider clock) => Buffer ??= new(this, clock);
+    internal SqliteWriteBuffer EnableBuffer(TimeProvider clock, bool rooms = false) => Buffer ??= new(this, clock, rooms);
 
     /// <summary>What enlistment is keyed on, shared with every store over the same file.</summary>
     public string ConnectionString { get; }
@@ -107,6 +107,6 @@ internal sealed class SqliteDatabase
     internal SqliteDatabaseParticipant? Participant() =>
         this.transactions.Current is { } ambient
             ? ambient.Enlist(
-                this.ConnectionString, () => new SqliteDatabaseParticipant(this.ConnectionString, ambient.IsReadOnly))
+                this.ConnectionString, () => new SqliteDatabaseParticipant(this.ConnectionString, ambient.IsReadOnly, Buffer))
             : null;
 }

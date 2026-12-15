@@ -1,6 +1,7 @@
 using Dfo.Server.Abstractions.Guilds;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.World;
+using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Application.World;
 using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Characters;
@@ -21,6 +22,46 @@ public sealed class DungeonClearConditionTests
     private static readonly CharacterId Character = new(1);
     private static readonly MazeCell Start = new(0, 0);
     private static readonly MazeCell Boss = new(1, 0);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FailedPartyFlushKeepsClearAndShopClosedUntilRetry(bool condition) => TestGameplay.RunAsync(async () =>
+    {
+        var runs = TestParties.Runs();
+        var layout = condition
+            ? Layout([new(DungeonClearConditionKind.ClearMap, [10], 1)])
+            : Layout([]);
+        var run = Enter(runs, layout, condition ? Start : Boss);
+        var buffer = new FailingFlush();
+        var service = new DungeonClearDomainService(runs, new RoomCleared(true), new DungeonSettlementRuleService(),
+            TestRequired.Absent<IGuildMembershipQueryDomainService>(),
+            TestRequired.Absent<global::Dfo.Server.Abstractions.Characters.ICharacterDomainService>(),
+            TestRequired.Absent<global::Dfo.Server.Abstractions.Parties.IPartyHellInterestDomainService>(),
+            TestRequired.NoAncientGateInterest, buffer);
+        Task<DungeonClearChange?> Open() =>
+            service.TryOpenClearAsync(Account, Character, run.RunId, run.RoomVersion, default).AsTask();
+        await Assert.ThrowsAsync<IOException>(Open);
+        Assert.False(runs.Find(Character)!.ClearOpen);
+        Assert.Null(runs.Find(Character)!.SecretShop);
+        Assert.NotNull(await Open());
+        Assert.True(runs.Find(Character)!.ClearOpen);
+        Assert.Null(await Open());
+        Assert.Equal(2, buffer.Attempts);
+    });
+
+    private sealed class FailingFlush : IRoomWriteBuffer
+    {
+        internal int Attempts;
+        public ValueTask FlushRoomsAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask FlushPartyAsync(IEnumerable<CharacterId> owners, CancellationToken ct)
+        {
+            Assert.Equal(Character, Assert.Single(owners));
+            if (++Attempts == 1) throw new IOException("Test flush failure");
+            return ValueTask.CompletedTask;
+        }
+    }
 
     [Fact]
     public async Task A_destroyed_object_condition_opens_the_clear_once_and_then_holds_the_party_in_place()

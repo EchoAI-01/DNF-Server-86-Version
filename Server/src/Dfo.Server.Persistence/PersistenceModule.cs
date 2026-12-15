@@ -89,9 +89,14 @@ public sealed class PersistenceModule : IServerModule
         // puts the file in shape.
         services.TryAddSingleton(provider => new SqliteDatabase(
             databasePath, provider.GetRequiredService<IDomainTransactionAccessor>()));
-        if (bool.TryParse(configuration["Database:BufferedWrites"], out var buffered) && buffered)
-            services.TryAddSingleton<IBufferedPersistence>(provider =>
-                provider.GetRequiredService<SqliteDatabase>().EnableBuffer(provider.GetRequiredService<TimeProvider>()));
+        var rooms = bool.TryParse(configuration["Database:RoomWrites"], out var enabled) && enabled;
+        if (rooms || bool.TryParse(configuration["Database:BufferedWrites"], out var buffered) && buffered)
+        {
+            services.TryAddSingleton<SqliteWriteBuffer>(provider =>
+                provider.GetRequiredService<SqliteDatabase>().EnableBuffer(provider.GetRequiredService<TimeProvider>(), rooms));
+            services.TryAddSingleton<IBufferedPersistence>(provider => provider.GetRequiredService<SqliteWriteBuffer>());
+            if (rooms) services.TryAddSingleton<IRoomWriteBuffer>(provider => provider.GetRequiredService<SqliteWriteBuffer>());
+        }
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageProposalDomainStore, Dfo.Server.Persistence.Marriage.SqliteMarriageProposalDomainStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Characters.IMercenaryExpeditionDomainStore,
             Dfo.Server.Persistence.Characters.SqliteMercenaryExpeditionDomainStore>();

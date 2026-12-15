@@ -258,7 +258,45 @@ public sealed class GameplayOwnershipTests
     }
 
     [Fact]
-    public async Task OnlyOneCombatWriterCanRunAndCancelledInputDoesNotStrandTheNextJob()
+    public async Task RoomKillsOverlapAcrossRunsButNeverPassThePreviousKillOrPickupInOneRun()
+    {
+        await using var executor = new GameplayExecutor(new RecordingExecutionLogger<GameplayExecutor>(),
+            Layout with { RoomWrites = true });
+        var world = World(executor.Ownership);
+        var batch = world.Begin(true);
+        Enter(batch, Alice, First);
+        Enter(batch, Bob, Second);
+        Enter(batch, Carl, First);
+        batch.Publish();
+        var entered = Signal();
+        var release = Signal();
+        var writer = Run(executor, Alice, GameplayAccess.RoomKill, async _ =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ExecutionTest.Patience);
+        });
+        await entered.Task.WaitAsync(ExecutionTest.Patience);
+        var same = Run(executor, Carl, GameplayAccess.RoomKill, _ => ValueTask.CompletedTask);
+        try
+        {
+            await Run(executor, Bob, GameplayAccess.RoomKill, _ => ValueTask.CompletedTask)
+                .WaitAsync(ExecutionTest.Patience);
+            Assert.False(same.IsCompleted);
+            var pickup = Run(executor, Bob, GameplayAccess.CombatWrite, _ =>
+            {
+                Assert.True(release.Task.IsCompleted);
+                return ValueTask.CompletedTask;
+            });
+            release.SetResult();
+            await Task.WhenAll(writer, same, pickup).WaitAsync(ExecutionTest.Patience);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Theory]
+    [InlineData(GameplayAccess.CombatWrite)]
+    [InlineData(GameplayAccess.RoomKill)]
+    public async Task OnlyOneCombatWriterCanRunAndCancelledInputDoesNotStrandTheNextJob(GameplayAccess access)
     {
         await using var executor = Start();
         var world = World(executor.Ownership);
@@ -268,15 +306,15 @@ public sealed class GameplayOwnershipTests
         batch.Publish();
         var entered = Signal();
         var release = Signal();
-        var writer = Run(executor, Alice, GameplayAccess.CombatWrite, async _ =>
+        var writer = Run(executor, Alice, access, async _ =>
         {
             entered.SetResult();
             await release.Task.WaitAsync(ExecutionTest.Patience);
         });
         await entered.Task.WaitAsync(ExecutionTest.Patience);
         using var cancel = new CancellationTokenSource();
-        var skipped = Run(executor, Bob, GameplayAccess.CombatWrite, _ => throw new InvalidOperationException(), cancel.Token);
-        var another = Run(executor, Bob, GameplayAccess.CombatWrite, _ =>
+        var skipped = Run(executor, Bob, access, _ => throw new InvalidOperationException(), cancel.Token);
+        var another = Run(executor, Bob, access, _ =>
         {
             Assert.True(release.Task.IsCompleted);
             return ValueTask.CompletedTask;
@@ -380,6 +418,10 @@ public sealed class GameplayOwnershipTests
         }).Build();
         Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
         settings["Database:BufferedWrites"] = "false";
+        settings["Gameplay:Partitioned"] = "false";
+        settings["Database:RoomWrites"] = "true";
+        Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
+        settings["Gameplay:Partitioned"] = "true";
         settings["Gameplay:RoomWorkers"] = "0";
         Assert.Throws<InvalidOperationException>(() => WorkerLayout.Configure(new ServiceCollection(), settings));
     }

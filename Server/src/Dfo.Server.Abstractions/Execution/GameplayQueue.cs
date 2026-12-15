@@ -3,7 +3,7 @@ using Dfo.Server.Data.Networking;
 namespace Dfo.Server.Abstractions.Execution;
 
 /// <summary>Only explicitly reviewed operations may overlap. Routing always comes from the current session.</summary>
-public enum GameplayAccess { Exclusive, TownStep, RoomReady, CombatWrite, ReturnConfirmation }
+public enum GameplayAccess { Exclusive, TownStep, RoomReady, CombatWrite, ReturnConfirmation, RoomKill }
 
 public readonly record struct GameplayShardKey(string? Scope)
 {

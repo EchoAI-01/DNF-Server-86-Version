@@ -172,7 +172,9 @@ internal sealed partial class GameMonsterDeathCommandHandler : ICommandHandler<G
             return;
         }
         var settled = await SettleDeathAsync(execution, new(reporter, participants,
-            run.RunId, run.RoomVersion, message.ActorSequence), captured, ct).ConfigureAwait(false);
+            run.RunId, run.RoomVersion, message.ActorSequence), captured,
+            run.Layout.Mode.Kind == DungeonRunKind.Ordinary && run.Layout.Mode.Capabilities.QuotaFamily is null
+                && !run.IsBossRoom && !run.Layout.ClearsOnConditions && !run.ClearOpen, ct).ConfigureAwait(false);
         if (settled.Death?.Change is not { } change)
         {
             if (logger.IsEnabled(LogLevel.Debug))
@@ -269,10 +271,11 @@ internal sealed partial class GameMonsterDeathCommandHandler : ICommandHandler<G
     private IReadOnlyList<SelectedSessionIdentity> FindRecipients(SelectedSessionIdentity reporter, DungeonRunId id) =>
         DungeonPartyRecipients.FindCurrent(parties, sessions, runs, registry, reporter, id);
     private ValueTask<MonsterDeathSettlementResult> SettleDeathAsync(CommandExecutionContext execution,
-        MonsterDeathSettlementRequest request, IReadOnlyList<SelectedSessionRecipient> captured, CancellationToken ct) =>
+        MonsterDeathSettlementRequest request, IReadOnlyList<SelectedSessionRecipient> captured, bool mayBuffer, CancellationToken ct) =>
         workUnits.WriteAsync(execution, new("settle-monster-death", captured,
             Footprint: CommandFootprintMode.DeclaredNonRequest, FootprintOwners: request.Participants)
-            { WriteIntent = Dfo.Server.Abstractions.Persistence.WriteIntent.MonsterKill },
+            { WriteIntent = mayBuffer ? Dfo.Server.Abstractions.Persistence.WriteIntent.MonsterKill
+                : Dfo.Server.Abstractions.Persistence.WriteIntent.Durable },
             (unit, token) => deaths.SettleAsync(request, unit.Footprint, token), ct);
     private ValueTask<int> ProjectClearAsync(SelectedSessionIdentity reporter, DungeonClearChange clear, CancellationToken ct) =>
         DungeonClearCommandProjection.DeliverAsync(sessions, runs, FindRecipients(reporter, clear.RunId), quests, outbox,
