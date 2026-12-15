@@ -306,15 +306,15 @@ public sealed class GameFinishQuestCommandHandler(
 
         frames.Add(new AvailableQuestListMessage(
             outcome.NewLevel, result.World.Content.AvailableQuests));
+        if (outcome.QuestProgress is { } progress)
+        {
+            frames.Add(QuestProgressMessage(progress));
+        }
+
         if (outcome.DailyChallenge)
         {
             frames.Add(new QuestVisibilityMessage(result.CharacterEntry.Quests.VisibilityFlags));
             frames.Add(new DailyChallengeStateMessage(result.CharacterEntry.Progression));
-        }
-
-        if (outcome.QuestProgress is { } progress)
-        {
-            frames.Add(QuestProgressMessage(progress));
         }
 
         if (outcome.GrowType is not null) frames.AddRange(await HousingCurrentProjection.ReadAsync(housing, session, cancellationToken).ConfigureAwait(false));

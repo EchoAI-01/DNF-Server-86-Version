@@ -117,6 +117,15 @@ internal static class SupplementalSynchronizationCodec
             accountInventory.Cargo.EquipmentLocks));
     }
 
+    /// <summary>Empty-slot sentinel for NOTI 0x023F when no quests are active.</summary>
+    /// <remarks>
+    /// A21's NOTI 0x023F handler (RVA 0x00D62440) clears active quests first, skips entries whose
+    /// quest id is 0xFFFF (RVA 0x00D62493), and when count == 0 calls 0x00E6B720 (RVA 0x00D624BE)
+    /// to clear the client's cleared-quest hash map (manager+0xB0), hiding all quest-gated dungeons
+    /// until relogin. Writing one vacant 0xFFFF slot clears active quests while keeping cleared quests.
+    /// </remarks>
+    internal const ushort VacantQuestSlotId = ushort.MaxValue;
+
     public static IReadOnlyList<GameMessagePayload> EncodeAcceptedQuests(
         IReadOnlyList<AcceptedQuestProgressState>? quests)
     {
@@ -124,11 +133,20 @@ internal static class SupplementalSynchronizationCodec
             return [];
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write(checked((uint)quests.Count));
-        foreach (var quest in quests)
+        if (quests.Count == 0)
         {
-            writer.Write(quest.QuestId);
-            writer.Write(quest.TriggerValue);
+            writer.Write(1u);
+            writer.Write(VacantQuestSlotId);
+            writer.Write(0u);
+        }
+        else
+        {
+            writer.Write(checked((uint)quests.Count));
+            foreach (var quest in quests)
+            {
+                writer.Write(quest.QuestId);
+                writer.Write(quest.TriggerValue);
+            }
         }
         return [Payload(0x023F, stream.ToArray())];
     }

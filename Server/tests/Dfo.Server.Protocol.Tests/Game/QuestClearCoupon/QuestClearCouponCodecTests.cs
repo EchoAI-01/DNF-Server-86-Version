@@ -132,8 +132,8 @@ public sealed class QuestClearCouponCodecTests
         flags[1016] = 1;
         var following = new IServerNetworkMessage[]
         {
-            new QuestVisibilityMessage(flags),
             new AcceptedQuestProgressMessage([new AcceptedQuestProgressState(101, 0)]),
+            new QuestVisibilityMessage(flags),
             new AvailableQuestListMessage(2, AvailableQuestEntryState.Empty),
         };
         var completed = new OpeningCompleted(receipt, [new QuestClearCouponResponse(true, 69, 0)],
@@ -145,11 +145,11 @@ public sealed class QuestClearCouponCodecTests
             completed, CancellationToken.None);
         Assert.Equal([
             typeof(QuestClearCouponResponse), typeof(InventoryDeltaMessage),
-            typeof(QuestVisibilityMessage), typeof(AcceptedQuestProgressMessage),
+            typeof(AcceptedQuestProgressMessage), typeof(QuestVisibilityMessage),
             typeof(AvailableQuestListMessage),
         ], messages.Select(message => message.GetType()));
         Assert.Equal(69, Assert.Single(Assert.IsType<InventoryDeltaMessage>(messages[1]).Items).SlotIndex);
-        Assert.Equal(1, Assert.IsType<QuestVisibilityMessage>(messages[2]).Flags[1016]);
+        Assert.Equal(1, Assert.IsType<QuestVisibilityMessage>(messages[3]).Flags[1016]);
 
         Assert.Empty(await delivery.ComposeAsync(
             new NotificationRecipient(new CharacterId(999), session.ConnectionId), completed,
@@ -163,19 +163,33 @@ public sealed class QuestClearCouponCodecTests
     }
 
     [Fact]
-    public void Committed_quest_log_projects_full_flags_and_carried_progress_in_slot_order()
+    public void Committed_quest_log_projects_carried_progress_before_full_flags_in_slot_order()
     {
         var messages = QuestClearCouponProjection.FromLog(
             [new ClearedQuest(1016, 1), new ClearedQuest(1776, 2)],
             [new CarriedQuest(3, 2000, 12), new CarriedQuest(1, 101, 5)]);
-        var flags = Assert.IsType<QuestVisibilityMessage>(messages[0]).Flags;
+        Assert.Equal([new AcceptedQuestProgressState(101, 5),
+            new AcceptedQuestProgressState(2000, 12)],
+            Assert.IsType<AcceptedQuestProgressMessage>(messages[0]).Quests);
+        var flags = Assert.IsType<QuestVisibilityMessage>(messages[1]).Flags;
         Assert.Equal(30_000, flags.Length);
         Assert.Equal(1, flags[1016]);
         Assert.Equal(2, flags[1776]);
         Assert.Equal(0, flags[101]);
-        Assert.Equal([new AcceptedQuestProgressState(101, 5),
-            new AcceptedQuestProgressState(2000, 12)],
-            Assert.IsType<AcceptedQuestProgressMessage>(messages[1]).Quests);
+    }
+
+    [Fact]
+    public void Committed_empty_quest_log_projects_vacant_slot_before_cleared_flags()
+    {
+        var messages = QuestClearCouponProjection.FromLog(
+            [new ClearedQuest(1856, 1)],
+            []);
+        var accepted = Assert.IsType<AcceptedQuestProgressMessage>(messages[0]);
+        Assert.Empty(accepted.Quests);
+        var payload = Assert.Single(accepted.EncodePayloads());
+        Assert.Equal((ushort)0x023F, payload.Type);
+        Assert.Equal(new byte[] { 1, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0 }, payload.Body.ToArray());
+        Assert.Equal(1, Assert.IsType<QuestVisibilityMessage>(messages[1]).Flags[1856]);
     }
 
 }
