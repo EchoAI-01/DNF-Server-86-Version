@@ -34,14 +34,6 @@ internal sealed record TownAreaAdmission(
     TownAreaMembershipChange Change,
     PartyDirectoryScope? PreviousScope);
 
-/// <summary>A committed departure whose roster and party projections are still pending.</summary>
-public sealed record TownAreaDeparture(
-    SelectedSessionIdentity Session,
-    TownAreaMembershipChange Change,
-    TownAreaKey PreviousArea,
-    bool SharedTownPresence,
-    PartyDirectoryScope? PreviousScope);
-
 /// <summary>The area boundary that commits town membership changes and projects their latest state.</summary>
 /// <remarks>
 /// Every delivery re-reads the destination area's current snapshot, so it only ever draws the

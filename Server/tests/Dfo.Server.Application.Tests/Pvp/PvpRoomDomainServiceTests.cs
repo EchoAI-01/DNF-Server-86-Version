@@ -45,7 +45,7 @@ public sealed class PvpRoomDomainServiceTests
         Assert.DoesNotContain(owner.CharacterId, f.Town.InTown);
         Assert.Equal([TownAreaDepartureReason.PvpRoom], f.Town.DepartureReasons);
         Assert.True(outcome.Town.Applied);
-        Assert.Equal(owner, Assert.Single(outcome.Town.Departures).Session);
+        Assert.Equal(owner, Assert.Single(outcome.Town.Departures).Previous.Session);
         Assert.Equal(0, f.Wake.Count);
     }
 
@@ -63,7 +63,7 @@ public sealed class PvpRoomDomainServiceTests
         Assert.Equal(1, outcome.After!.SeatOf(guest.CharacterId));
         Assert.Equal(2, outcome.After.Version);
         Assert.DoesNotContain(guest.CharacterId, f.Town.InTown);
-        Assert.Equal(guest, Assert.Single(outcome.Town.Departures).Session);
+        Assert.Equal(guest, Assert.Single(outcome.Town.Departures).Previous.Session);
         Assert.Equal(room.Id, f.Rooms.FindSeated(guest.CharacterId)!.Id);
     }
 
