@@ -81,7 +81,8 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 var slot = reader.GetInt32(SlotRowWidth);
-                if (slot < 0 || reader.IsDBNull(0)) throw new InvalidDataException("An occupied slot names no item.");
+                if (slot < 0) throw new InvalidDataException("An occupied slot names no item.");
+                if (reader.IsDBNull(0)) throw new InvalidDataException($"Item slot {container}/{slot} references missing item row {reader.GetInt64(SlotRowWidth + 1)}.");
                 held.Add((slot, Decode(reader, container, slot).Snapshot));
             }
             return held;
@@ -203,7 +204,8 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
             command.Parameters.AddWithValue("@count", PhysicalCount(next));
             command.Parameters.AddWithValue("@id", next.IsPile ? next.ItemId : row.Uid);
             command.Parameters.AddWithValue("@uid", row.Uid);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
+                throw new InvalidDataException("Item does not have exactly one position.");
             if (next.ItemId != row.Snapshot.ItemId || next.Count != row.Snapshot.Count)
                 await ContentsChangedAsync(reference.ContainerId, ct, row.Snapshot.ItemId, next.ItemId).ConfigureAwait(false);
             var result = Reference(reference.ContainerId, reference.StorageSlotIndex, next);
@@ -274,7 +276,9 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
             {
                 BindPlace(command, place); command.Parameters.AddWithValue("@slot", slot);
                 await using var r = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-                return await r.ReadAsync(token).ConfigureAwait(false) ? Decode(r, container, slot) : ((long, ItemSnapshot)?)null;
+                if (!await r.ReadAsync(token).ConfigureAwait(false)) return ((long, ItemSnapshot)?)null;
+                if (r.IsDBNull(0)) throw new InvalidDataException($"Item slot {container}/{slot} references missing item row {r.GetInt64(SlotRowWidth)}.");
+                return Decode(r, container, slot);
             }, ct).ConfigureAwait(false);
     }
 
@@ -285,12 +289,12 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
         (place.Scope == "account" ? SqliteOwner.Account(place.Owner) : SqliteOwner.Character(place.Owner)).With(place.List);
 
     private const string ReadSlotStatement = $"""
-        SELECT {SlotRowColumns}
-        FROM item_slots s JOIN items i ON i.item_uid=s.core_uid
+        SELECT {SlotRowColumns},s.core_uid
+        FROM item_slots s LEFT JOIN items i ON i.item_uid=s.core_uid
         WHERE s.owner_scope=@scope AND s.owner_id=@owner AND s.list_type=@list AND s.slot_index=@slot
         """;
     private const string ReadContainerStatement = $"""
-        SELECT {SlotRowColumns},s.slot_index
+        SELECT {SlotRowColumns},s.slot_index,s.core_uid
         FROM item_slots s LEFT JOIN items i ON i.item_uid=s.core_uid
         WHERE s.owner_scope=@scope AND s.owner_id=@owner AND s.list_type=@list
         ORDER BY s.slot_index

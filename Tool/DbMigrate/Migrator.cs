@@ -132,6 +132,7 @@ public static class Migrator
             [105] = connection => CharacterDatabaseSchema.DeclareLetheSkillSnapshots(connection, null),
             [106] = connection => CharacterDatabaseSchema.DeclareAccountCeraPurchaseGroups(connection, null),
             [107] = connection => CharacterDatabaseSchema.DeclarePotionBuffs(connection, null),
+            [108] = ItemSlotForeignKeyUpgrade.Apply,
         };
 
     private static void UpgradeCharacterPurchaseRestrictions(SqliteConnection connection)
