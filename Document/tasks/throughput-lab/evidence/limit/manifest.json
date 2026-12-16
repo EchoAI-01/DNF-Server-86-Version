@@ -1,0 +1,51 @@
+{
+  "server": "d9aac9c354ec7691389d87522bc4cb1f3fa940b6",
+  "benchmark": "832251a53f60b7f48b26df6ae42d5c27f67f2c6d",
+  "pvf": "8b77c5688b92df31c46942b59ed9d6d5dbb545476960bf8e27f3566aa3a17345",
+  "python": "3.12.14",
+  "overlays": {
+    "Client": "d65ddfaa46087bc46fe43f5137ffbaa93c26b7ab09dc5507dc24cd9b0d3705df",
+    "Tempo": "8ebd29e16676f11ae9b5852805624413e7cafdc4b131c4820c78a029da7f76dc",
+    "Link": "20a7f8fb4626abc06d568f05662b5b9d4947898832db91695a56a0a0805259d1",
+    "ReadPool": "aba94329ebc86243ebfb3207cfdb87eb999b5c26700482f85003c81f6c9a1119",
+    "JointBank": "fb334f92e6a52a55e28333aed6089a5d0f70416f0811c042604deefeb8136dbf",
+    "Packed": "72a432dee1a39fe6b793f928f8433d373f204eb1385044d6a97d300753e763d9",
+    "Island": "fce1f6cd0b1c1277d161fd18dfc1fa5381ebc74e8915f230d9a4fe802cc234e1",
+    "DailyPanel": "d32d68f952309560d9150e995abb290d69c36994211b50075625fd54647a159a",
+    "NativePacked": "6d0b622dbd9fb8d5e72d8cf8ca18d9ba300ec027b1545b3455067ecd5b206cf9",
+    "OfferScan": "6aa9ca8075d3f445c3e6892a04990aaf50c79b0b2fe7bc9a89bbb562eed0d4b4",
+    "RunView": "9c79803bc67719184ab067c964dabb509b5d0c52625972241027fb4c9a9e65af"
+  },
+  "assemblies": {
+    "Raw": {
+      "Dfo.Server.Protocol.dll": "01166bc1961e73287776f70ee6ce0cc6d32c1b326013ef6e86887da8f87ac107",
+      "Dfo.Server.Application.dll": "10996a63a13f27c19bd2ddc418169ff342e31f365b8908564c80e010ff3238d8",
+      "Dfo.Server.Persistence.dll": "22abd86eb20b05aa36e9703974136b8ba759317ad14d01b36e134d219cd13317",
+      "Dfo.Server.Data.dll": "31cbd3d885c1ac8d5b89ad89e7f700a26304278aaf13241b567a9eee653346ba",
+      "Dfo.Server.Abstractions.dll": "350567d9cfeea7eca6cd4c3f99356a8b7668f8f342574e4367aae82c95ec9221",
+      "Dfo.Server.Networking.dll": "4c89ee5852c80ba71b0ecc29f20dbeaa170d16b2ed0fb548098380a45d974b4d",
+      "Dfo.Pvf.dll": "4ed9b3edda49804545224ce32de2e80e3a8e3fd06e924b8bfbf1c4c85f317c61",
+      "Dfo.Server.Host.dll": "5447966b00d62d9fbd6440bd7effca2f9bbfd2da1c4d4fb08fd66765947edec8",
+      "Dfo.Server.Telemetry.dll": "81d6e60275fb963297445fbb1115422e4636dcce03582f0abf3e558602539cb8",
+      "Dfo.Server.GmWeb.dll": "98bc73911650990958c63237698efdcc5ab9ae5e204ceeaf8b074a5f49addb1c",
+      "Dfo.Server.HttpApi.dll": "af7345b4feb668f8abe46536d1712998515c685939e76c6e94f3c73914345807",
+      "Dfo.Server.Infrastructure.dll": "bb1bf2253b4277de89cc02018c73d59cb0fab595eeee37e0aa939f92a75194da",
+      "Dfo.Server.GameServer.dll": "c19375824f7035c69374dc766356915543f6c05e3b83d742ba2fe31b4692cfa3"
+    },
+    "Field": {
+      "Dfo.Server.Persistence.dll": "0b3c4642f72e14b5411ea6a69dea4479169f61985c3a549e3fb227df22ea7a39",
+      "Dfo.Server.Infrastructure.dll": "245b1fd05ade912b0ab96e109f6f29384d9b486ee83d3bc6456f38c6c0a643ed",
+      "Dfo.Server.Protocol.dll": "3560a91f3874a166ee4a0546d212e9f9baeb67a926c9bf9fa2f90f5c1a95fbab",
+      "Dfo.Pvf.dll": "579c67f12a29cef70b4ef6406ffcbe7983a3ea51926d3577cd38064bc851bde7",
+      "Dfo.Server.Telemetry.dll": "78ff991965a4ad1c4af621610505817743102cd305ac742187aa51662d593db3",
+      "Dfo.Server.Networking.dll": "969e591fc28ea5571474a482796270f9a78b795c778a1fd8cd2db94369383f03",
+      "Dfo.Server.Application.dll": "a12cb11af9356562c2c34e10549fd19919d92a4469a3e66e929e083d5f3cc395",
+      "Dfo.Server.Data.dll": "a12e3bb80e7f535aad86f40707e680077516615a0b0a534f987d630d965dcf3e",
+      "Dfo.Server.Host.dll": "a9717ad6c97886e2c47031ecc9362602dbdecb245107b57e264648eead5835dd",
+      "Dfo.Server.GameServer.dll": "b8a68e6c4ce381bdd3f8b768bb8f4aed1f0199071398e5f0fa58f4e051cc2a37",
+      "Dfo.Server.Abstractions.dll": "b8c6d83eeebf7cc88a42a6e7c820b5a63b4c1f95571fe332cf7bd2636be74569",
+      "Dfo.Server.HttpApi.dll": "cbe04177d74de868c0a76f6e0a40f87ee4347f7362f540014435627d0a134f7f",
+      "Dfo.Server.GmWeb.dll": "ff84c954b7e4d925cc6a2612e1eaafa88825bc27034fdffb817b1c7a9490404b"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+series,arm,name,killActors,credited,kills,killMismatch,wrongTarget,active,eligible,pending1,pending2,mismatch,deliveryCount,delivery95
+Goods,Pulse,GoodsPulse1,128,128,128,0,0,512,382,66,64,0,2899,426
+Goods,Field,GoodsField1,128,128,128,0,0,512,396,49,67,0,2918,5

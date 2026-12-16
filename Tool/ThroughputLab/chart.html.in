@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>服务器对照实验</title>
+<style>
+:root{color-scheme:light dark;--ink:var(--foreground,CanvasText);--line:var(--border,color-mix(in srgb,CanvasText 15%,transparent));--sub:var(--muted-foreground,color-mix(in srgb,CanvasText 65%,Canvas));--ok:var(--chart-2,light-dark(oklch(48% .12 175),oklch(80% .13 170)));--warn:var(--warning,light-dark(oklch(55% .15 57),oklch(78% .14 58)));--bar:var(--chart-1,light-dark(oklch(52% .15 250),oklch(77% .13 240)))}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font:14px/1.5 var(--font-sans,system-ui,sans-serif);font-variant-numeric:tabular-nums}main{max-width:900px;margin:auto}
+header,.labels,.line,.suffix,.title{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{flex-wrap:wrap;gap:8px}
+label{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sub)}
+select{min-width:0;font:inherit;font-weight:550;font-size:13px;color:var(--ink);padding:6px 8px;background:var(--card,Canvas);border:1px solid var(--line);border-radius:var(--radius,8px)}
+select:focus-visible{outline:2px solid var(--ring,var(--bar))}
+p,footer,.labels,.suffix{font-size:12px;color:var(--sub)}p{margin:9px 0}.labels{padding:10px 0 6px;border-bottom:1px solid var(--line)}
+.line{display:grid;grid-template-columns:154px minmax(42px,1fr) 80px 74px;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.name{font-size:13px;overflow-wrap:anywhere}.meter{position:relative;min-width:0;align-self:center}
+.track{height:10px;border-radius:3px;background:color-mix(in srgb,var(--ink) 6%,transparent);overflow:hidden}
+.fill{height:10px;border-radius:3px;background:var(--bar)}
+.best .fill{background:var(--ok)}.best strong{color:var(--ok)}
+.range{display:block;height:15px;font-size:10.5px;color:var(--sub);margin-top:2px;white-space:nowrap}
+.value{text-align:right}.value strong{font-size:15px;font-weight:650}.rate{font-size:13px;text-align:right}
+.hint{color:var(--warn)}.fine{font-size:11px;color:var(--sub);font-weight:400;display:block}
+.barTitle{font-weight:600;font-size:14px}.suffix{margin:12px 0 4px;flex-wrap:wrap;gap:4px}
+footer{margin-top:6px}.context{font-size:12px;color:var(--sub)}
+@media(max-width:520px){header{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{display:block;min-width:0}select{display:block;margin-top:4px;width:100%}.line{grid-template-columns:minmax(0,1fr) 71px 65px;gap:2px 7px;padding:8px 0}.line .meter{grid-column:1/-1;grid-row:2}.name{font-size:12px}.fine{display:inline;margin-left:4px}.range{display:inline;font-size:10px}.track{height:7px;margin-top:3px}.fill{height:7px}.rate .fine{display:none}.value strong{font-size:14px}.labels{padding-top:5px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<label>负载<select id="scenario"></select></label>
+<label>观察指标<select id="metric"></select></label>
+</header>
+<p id="info"></p>
+<div class="labels"><span class="barTitle" id="metricName"></span><span>中位数　　通关率</span></div>
+<section id="rows" aria-live="polite"></section>
+<div class="suffix"><span id="guide"></span><span>条下数字为各轮最小值至最大值</span></div>
+<footer id="description"></footer>
+<footer>同机模拟客户端。分区和账号固定绑定，跨分区资产流转未验收。通关率按窗口内完成的人次计算。</footer>
+</main>
+<script id="data" type="application/json">__PAYLOAD__</script>
+<script>
+const ds=JSON.parse(document.getElementById('data').textContent), el=id=>document.getElementById(id);
+const fmt=(x,p=1)=>x.toLocaleString('zh-CN',{maximumFractionDigits:p});
+const make=(cls,txt,tag='div')=>{let d=document.createElement(tag);d.className=cls;if(txt!==undefined)d.textContent=txt;return d};
+ds.series.forEach((s,i)=>el('scenario').add(new Option(s.name,i)));
+ds.metrics.forEach((m,i)=>el('metric').add(new Option(m[1],i)));
+function render(){
+ const s=ds.series[+el('scenario').value],idx=+el('metric').value,m=ds.metrics[idx];
+ el('info').textContent=s.info; el('metricName').textContent=m[1]+'（'+m[2]+'）';
+ el('description').textContent=m[4];
+ const vals=s.rows.map(r=>r.values[idx]?.[0]).filter(n=>Number.isFinite(n));
+ const best=(m[3]?Math.max:Math.min)(...vals),max=Math.max(...vals,0);
+ let rows=el('rows'); rows.replaceChildren();
+ let warning=false;
+ for(const r of s.rows){
+   const measure=r.values[idx],v=measure?.[0],winner=v===best&&vals.length>1;
+   const line=make('line'+(winner?' best':'')), name=make('name',r.label);
+   name.append(make('fine',r.n+' 轮'+(r.pressure?' *':''),'span'));
+   warning=warning||r.pressure>0;
+   const meter=make('meter'), track=make('track'),fill=make('fill');
+   fill.style.width=(max>0&&measure?100*v/max:0)+'%';track.append(fill);meter.append(track);
+   const range=measure?(r.n>1?fmt(measure[1])+' – '+fmt(measure[2]):'单轮'):'无观测值';
+   meter.append(make('range',range,'span'));
+   const value=make('value');value.append(make('',measure?fmt(v,v<10?2:1):'—','strong'));
+   const done=make('rate'+(r.complete?'':' hint'),fmt(r.done,2)+'%');
+   done.append(make('fine',r.complete?'每轮满额':'有缺口','span'));
+   line.append(name,meter,value,done);rows.append(line);
+ }
+ el('guide').textContent=(m[3]?'越高越好':'越低越好')+(warning?'　* 出现系统换页':'');
+}
+el('scenario').onchange=el('metric').onchange=render;render();
+</script>
+</body></html>

@@ -1,0 +1,5 @@
+series,arm,name,killActors,credited,kills,killMismatch,wrongTarget,active,eligible,pending1,pending2,mismatch,deliveryCount,delivery95
+SharedMaterial,F1,SharedMaterialF11,16,16,16,0,0,64,48,7,9,0,337,6
+SharedMaterial,Pulse,SharedMaterialPulse1,16,16,16,0,0,64,46,10,8,0,344,3
+SharedMaterial,Harbor,SharedMaterialHarbor1,16,16,16,0,0,64,50,6,8,0,362,3
+SharedMaterial,Field,SharedMaterialField1,16,16,16,0,0,64,45,10,9,0,327,2

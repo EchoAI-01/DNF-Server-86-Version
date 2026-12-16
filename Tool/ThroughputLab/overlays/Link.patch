@@ -1,0 +1,1728 @@
+diff --git a/Server/src/Dfo.Server.Abstractions/Execution/GameplayOutbound.cs b/Server/src/Dfo.Server.Abstractions/Execution/GameplayOutbound.cs
+--- a/Server/src/Dfo.Server.Abstractions/Execution/GameplayOutbound.cs
++++ b/Server/src/Dfo.Server.Abstractions/Execution/GameplayOutbound.cs
+@@ -113,7 +113,19 @@
+         if (frames.IsEmpty)
+             throw new ArgumentException("An outbound batch needs its encoded frames.", nameof(frames));
+         ValidateOrder(order);
+-        return new OutboundEntry(connection, copy, frames.ToArray(), delivery, order, isClose: false);
++        IReadOnlyList<IServerNetworkMessage> owned = messages is BroadcastMessages ? messages : copy;
++        return new OutboundEntry(connection, owned, frames.ToArray(), delivery, order, isClose: false);
++    }
++
++    // The first entry already copied the encoder buffer. BroadcastMessages owns the
++    // immutable message list. No endpoint switch, delivery change, close or ordering.
++    public OutboundEntry ForObserver(NetworkConnectionContext target)
++    {
++        ArgumentNullException.ThrowIfNull(target);
++        if (Messages is not BroadcastMessages || IsClose || Order is not null
++            || Delivery != OutboundDelivery.Required || target.EndpointKind != Connection.EndpointKind)
++            throw new InvalidOperationException("Only a uniform broadcast can be shared.");
++        return new(target, Messages, Frames, Delivery, null, false);
+     }
+
+     /// <summary>Closes the connection after everything registered for it before this request.</summary>
+diff --git a/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs b/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs
+--- a/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs
++++ b/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs
+@@ -506,6 +506,13 @@
+
+     /// <summary>Finds one active participant view of an exact shared run.</summary>
+     DungeonRunState? Find(DungeonRunId runId);
++
++    /// <summary>Read only the membership and room stamp, without materializing the room.</summary>
++    (DungeonRunId RunId, long RoomVersion, MazeCell CurrentCell)? Locate(CharacterId member) =>
++        Find(member) is { } run ? (run.RunId, run.RoomVersion, run.CurrentCell) : null;
++
++    /// <summary>Returns no key for a run without an active participant.</summary>
++    PartyKey? ActivePartyOf(DungeonRunId runId) => Find(runId)?.PartyKey;
+ }
+
+ /// <summary>Starts a party's run, follows its members through loading, and moves the run between rooms.</summary>
+diff --git a/Server/src/Dfo.Server.Application/ApplicationModule.cs b/Server/src/Dfo.Server.Application/ApplicationModule.cs
+--- a/Server/src/Dfo.Server.Application/ApplicationModule.cs
++++ b/Server/src/Dfo.Server.Application/ApplicationModule.cs
+@@ -212,7 +212,8 @@
+         services.AddDomainEvent<AntonRaidCombatChanged>("raid.anton-combat", 1);
+         services.AddDomainEvent<AntonRaidPhaseConcluded>("raid.anton-phase-concluded", 1);
+         services.AddDomainSubscriber<DungeonParticipantLeft, AntonRaidDomainService>("raid.anton-departure",
+-            Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
++            Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable,
++            interest: Dfo.Server.Application.World.LeaveInterests.For(Dfo.Server.Abstractions.World.DungeonRunKind.AntonRaid));
+         services.AddCommandDispatching();
+         services.TryAddEnumerable(ServiceDescriptor.Singleton<Dfo.Server.Application.Commands.INetworkConnectionLifecycleHandler, LoginSessionConnectionObserver>());
+         services.AddHttpOperationCommands();
+diff --git a/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs b/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs
+--- a/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs
++++ b/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs
+@@ -210,6 +210,8 @@
+     {
+         internal abstract Dfo.Server.Data.Networking.NetworkConnectionContext? Source { get; }
+         internal abstract Guid ProjectionRun { get; }
++        internal abstract bool IsDelivery { get; }
++        internal abstract long QueuedTick { get; }
+         internal abstract GameplayAccess Access { get; }
+         internal GameplayOwner? Ticket;
+         internal bool Exclusive, Stale, Returning;
+@@ -237,6 +239,8 @@
+         internal override Guid ProjectionRun => work.Source is null && work.Chain.Source == GameplayCallSource.Timer
+             ? work.Key.ProjectionRun : Guid.Empty;
+         internal override GameplayAccess Access => work.Key.Access;
++        internal override long QueuedTick => enqueuedAt;
++        internal override bool IsDelivery => work.Source is null && work.Chain.Source == GameplayCallSource.Event;
+         private const int Pending = 0;
+         private const int Running = 1;
+         private const int Cancelled = 2;
+diff --git a/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs b/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs
+--- a/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs
++++ b/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs
+@@ -128,6 +128,11 @@
+             var consumers = lanes.Select(lane => layout.Fixed ? ConsumeFixedAsync(lane) : ConsumeLaneAsync(lane)).ToArray();
+             try
+             {
++                if (layout.Fixed && layout.Model != OwnerModel.Legacy && admissionWidth > 0)
++                {
++                    await AdmitWindowsAsync(input).ConfigureAwait(false);
++                    return;
++                }
+                 await foreach (var job in input.ReadAllAsync().ConfigureAwait(false))
+                 {
+                     admitting = job;
+@@ -202,6 +207,161 @@
+             }
+         }
+
++        private static readonly int admissionWidth =
++            int.TryParse(Environment.GetEnvironmentVariable("LAB_ADMISSION"), out var n) ? Math.Clamp(n, 0, 512) : 0;
++        private static readonly int callsPerDelivery =
++            int.TryParse(Environment.GetEnvironmentVariable("LAB_RATIO"), out var n) ? Math.Clamp(n, 0, 256) : 2;
++
++        // Only the input reader chooses the next reservation. A delivery may precede
++        // unreserved input, never work that already owns a lane, a run or a handoff.
++        // Ordinary connections stay FIFO. No additional commands per subscription.
++        // Experiment: reserve a proportional share of *unrouted* slots for visual feedback
++        // while spreading the long initial publications. A single connection never changes
++        // FIFO until its backlog has been routed. Owner fences still apply at Route().
++        private static int Weight(string key) => int.TryParse(Environment.GetEnvironmentVariable(key),
++            out var value) ? Math.Clamp(value, 0, 1024) : 0;
++        private static readonly int motionGap = Weight("LAB_MOTION_GAP");
++        private static readonly int selectionGap = Weight("LAB_ENTRY_GAP");
++        private static readonly int combatGain = Weight("LAB_FIGHT_FACTOR");
++        private static readonly int visualGain = Weight("LAB_VISUAL_FACTOR");
++        private static readonly int entryGain = Weight("LAB_ENTRY_FACTOR");
++        private static readonly long biasTicks = System.Diagnostics.Stopwatch.Frequency * Weight("LAB_MAX_SKEW") / 1000;
++        private static readonly bool byAge = combatGain > 0 && visualGain > 0 && entryGain > 0;
++
++        private async Task AdmitWindowsAsync(ChannelReader<Job> input)
++        {
++            var normal = new Queue<Job>();
++            var deliveries = new Queue<Job>();
++            var motion = new Queue<Job>();
++            var combat = new Queue<Job>();
++            var entries = new Queue<Job>();
++            var active = new Dictionary<NetworkConnectionId, (Queue<Job> Queue, int Count)>();
++            var others = 0;
++            var ordinary = 0;
++
++            void Append(Job job)
++            {
++                if (callsPerDelivery > 0 && job.IsDelivery) { deliveries.Enqueue(job); return; }
++                if (!byAge && (motionGap | selectionGap) == 0 || job.Source is not { } connection)
++                {
++                    normal.Enqueue(job);
++                    return;
++                }
++                var id = connection.ConnectionId;
++                var (prior, size) = active.GetValueOrDefault(id);
++                var queue = prior ?? ((byAge || motionGap > 0) && job.Access == GameplayAccess.TownStep
++                    && job.Ticket is { Scene.Kind: SceneKind.Town } ? motion
++                    : (byAge || selectionGap > 0) && job.Access == GameplayAccess.SelectCharacter ? entries
++                    : byAge && job.Access is GameplayAccess.RoomKill or GameplayAccess.CombatWrite or GameplayAccess.RoomMove ? combat
++                    : normal);
++                queue.Enqueue(job);
++                active[id] = (queue, size + 1);
++            }
++
++            // Dynamic arrival mixes can defeat a fixed command quota. Preserve each
++            // connection's FIFO. Age is measured at submission, not first dequeue.
++            Queue<Job> MostUrgent()
++            {
++                var now = System.Diagnostics.Stopwatch.GetTimestamp();
++                var selected = normal;
++                long best = long.MinValue;
++                void Consider(Queue<Job> queue, int factor)
++                {
++                    if (!queue.TryPeek(out var head)) return;
++                    var waited = Math.Max(0L,now - head.QueuedTick);
++                    // A factor of 100 is neutral. Each adjustment is capped on both sides.
++                    var score = waited + Math.Clamp(waited * (factor-100) / 100, -biasTicks, biasTicks);
++                    if (score > best) { selected = queue; best = score; }
++                }
++                Consider(normal,100);
++                Consider(combat,combatGain);
++                Consider(motion,visualGain);
++                Consider(entries,entryGain);
++                return selected;
++            }
++
++            Job External()
++            {
++                // Rotation is work-conserving when there is no competing traffic.
++                var select = entries.Count > 0 && (ordinary >= selectionGap || normal.Count + motion.Count == 0);
++                var move = !select && motion.Count > 0 && (others >= motionGap || normal.Count == 0);
++                var queue = byAge ? MostUrgent() : select ? entries : move ? motion : normal;
++                var job = queue.Dequeue();
++                if ((byAge || (motionGap | selectionGap) != 0) && job.Source is { } connection)
++                {
++                    var id = connection.ConnectionId;
++                    var (held, size) = active[id];
++                    if (held != queue) throw new InvalidOperationException("A connection crossed its own turn.");
++                    if (size == 1) active.Remove(id);
++                    else active[id] = (held, size - 1);
++                }
++                ordinary = select ? 0 : Math.Min(ordinary + 1, selectionGap);
++                others = move ? 0 : Math.Min(others + 1, motionGap);
++                return job;
++            }
++            var window = new Queue<Task>();
++            var since = 0;
++            try
++            {
++                while (true)
++                {
++                    while (window.TryPeek(out var first) && first.IsCompleted) _ = window.Dequeue();
++                    if (window.Count >= admissionWidth)
++                    {
++                        await window.Dequeue().ConfigureAwait(false);
++                        continue;
++                    }
++                    while (normal.Count + deliveries.Count + motion.Count + entries.Count + combat.Count < 4096 && input.TryRead(out var next))
++                    {
++                        pending.TryAdd(next, 0);
++                        if (executor.abandoned)
++                        {
++                            pending.TryRemove(next, out _);
++                            next.Abandon(null);
++                            continue;
++                        }
++                        Append(next);
++                    }
++
++                    if (normal.Count + deliveries.Count + motion.Count + entries.Count + combat.Count == 0)
++                    {
++                        if (!await input.WaitToReadAsync().ConfigureAwait(false)) break;
++                        continue;
++                    }
++                    var dispatch = normal.Count + motion.Count + entries.Count + combat.Count == 0
++                        || (deliveries.Count != 0 && since >= callsPerDelivery);
++                    var job = dispatch ? deliveries.Dequeue() : External();
++                    since = dispatch ? 0 : Math.Min(since + 1, callsPerDelivery);
++                    if (executor.abandoned)
++                    {
++                        pending.TryRemove(job, out _);
++                        job.Abandon(null);
++                        continue;
++                    }
++                    try
++                    {
++                        Route(job);
++                        Interlocked.Increment(ref Routed);
++                        window.Enqueue(job.Finished!.Task);
++                    }
++                    catch (Exception error)
++                    {
++                        pending.TryRemove(job, out _);
++                        job.Abandon(error);
++                        throw;
++                    }
++                }
++            }
++            finally
++            {
++                foreach (var item in normal.Concat(combat).Concat(motion).Concat(entries).Concat(deliveries))
++                {
++                    pending.TryRemove(item, out _);
++                    item.Abandon(null);
++                }
++            }
++        }
++
+         private async Task ConsumeLaneAsync(Lane lane)
+         {
+             await foreach (var job in lane.Queue.Reader.ReadAllAsync().ConfigureAwait(false))
+diff --git a/Server/src/Dfo.Server.Application/Execution/Outbox/GameplayOutbox.cs b/Server/src/Dfo.Server.Application/Execution/Outbox/GameplayOutbox.cs
+--- a/Server/src/Dfo.Server.Application/Execution/Outbox/GameplayOutbox.cs
++++ b/Server/src/Dfo.Server.Application/Execution/Outbox/GameplayOutbox.cs
+@@ -173,7 +173,7 @@
+
+     private readonly ILogger logger;
+     // At most one immutable projection per job. Session validation and delivery remain per recipient.
+-    internal (NetworkEndpointKind Kind, BroadcastMessages? Messages, byte[]? Frames) LastBroadcast;
++    internal OutboundEntry? LastBroadcast;
+     private readonly List<Slot> slots = [];
+     private GameplayOutboxUnit? open;
+     private GameplayOutboxUnit? pendingSelfSettlement;
+diff --git a/Server/src/Dfo.Server.Application/Execution/Outbox/OutboxAdapters.cs b/Server/src/Dfo.Server.Application/Execution/Outbox/OutboxAdapters.cs
+--- a/Server/src/Dfo.Server.Application/Execution/Outbox/OutboxAdapters.cs
++++ b/Server/src/Dfo.Server.Application/Execution/Outbox/OutboxAdapters.cs
+@@ -104,6 +104,25 @@
+         attempt?.DemandTarget(expectedConnection);
+         ArgumentNullException.ThrowIfNull(messages);
+         cancellationToken.ThrowIfCancellationRequested();
++        if (messages is BroadcastMessages { Count: > 0 } broadcast && encoder is { ShareBroadcastFrames: true })
++        {
++            var current = outboxes.Current;
++            var last = current.LastBroadcast;
++            OutboundEntry delivery;
++            if (last is not null && ReferenceEquals(last.Messages, broadcast) &&
++                last.Connection.EndpointKind == expectedConnection.EndpointKind)
++                delivery = last.ForObserver(expectedConnection);
++            else
++            {
++                byte[] encoded;
++                try { encoded = EncodeBatch(expectedConnection, broadcast, attempt); }
++                catch (Exception error) { current.RecordRequiredEncodingFailure(expectedConnection, error); throw; }
++                delivery = current.LastBroadcast = OutboundEntry.Batch(expectedConnection, broadcast, encoded);
++            }
++            current.Register(delivery, exact, connectionOnly: false);
++            return ValueTask.FromResult(true);
++        }
++
+         IServerNetworkMessage[] batch = [.. messages];
+         if (batch.Length == 0)
+         {
+@@ -117,19 +136,7 @@
+         byte[] frames;
+         try
+         {
+-            if (messages is BroadcastMessages broadcast && encoder.ShareBroadcastFrames)
+-            {
+-                var cached = outbox.LastBroadcast;
+-                if (cached.Kind == expectedConnection.EndpointKind && cached.Frames is not null
+-                    && ReferenceEquals(broadcast, cached.Messages))
+-                    frames = cached.Frames;
+-                else
+-                {
+-                    frames = EncodeBatch(expectedConnection, batch, attempt);
+-                    outbox.LastBroadcast = (expectedConnection.EndpointKind, broadcast, frames);
+-                }
+-            }
+-            else frames = EncodeBatch(expectedConnection, batch, attempt);
++            frames = EncodeBatch(expectedConnection, batch, attempt);
+         }
+         catch (Exception error) { outbox.RecordRequiredEncodingFailure(expectedConnection, error); throw; }
+         outbox.Register(OutboundEntry.Batch(expectedConnection, batch, frames), exact, connectionOnly: false);
+diff --git a/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestRegistration.cs b/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestRegistration.cs
+--- a/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestRegistration.cs
++++ b/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestRegistration.cs
+@@ -15,7 +15,8 @@
+         services.TryAddSingleton<IMirrorAradQuestDomainService, MirrorAradQuestDomainService>();
+         services.TryAddSingleton<IMirrorDungeonQuotaDomainService, MirrorDungeonQuotaDomainService>();
+         services.AddDomainEvent<MirrorQuestChanged>("quest.mirror-changed", 1);
+-        services.AddDomainSubscriber<DungeonParticipantLeft, MirrorAradQuestDomainService>("quest.mirror-leave", DomainEventDeliveryPolicy.Reliable);
++        services.AddDomainSubscriber<DungeonParticipantLeft, MirrorAradQuestDomainService>("quest.mirror-leave", DomainEventDeliveryPolicy.Reliable,
++            interest: Dfo.Server.Application.World.LeaveInterests.For(Dfo.Server.Abstractions.World.DungeonRunKind.Mirror));
+         services.AddDomainSubscriber<MirrorQuestChanged, MirrorQuestNotificationSubscriber>("quest.mirror-notification", DomainEventDeliveryPolicy.LiveOnly,
+             x => x.CharacterId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+         return services;
+diff --git a/Server/src/Dfo.Server.Application/Quests/QuestMapClearSubscriber.cs b/Server/src/Dfo.Server.Application/Quests/QuestMapClearSubscriber.cs
+--- a/Server/src/Dfo.Server.Application/Quests/QuestMapClearSubscriber.cs
++++ b/Server/src/Dfo.Server.Application/Quests/QuestMapClearSubscriber.cs
+@@ -13,6 +13,41 @@
+
+ internal sealed class QuestMapClearRuleService : IQuestMapClearRuleService
+ {
++    internal sealed class Catalog
++    {
++        private readonly HashSet<int> maps = [];
++        private readonly HashSet<int> bossDungeons = [];
++
++        internal Catalog(IEnumerable<QuestDefinition> definitions, QuestMapClearRuleService rules)
++        {
++            foreach (var quest in definitions)
++            {
++                if (rules.TargetMapOf(quest) is { } map) maps.Add(map);
++                if (quest.ObjectiveSubType == 5 && quest.DungeonClearRequirement is { } target)
++                    bossDungeons.Add(target.DungeonId);
++            }
++        }
++
++        // Difficulty, party size, quest grade, time and trigger remain authoritative
++        // in the subscriber. An uncertain match is intentionally a positive here.
++        internal bool MayMatch(DungeonMapCleared clear) =>
++            maps.Contains(clear.MapId) || (clear.IsBossRoom && bossDungeons.Contains(clear.DungeonId));
++    }
++    private Catalog? catalog;
++    internal async ValueTask<bool> PossibleAsync(IQuestContentRuleService content,
++        DungeonMapCleared clear, CancellationToken ct)
++    {
++        if (content is not IContentReadiness { IsLoaded: true }) return true;
++        ct.ThrowIfCancellationRequested();
++        var current = Volatile.Read(ref catalog);
++        if (current is null)
++        {
++            var built = new Catalog(await content.AllAsync(ct).ConfigureAwait(false), this);
++            current = Interlocked.CompareExchange(ref catalog, built, null) ?? built;
++        }
++        return current.MayMatch(clear);
++    }
++
+     public int? TargetMapOf(QuestDefinition quest) =>
+         quest.ObjectiveTypeCode.Trim().Trim('[', ']').Equals("clear map", StringComparison.OrdinalIgnoreCase)
+         && quest.ObjectiveArguments.Count is 1 or 2 && quest.ObjectiveArguments[0] > 0
+@@ -60,12 +95,31 @@
+ {
+     private static readonly DomainEventKey<DungeonMapCleared, bool> PossibleMirror = new(clear => clear.IsMirror != false);
+
++    private static async ValueTask<bool> HasActiveQuestAsync(IServiceProvider services,
++        DungeonMapCleared clear, DateTimeOffset _, CancellationToken ct)
++    {
++        // A quest accepted after clearing cannot inherit this clear. Keep the normal reliable
++        // delivery whenever the player carries any quest or the input is from a legacy producer.
++        if (clear.IsMirror is null || clear.Participants.IsDefaultOrEmpty) return true;
++        if (services.GetRequiredService<IQuestMapClearRuleService>() is QuestMapClearRuleService rules
++            && !await rules.PossibleAsync(services.GetRequiredService<IQuestContentRuleService>(),
++                clear, ct).ConfigureAwait(false)) return false;
++        var logs = services.GetRequiredService<ICharacterQuestLogDomainService>();
++        foreach (var player in clear.Participants)
++        {
++            var log = logs.LogOf(player.AccountId, player.CharacterId);
++            var active = await log.CarriedAsync(ct).ConfigureAwait(false);
++            if (active.Any()) return true;
++        }
++        return false;
++    }
++
+     internal static void AddMapClearQuests(this IServiceCollection services)
+     {
+         services.TryAddSingleton<IQuestMapClearRuleService, QuestMapClearRuleService>();
+         services.AddDomainEvent<DungeonMapCleared>("dungeon.map-cleared", 1);
+         services.AddDomainEvent<QuestProgressChanged>("quest.progress-changed", 1);
+-        services.AddDomainSubscriber<DungeonMapCleared, QuestMapClearSubscriber>("quest.map-clear", DomainEventDeliveryPolicy.Reliable);
++        services.AddDomainSubscriber<DungeonMapCleared, QuestMapClearSubscriber>("quest.map-clear", DomainEventDeliveryPolicy.Reliable, mayDeliver: HasActiveQuestAsync);
+         services.AddDomainSubscriber<InventoryContentsChanged, SeekingQuestProgressDomainService>("quest.inventory", DomainEventDeliveryPolicy.Reliable,
+             interest: InventoryEventInterests.Materials,
+             mayDeliver: static (sp, change, _, ct) => sp.GetRequiredService<QuestEventInterests>()
+diff --git a/Server/src/Dfo.Server.Application/Users/OnlineStateRegistry.cs b/Server/src/Dfo.Server.Application/Users/OnlineStateRegistry.cs
+--- a/Server/src/Dfo.Server.Application/Users/OnlineStateRegistry.cs
++++ b/Server/src/Dfo.Server.Application/Users/OnlineStateRegistry.cs
+@@ -36,6 +36,31 @@
+     private readonly Dictionary<OnlineUserId, OnlineUser> byId = [];
+     private readonly Dictionary<NetworkConnectionId, OnlineUserId> byConnection = [];
+     private readonly Dictionary<AccountId, Selection> selections = [];
++    // All indexes point into the same Selection objects under sync. Keep revoked sessions
++    // until exact release. Connection lookup must still flag duplicate bindings.
++    private readonly Dictionary<CharacterId, Selection> selectedCharacters = [];
++    private readonly Dictionary<ushort, Selection> selectedWire = [];
++    private readonly Dictionary<NetworkConnectionId, HashSet<Selection>> selectedConnections = [];
++
++    private void Unindex(Selection value)
++    {
++        var session = value.Session;
++        selectedCharacters.Remove(session.CharacterId);
++        selectedWire.Remove(session.WireUserId);
++        var sameConnection = selectedConnections[session.ConnectionId];
++        sameConnection.Remove(value);
++        if (sameConnection.Count == 0) selectedConnections.Remove(session.ConnectionId);
++    }
++
++    private void Index(Selection value)
++    {
++        var session = value.Session;
++        selectedCharacters.Add(session.CharacterId, value);
++        selectedWire.Add(session.WireUserId, value);
++        if (!selectedConnections.TryGetValue(session.ConnectionId, out var sameConnection))
++            selectedConnections.Add(session.ConnectionId, sameConnection = []);
++        sameConnection.Add(value);
++    }
+     private readonly Dictionary<GameSessionIdentity, SessionEndpointObservation> endpoints = [];
+     private readonly Dictionary<int, (GameSessionIdentity Session, Guid Listener)> relayGrants = [];
+     private readonly Dictionary<GameSessionIdentity, int> relayIdentities = [];
+@@ -158,9 +183,8 @@
+         ArgumentNullException.ThrowIfNull(session);
+         lock (sync)
+         {
+-            if (selections.Values.Any(value => value.Session.AccountId != session.AccountId
+-                    && (value.Session.CharacterId == session.CharacterId
+-                        || value.Session.WireUserId == session.WireUserId)))
++            if ((selectedCharacters.TryGetValue(session.CharacterId, out var character) && character.Session.AccountId != session.AccountId)
++                || (selectedWire.TryGetValue(session.WireUserId, out var wire) && wire.Session.AccountId != session.AccountId))
+             {
+                 throw new InvalidOperationException(
+                     $"Character/wire identity {session.CharacterId}/{session.WireUserId} is already current.");
+@@ -171,7 +195,10 @@
+             {
+                 if (displaced?.Connection is { } previous)
+                     bindings.Release(previous, displaced.Session);
+-                selections[session.AccountId] = new Selection(session);
++                if (displaced is not null) Unindex(displaced);
++                var selected = new Selection(session);
++                selections[session.AccountId] = selected;
++                Index(selected);
+             }
+             return displaced?.Session;
+         }
+@@ -231,6 +258,7 @@
+                 owner.Advance();
+             if (selection.Connection is { } connection)
+                 bindings.Release(connection, selection.Session);
++            Unindex(selection);
+             return selections.Remove(session.AccountId);
+         }
+     }
+@@ -243,19 +271,19 @@
+     public SelectedSessionIdentity? FindByCharacter(CharacterId characterId)
+     {
+         lock (sync)
+-            return selections.Values.SingleOrDefault(value => value.Session.CharacterId == characterId)?.Session;
++            return selectedCharacters.GetValueOrDefault(characterId)?.Session;
+     }
+
+     public SelectedSessionIdentity? FindByWireUserId(ushort wireUserId)
+     {
+         lock (sync)
+-            return selections.Values.SingleOrDefault(value => value.Session.WireUserId == wireUserId)?.Session;
++            return selectedWire.GetValueOrDefault(wireUserId)?.Session;
+     }
+
+     public SelectedSessionIdentity? FindByConnection(NetworkConnectionId connectionId)
+     {
+         lock (sync)
+-            return selections.Values.SingleOrDefault(value => value.Session.ConnectionId == connectionId)?.Session;
++            return selectedConnections.GetValueOrDefault(connectionId)?.SingleOrDefault()?.Session;
+     }
+
+     public IReadOnlyList<SelectedSessionIdentity> SnapshotSelections()
+@@ -292,23 +320,25 @@
+         }
+     }
+
+-    public bool TryGetInWorld(CharacterId characterId, [NotNullWhen(true)] out SelectedSessionIdentity? session) =>
+-        TryGetInWorld(value => value.CharacterId == characterId, out session);
+-
+-    public bool TryGetInWorld(ushort wireUserId, [NotNullWhen(true)] out SelectedSessionIdentity? session) =>
+-        TryGetInWorld(value => value.WireUserId == wireUserId, out session);
+-
+-    public bool TryGetInWorld(NetworkConnectionId connectionId, [NotNullWhen(true)] out SelectedSessionIdentity? session) =>
+-        TryGetInWorld(value => value.ConnectionId == connectionId, out session);
+-
+-    private bool TryGetInWorld(Func<SelectedSessionIdentity, bool> key, [NotNullWhen(true)] out SelectedSessionIdentity? session)
+-    {
+-        lock (sync)
+-        {
+-            var selection = selections.Values.SingleOrDefault(value => key(value.Session));
+-            session = selection is not null && InWorld(selection) ? selection.Session : null;
+-            return session is not null;
+-        }
++    public bool TryGetInWorld(CharacterId characterId, [NotNullWhen(true)] out SelectedSessionIdentity? session)
++    {
++        lock (sync) return InWorldSession(selectedCharacters.GetValueOrDefault(characterId), out session);
++    }
++
++    public bool TryGetInWorld(ushort wireUserId, [NotNullWhen(true)] out SelectedSessionIdentity? session)
++    {
++        lock (sync) return InWorldSession(selectedWire.GetValueOrDefault(wireUserId), out session);
++    }
++
++    public bool TryGetInWorld(NetworkConnectionId connectionId, [NotNullWhen(true)] out SelectedSessionIdentity? session)
++    {
++        lock (sync) return InWorldSession(selectedConnections.GetValueOrDefault(connectionId)?.SingleOrDefault(), out session);
++    }
++
++    private bool InWorldSession(Selection? selection, [NotNullWhen(true)] out SelectedSessionIdentity? session)
++    {
++        session = selection is not null && InWorld(selection) ? selection.Session : null;
++        return session is not null;
+     }
+
+     /// <summary>In the world, and still owned by the game connection it entered on.</summary>
+diff --git a/Server/src/Dfo.Server.Application/World/AltarDungeonsRegistration.cs b/Server/src/Dfo.Server.Application/World/AltarDungeonsRegistration.cs
+--- a/Server/src/Dfo.Server.Application/World/AltarDungeonsRegistration.cs
++++ b/Server/src/Dfo.Server.Application/World/AltarDungeonsRegistration.cs
+@@ -30,7 +30,8 @@
+         services.TryAddSingleton<GuardianAltarRuntimeStore>();
+         services.TryAddSingleton<GuardianAltarDomainService>();
+         services.TryAddSingleton<IGuardianAltarDomainService>(sp => sp.GetRequiredService<GuardianAltarDomainService>());
+-        services.AddDomainSubscriber<DungeonParticipantLeft, GuardianAltarDomainService>("guardian-altar.departure", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
++        services.AddDomainSubscriber<DungeonParticipantLeft, GuardianAltarDomainService>("guardian-altar.departure", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable,
++            interest: Dfo.Server.Application.World.LeaveInterests.For(Dfo.Server.Abstractions.World.DungeonRunKind.Guardian));
+         services.TryAddSingleton<AltarDungeonEngine>();
+         services.TryAddSingleton<EndlessAltarDomainService>();
+         services.TryAddSingleton<UltimateAltarDomainService>();
+@@ -38,7 +39,8 @@
+         services.TryAddSingleton<IAltarDungeonDomainService>(sp => sp.GetRequiredService<AltarDungeonDomainService>());
+         services.AddDomainEvent<AltarChallengeCompleted>("altar.challenge-completed", 1);
+         services.AddDomainSubscriber<AltarChallengeCompleted, AltarDungeonQuestSubscriber>("quest.altar-complete", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
+-        services.AddDomainSubscriber<DungeonParticipantLeft, AltarDungeonDomainService>("altar.departure", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
++        services.AddDomainSubscriber<DungeonParticipantLeft, AltarDungeonDomainService>("altar.departure", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable,
++            interest: Dfo.Server.Application.World.LeaveInterests.For(Dfo.Server.Abstractions.World.DungeonRunKind.Altar));
+         return services;
+     }
+
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonContentsRegistration.cs b/Server/src/Dfo.Server.Application/World/DungeonContentsRegistration.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonContentsRegistration.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonContentsRegistration.cs
+@@ -217,7 +217,8 @@
+         services.TryAddSingleton<ITournamentDungeonRuleService, TournamentDungeonRuleService>();
+         services.TryAddSingleton<TournamentDungeonDomainService>();
+         services.TryAddSingleton<ITournamentDungeonDomainService>(sp => sp.GetRequiredService<TournamentDungeonDomainService>());
+-        services.AddDomainSubscriber<DungeonParticipantLeft, TournamentDungeonDomainService>("tournament.departure", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
++        services.AddDomainSubscriber<DungeonParticipantLeft, TournamentDungeonDomainService>("tournament.departure", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable,
++            interest: Dfo.Server.Application.World.LeaveInterests.For(Dfo.Server.Abstractions.World.DungeonRunKind.Tournament));
+         services.TryAddSingleton<ICycleDungeonRuleService, CycleDungeonRuleService>();
+         services.TryAddSingleton<ICycleDungeonEntryDomainService, CycleDungeonEntryDomainService>();
+         services.TryAddSingleton<Dfo.Server.Abstractions.World.BossTower.IBossTowerRewardRuleService, Dfo.Server.Application.World.BossTower.BossTowerRewardRuleService>();
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonLifecycleDomainService.cs b/Server/src/Dfo.Server.Application/World/DungeonLifecycleDomainService.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonLifecycleDomainService.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonLifecycleDomainService.cs
+@@ -15,3 +15,20 @@
+         await events.EnqueueAsync(fact, cancellationToken).ConfigureAwait(false);
+     }
+ }
++
++internal static class LeaveInterests
++{
++    // Route only a newly constructed fact. Neither its value identity nor its JSON includes
++    // the hint. Unknown origins must keep every subscriber, including recovery of old rows.
++    private sealed record Hint(DungeonRunKind Kind);
++    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DungeonParticipantLeft, Hint> origins = new();
++    internal static DungeonParticipantLeft Tag(DungeonParticipantLeft fact, DungeonRunKind mode)
++    {
++        origins.Add(fact, new(mode));
++        return fact;
++    }
++
++    private static readonly DomainEvents.DomainEventKey<DungeonParticipantLeft, int> Mode = new(
++        left => origins.TryGetValue(left, out var hint) ? (int)hint.Kind : -1);
++    internal static DomainEvents.DomainEventInterest<DungeonParticipantLeft> For(DungeonRunKind kind) => Mode.In((int)kind, -1);
++}
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Departure.cs b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Departure.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Departure.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Departure.cs
+@@ -37,7 +37,7 @@
+             {
+                 if (!this.store.runsById.TryGetValue(runId, out var aggregate))
+                     return [];
+-                departure = new(aggregate.RunId, aggregate.Layout.DungeonId, FailsOnDeparture(aggregate),
++                departure = new(aggregate.RunId, aggregate.Layout.DungeonId, aggregate.Layout.Mode.Kind, FailsOnDeparture(aggregate),
+                     this.store.EndRun(aggregate));
+             }
+             await this.RecordDeparturesAsync(departure).ConfigureAwait(false);
+@@ -81,7 +81,7 @@
+             IReadOnlyList<CharacterId> departed = isMember || members.Length == 0
+                 ? this.store.EndRun(aggregate)
+                 : [this.store.Release(aggregate, characterId)];
+-            return new(aggregate.RunId, aggregate.Layout.DungeonId, failed, departed);
++            return new(aggregate.RunId, aggregate.Layout.DungeonId, aggregate.Layout.Mode.Kind, failed, departed);
+         }
+
+         private static bool FailsOnDeparture(DungeonRunAggregate aggregate) =>
+@@ -92,13 +92,13 @@
+             foreach (var characterId in departure.Characters)
+             {
+                 await this.lifecycle.RecordDepartureAsync(
+-                        new(characterId, departure.RunId, departure.DungeonId)).ConfigureAwait(false);
++                        LeaveInterests.Tag(new(characterId, departure.RunId, departure.DungeonId), departure.Mode)).ConfigureAwait(false);
+                 if (departure.Failed)
+                     await this.weakness.For(characterId).SetWeakness().ConfigureAwait(false);
+             }
+         }
+
+         private sealed record RunDeparture(
+-            DungeonRunId RunId, int DungeonId, bool Failed, IReadOnlyList<CharacterId> Characters);
++            DungeonRunId RunId, int DungeonId, DungeonRunKind Mode, bool Failed, IReadOnlyList<CharacterId> Characters);
+     }
+ }
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs
+@@ -45,6 +45,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+
+@@ -77,6 +80,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+
+@@ -93,6 +99,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+
+@@ -113,6 +122,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+
+@@ -134,6 +146,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+
+@@ -150,6 +165,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+
+@@ -172,6 +190,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+
+@@ -190,6 +211,9 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++            => this.store.Locate(member);
++        public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+     }
+ }
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Timer.cs b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Timer.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Timer.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Timer.cs
+@@ -112,7 +112,7 @@
+             var ended = TryEndPartyWipe(runId, now);
+             if (ended is not null)
+                 foreach (var member in ended.Participants)
+-                    await this.lifecycle.RecordDepartureAsync(new(member.CharacterId, ended.RunId, ended.Layout.DungeonId)).ConfigureAwait(false);
++                    await this.lifecycle.RecordDepartureAsync(LeaveInterests.Tag(new(member.CharacterId, ended.RunId, ended.Layout.DungeonId), ended.Layout.Mode.Kind)).ConfigureAwait(false);
+             if (ended is not null && ended.Layout.AppliesFailureWeakness)
+                 foreach (var member in ended.Participants)
+                     await this.weakness.For(member.CharacterId).SetWeakness().ConfigureAwait(false);
+@@ -125,7 +125,7 @@
+             var ended = TryEndClearReturn(runId, now);
+             if (ended is not null)
+                 foreach (var member in ended.Participants)
+-                    await this.lifecycle.RecordDepartureAsync(new(member.CharacterId, ended.RunId, ended.Layout.DungeonId)).ConfigureAwait(false);
++                    await this.lifecycle.RecordDepartureAsync(LeaveInterests.Tag(new(member.CharacterId, ended.RunId, ended.Layout.DungeonId), ended.Layout.Mode.Kind)).ConfigureAwait(false);
+             return ended;
+         }
+         public IReadOnlyList<DungeonRoomMechanismView> AdvanceRoomMechanisms(DateTimeOffset now)
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs b/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs
+@@ -69,6 +69,18 @@
+         }
+     }
+
++    public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++    {
++        lock (this.gate)
++            return this.RunOf(member) is { } run ? (run.RunId, run.RoomVersion, run.CurrentCell) : null;
++    }
++
++    public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId)
++    {
++        lock (this.gate)
++            return this.runsById.TryGetValue(runId, out var run) && run.Participants.Any() ? run.PartyKey : null;
++    }
++
+     public DungeonRunState? Find(DungeonRunId runId)
+     {
+         lock (this.gate)
+diff --git a/Server/src/Dfo.Server.Application/World/MonsterDeathDomainService.cs b/Server/src/Dfo.Server.Application/World/MonsterDeathDomainService.cs
+--- a/Server/src/Dfo.Server.Application/World/MonsterDeathDomainService.cs
++++ b/Server/src/Dfo.Server.Application/World/MonsterDeathDomainService.cs
+@@ -43,7 +43,7 @@
+             || recipients.Count != run.Participants.Count
+             || recipients.Select(value => value.CharacterId).Distinct().Count() != recipients.Count
+             || recipients.Any(recipient => !sessions.IsInWorld(recipient)
+-                || runs.Find(recipient.CharacterId) is not { } memberRun
++                || runs.Locate(recipient.CharacterId) is not { } memberRun
+                 || memberRun.RunId != runId || memberRun.RoomVersion != roomVersion
+                 || !run.Participants.Any(member => member.CharacterId == recipient.CharacterId
+                     && member.AccountId == recipient.AccountId)))
+@@ -87,7 +87,7 @@
+         if (isTournament && !tournaments.CanKill(run, request.Actor)) return Refused("TournamentCannotKill");
+         foreach (var session in request.Participants)
+             if (!sessions.IsInWorld(session)
+-                || runs.Find(session.CharacterId)?.RunId != run.RunId)
++                || runs.Locate(session.CharacterId)?.RunId != run.RunId)
+                 throw new InvalidOperationException("A frozen dungeon participant changed before settlement.");
+         if (run.CurrentCellState.FindActor(request.Actor) is { IsDead: true }) return Refused("AlreadyDead");
+         var identification = await kills.IdentifyAsync(run, request.Actor, ct).ConfigureAwait(false);
+@@ -247,8 +247,7 @@
+         public void Add(DungeonParticipantKillEffectClaim effect) => effects.Add(effect);
+         public ValueTask PrepareAsync(CancellationToken ct)
+         {
+-            var current = runs.Find(death.CharacterId);
+-            if (current is null || current.RunId != death.RunId || current.RoomVersion != death.Run.RoomVersion
++            if (runs.Locate(death.CharacterId) is not { } current || current.RunId != death.RunId || current.RoomVersion != death.Run.RoomVersion
+                 || current.CurrentCell != death.Actor.Cell || !runs.IsActorDeathClaimCurrent(death)
+                 || effects.Any(x => !runs.IsParticipantKillEffectClaimCurrent(x))
+                 || runs.WillClearMap(death) != clearsMap)
+diff --git a/Server/src/Dfo.Server.Networking/Outbound/OutboundSender.cs b/Server/src/Dfo.Server.Networking/Outbound/OutboundSender.cs
+--- a/Server/src/Dfo.Server.Networking/Outbound/OutboundSender.cs
++++ b/Server/src/Dfo.Server.Networking/Outbound/OutboundSender.cs
+@@ -269,7 +269,9 @@
+         try
+         {
+             // Also bounded here in case the transport ignores its token.
+-            await send.WaitAsync(options.DeliveryTimeout, ending).ConfigureAwait(false);
++            // The linked deadline already includes queue shutdown. Bound uncooperative
++            // transports with the same token instead of scheduling a second timeout.
++            await send.WaitAsync(deadline.Token).ConfigureAwait(false);
+             Complete(item, OutboundOutcome.Delivered);
+         }
+         catch (OperationCanceledException) when (ending.IsCancellationRequested)
+@@ -336,7 +338,7 @@
+
+     private void Complete(Item item, OutboundOutcome outcome, Exception? error = null, bool gone = false)
+     {
+-        if (!item.Done.TrySetResult(outcome))
++        if (!item.CompleteOnce(outcome))
+             return;
+         item.ReleaseFrames();
+         gone = gone && outcome == OutboundOutcome.Failed;
+@@ -396,7 +398,13 @@
+             Predecessor = predecessor;
+             Frames = frames;
+             Length = frames.Length;
+-            Settled = predecessor is null ? Done.Task : Task.WhenAll(predecessor.Settled, Done.Task);
++            if (entry.Order is null)
++            {
++                Settled = Task.CompletedTask;
++                return;
++            }
++            ordered = new(TaskCreationOptions.RunContinuationsAsynchronously);
++            Settled = predecessor is null ? ordered.Task : Task.WhenAll(predecessor.Settled, ordered.Task);
+         }
+
+         // Only unordered updates can share completion. Retain the original per-entry reports.
+@@ -415,7 +423,12 @@
+
+         public void ReleaseFrames() => Frames = ReadOnlyMemory<byte>.Empty;
+
+-        public TaskCompletionSource<OutboundOutcome> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++        private readonly TaskCompletionSource<OutboundOutcome>? ordered;
++        private int completed;
++        public TaskCompletionSource<OutboundOutcome> Done => ordered
++            ?? throw new InvalidOperationException("Only ordered deliveries may have successors.");
++        public bool CompleteOnce(OutboundOutcome outcome) => ordered?.TrySetResult(outcome)
++            ?? Interlocked.Exchange(ref completed, 1) == 0;
+
+         /// <summary>This entry and everything before it in its group are done.</summary>
+         public Task Settled { get; }
+diff --git a/Server/src/Dfo.Server.Persistence/Characters/CharacterEntryStateTables.cs b/Server/src/Dfo.Server.Persistence/Characters/CharacterEntryStateTables.cs
+--- a/Server/src/Dfo.Server.Persistence/Characters/CharacterEntryStateTables.cs
++++ b/Server/src/Dfo.Server.Persistence/Characters/CharacterEntryStateTables.cs
+@@ -353,10 +353,9 @@
+                    held.creature_text, held.creature_tail_flag
+             FROM items held
+             WHERE held.creature_field04 IS NOT NULL
+-              AND EXISTS (
+-                  SELECT 1 FROM item_slots place
+-                  WHERE place.owner_scope = 'character' AND place.owner_id = @cid
+-                    AND place.core_uid = held.item_uid)
++              AND held.item_uid IN (
++                  SELECT place.core_uid FROM item_slots place
++                  WHERE place.owner_scope = 'character' AND place.owner_id = @cid)
+             ORDER BY held.item_uid;
+             """,
+             parameters => parameters.AddWithValue("@cid", characterId.Value),
+diff --git a/Server/src/Dfo.Server.Persistence/Characters/SqliteCharacterDomainStore.cs b/Server/src/Dfo.Server.Persistence/Characters/SqliteCharacterDomainStore.cs
+--- a/Server/src/Dfo.Server.Persistence/Characters/SqliteCharacterDomainStore.cs
++++ b/Server/src/Dfo.Server.Persistence/Characters/SqliteCharacterDomainStore.cs
+@@ -32,6 +32,8 @@
+         this.connectionString = new SqliteConnectionStringBuilder { DataSource = fullPath }.ToString();
+     }
+
++    // Standalone construction without DI is retained for the storage contract fixtures.
++    internal SqliteDatabase? Coordinator { get; init; }
+     public object StoreIdentity => this.connectionString;
+
+     public bool IsDurable => true;
+@@ -42,7 +44,8 @@
+         var scope = ItemLifecycleScope.In(transaction);
+         var database = transaction.Enlist(
+             this.StoreIdentity,
+-            () => new SqliteDatabaseParticipant(this.connectionString));
++            () => Coordinator?.CreateParticipant(connectionString, transaction.IsReadOnly)
++                ?? new SqliteDatabaseParticipant(this.connectionString));
+         return database.Facet(FacetKey, owner => new SqliteCharacterDomainStoreSession(owner, scope));
+     }
+ }
+diff --git a/Server/src/Dfo.Server.Persistence/Characters/SqliteDarkKnightComboDomainStore.cs b/Server/src/Dfo.Server.Persistence/Characters/SqliteDarkKnightComboDomainStore.cs
+--- a/Server/src/Dfo.Server.Persistence/Characters/SqliteDarkKnightComboDomainStore.cs
++++ b/Server/src/Dfo.Server.Persistence/Characters/SqliteDarkKnightComboDomainStore.cs
+@@ -43,6 +43,8 @@
+         this.pages = pages;
+     }
+
++    // Standalone construction without DI is retained for the storage contract fixtures.
++    internal SqliteDatabase? Coordinator { get; init; }
+     public object StoreIdentity => this.connectionString;
+
+     public bool IsDurable => true;
+@@ -52,7 +54,8 @@
+         ArgumentNullException.ThrowIfNull(transaction);
+         var database = transaction.Enlist(
+             this.StoreIdentity,
+-            () => new SqliteDatabaseParticipant(this.connectionString));
++            () => Coordinator?.CreateParticipant(connectionString, transaction.IsReadOnly)
++                ?? new SqliteDatabaseParticipant(this.connectionString));
+         return database.Facet(
+             FacetKey, owner => new SqliteDarkKnightComboDomainStoreSession(owner, this.pages));
+     }
+diff --git a/Server/src/Dfo.Server.Persistence/Creatures/SqliteCreatureDomainStore.cs b/Server/src/Dfo.Server.Persistence/Creatures/SqliteCreatureDomainStore.cs
+--- a/Server/src/Dfo.Server.Persistence/Creatures/SqliteCreatureDomainStore.cs
++++ b/Server/src/Dfo.Server.Persistence/Creatures/SqliteCreatureDomainStore.cs
+@@ -15,12 +15,15 @@
+ {
+     private readonly string connectionString = new SqliteConnectionStringBuilder
+         { DataSource = Path.GetFullPath(databasePath) }.ToString();
++    // Standalone construction without DI is retained for the storage contract fixtures.
++    internal SqliteDatabase? Coordinator { get; init; }
+     public object StoreIdentity => connectionString;
+     public bool IsDurable => true;
+     public ICreatureDomainStoreSession SessionIn(IDomainTransaction transaction)
+     {
+         var scope = ItemLifecycleScope.In(transaction);
+-        var database = transaction.Enlist(StoreIdentity, () => new SqliteDatabaseParticipant(connectionString));
++        var database = transaction.Enlist(StoreIdentity, () => Coordinator?.CreateParticipant(connectionString, transaction.IsReadOnly)
++                ?? new SqliteDatabaseParticipant(connectionString));
+         return SqliteCreatureDomainStoreSession.In(database, scope, contentsEvents);
+     }
+ }
+@@ -127,14 +130,15 @@
+     {
+         scope.EnsureActive();
+         var locations = new List<(InventoryContainerType Type, int Slot)>();
+-        await using (var command = await owner.CommandAsync(ct).ConfigureAwait(false))
+-        {
+-            command.CommandText = """
++        const string itemLookup = """
+                 SELECT place.list_type, place.slot_index FROM item_slots place JOIN items held ON held.item_uid=place.core_uid
+                 WHERE place.owner_scope='character' AND place.owner_id=@owner AND held.creature_field04 IS NOT NULL
+                 AND (@uid IS NULL OR held.item_uid=@uid)
+                 AND (@current=0 OR (place.list_type=3 AND place.slot_index=25)) ORDER BY held.item_uid
+                 """;
++        using (var borrowed = await owner.StatementAsync(ct, itemLookup).ConfigureAwait(false))
++        {
++            var command = borrowed.Value;
+             command.Parameters.AddWithValue("@owner", character.Value);
+             command.Parameters.AddWithValue("@uid", uid is null ? DBNull.Value : uid.Value);
+             command.Parameters.AddWithValue("@current", currentOnly ? 1 : 0);
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
+@@ -16,7 +16,7 @@
+ /// it was handed at construction. It follows the use case currently on this flow, which is why
+ /// nothing here is passed down through a signature.
+ /// </remarks>
+-internal sealed class SqliteDatabase
++internal sealed class SqliteDatabase : IDisposable
+ {
+     private readonly IDomainTransactionAccessor transactions;
+
+@@ -43,6 +43,11 @@
+         CharacterDatabaseSchema.Ensure(this.ConnectionString);
+     }
+
++    private static readonly bool dueLease = Environment.GetEnvironmentVariable("LAB_DUE") == "1";
++    private StatementBank? bank;
++    internal void UsePreparedCommands() => bank ??= new(ConnectionString);
++    public void Dispose() => bank?.Dispose();
++
+     internal SqliteWriteBuffer? Buffer { get; private set; }
+     internal SqliteWriteBuffer EnableBuffer(TimeProvider clock, bool rooms = false, bool memory = false) =>
+         Buffer ??= new(this, clock, rooms, memory);
+@@ -61,16 +66,37 @@
+     /// </remarks>
+     public async ValueTask<TResult> ReadAsync<TResult>(
+         Func<SqliteCommand, CancellationToken, ValueTask<TResult>> read,
+-        CancellationToken cancellationToken)
++        CancellationToken cancellationToken, string? sql = null)
+     {
+         ArgumentNullException.ThrowIfNull(read);
+         if (this.Participant() is { } ambient)
+         {
+-            await using var joined = await ambient.CommandAsync(cancellationToken)
++            using var joined = await ambient.StatementAsync(cancellationToken, sql)
+                 .ConfigureAwait(false);
+-            return await read(joined, cancellationToken).ConfigureAwait(false);
++            return await read(joined.Value, cancellationToken).ConfigureAwait(false);
+         }
+
++        // Restrict statement reuse outside a transaction to the dispatcher's two
++        // read-only queries. The underlying read always starts a fresh snapshot.
++        if (bank is not null && dueLease && sql is not null
++            && sql.StartsWith("SELECT ", StringComparison.Ordinal)
++            && sql.Contains("FROM domain_event_deliveries ", StringComparison.Ordinal))
++        {
++            var lease = bank.Take(readOnly: true);
++            var clean = false;
++            try
++            {
++                cancellationToken.ThrowIfCancellationRequested();
++                if (lease.Connection.State == System.Data.ConnectionState.Closed)
++                    await lease.Connection.OpenAsync(cancellationToken).ConfigureAwait(false);
++                TResult value;
++                using (var borrowed = lease.Get(sql, null))
++                    value = await read(borrowed.Value, cancellationToken).ConfigureAwait(false);
++                clean = true;
++                return value;
++            }
++            finally { bank.Return(lease, true, clean); }
++        }
+         await using var connection = new SqliteConnection(this.ConnectionString);
+         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+         await using var alone = connection.CreateCommand();
+@@ -86,7 +112,7 @@
+     /// </remarks>
+     public async ValueTask WriteAsync(
+         Func<SqliteCommand, CancellationToken, ValueTask> write,
+-        CancellationToken cancellationToken)
++        CancellationToken cancellationToken, string? sql = null)
+     {
+         ArgumentNullException.ThrowIfNull(write);
+         if (this.transactions.Current?.IsReadOnly == true)
+@@ -95,9 +121,9 @@
+             ?? throw new InvalidOperationException(
+                 "This database keeps what is written to it past this process, so it is only "
+                 + "changed inside a use case.");
+-        await using var command = await ambient.CommandAsync(cancellationToken)
++        using var command = await ambient.StatementAsync(cancellationToken, sql)
+             .ConfigureAwait(false);
+-        await write(command, cancellationToken).ConfigureAwait(false);
++        await write(command.Value, cancellationToken).ConfigureAwait(false);
+     }
+
+     /// <summary>This database's part in the use case running on this flow, if there is one.</summary>
+@@ -105,9 +131,16 @@
+         transactions.Current is { IsReadOnly: false } ? Participant()!
+             : throw new InvalidOperationException("Buffered writes require a writable domain transaction.");
+
++    internal SqliteDatabaseParticipant CreateParticipant(string connection, bool readOnly)
++    {
++        if (!StringComparer.Ordinal.Equals(ConnectionString, connection))
++            throw new InvalidOperationException("A store resolved a participant for the wrong database.");
++        return new SqliteDatabaseParticipant(ConnectionString, readOnly, Buffer) { Bank = bank };
++    }
++
+     internal SqliteDatabaseParticipant? Participant() =>
+         this.transactions.Current is { } ambient
+             ? ambient.Enlist(
+-                this.ConnectionString, () => new SqliteDatabaseParticipant(this.ConnectionString, ambient.IsReadOnly, Buffer))
++                this.ConnectionString, () => CreateParticipant(this.ConnectionString, ambient.IsReadOnly))
+             : null;
+ }
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs
+@@ -40,7 +40,22 @@
+     /// </remarks>
+     private readonly List<ISqliteStoreFacet> order = [];
+
++    internal StatementBank? Bank { get; init; }
++    private StatementBank.Lease? borrowed;
+     private SqliteConnection? connection;
++
++    internal async ValueTask<StatementBank.Statement> StatementAsync(CancellationToken ct, string? sql)
++    {
++        if (Bank is not null && sql is not null)
++        {
++            var link = await OpenAsync(ct).ConfigureAwait(false);
++            pending ??= link.BeginTransaction(deferred: true);
++            return borrowed!.Get(sql, pending);
++        }
++        var command = await CommandAsync(ct).ConfigureAwait(false);
++        if (sql is not null) command.CommandText = sql;
++        return new(command, null);
++    }
+
+     private SqliteTransaction? pending;
+
+@@ -122,17 +137,22 @@
+         }
+
+         await ReserveAsync(cancellationToken).ConfigureAwait(false);
+-        var link = new SqliteConnection(readOnly
++        borrowed = Bank?.Take(readOnly);
++        var link = borrowed?.Connection ?? new SqliteConnection(readOnly
+             ? new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadOnly }.ToString()
+             : connectionString);
+         try
+         {
+-            await link.OpenAsync(cancellationToken).ConfigureAwait(false);
++            if (link.State == System.Data.ConnectionState.Closed)
++                await link.OpenAsync(cancellationToken).ConfigureAwait(false);
++            else cancellationToken.ThrowIfCancellationRequested();
+         }
+         catch
+         {
+             // Nothing else holds it yet, so nothing else would ever close it.
+-            await link.DisposeAsync().ConfigureAwait(false);
++            if (borrowed is not null) borrowed.Dispose();
++            else await link.DisposeAsync().ConfigureAwait(false);
++            borrowed = null;
+             throw;
+         }
+
+@@ -246,7 +266,7 @@
+
+         try
+         {
+-            await this.SettleAsync().ConfigureAwait(false);
++            await this.SettleAsync(commit && operationFailure is null).ConfigureAwait(false);
+         }
+         catch (Exception cleanupFailure)
+         {
+@@ -272,7 +292,7 @@
+
+     // Try every cleanup even if one fails, and preserve every cause. In particular, a facet's
+     // Discard must never hide the earlier commit/rollback or transaction disposal failure.
+-    private async ValueTask SettleAsync()
++    private async ValueTask SettleAsync(bool clean)
+     {
+         List<Exception> failures = [];
+         var transaction = this.pending;
+@@ -294,7 +314,15 @@
+         {
+             if (!readOnly && buffer?.MemoryEnabled == true)
+                 SQLitePCL.raw.sqlite3_update_hook(link.Handle, (SQLitePCL.delegate_update)null!, null);
+-            try { await link.DisposeAsync().ConfigureAwait(false); }
++            try
++            {
++                if (borrowed is not null)
++                {
++                    Bank!.Return(borrowed, readOnly, clean && failures.Count == 0);
++                    borrowed = null;
++                }
++                else await link.DisposeAsync().ConfigureAwait(false);
++            }
+             catch (Exception failure) { failures.Add(failure); }
+         }
+         if (failures.Count != 0)
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteTable.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteTable.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteTable.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteTable.cs
+@@ -42,7 +42,7 @@
+
+                 return (IReadOnlyList<TRow>)rows;
+             },
+-            cancellationToken);
++            cancellationToken, statement);
+     }
+
+     /// <summary>The first row the statement returns, or nothing when it returns none.</summary>
+@@ -63,7 +63,7 @@
+                     .ConfigureAwait(false);
+                 return await reader.ReadAsync(token).ConfigureAwait(false) ? read(reader) : null;
+             },
+-            cancellationToken);
++            cancellationToken, statement);
+     }
+
+     /// <summary>
+@@ -99,7 +99,7 @@
+                         ? read(reader)
+                         : null;
+                 },
+-                cancellationToken).ConfigureAwait(false);
++                cancellationToken, statement).ConfigureAwait(false);
+             return answer;
+         }
+     }
+@@ -123,7 +123,7 @@
+                     Prepare(command, statement, bind);
+                     touched = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                 },
+-                cancellationToken).ConfigureAwait(false);
++                cancellationToken, statement).ConfigureAwait(false);
+             return touched;
+         }
+     }
+@@ -131,7 +131,7 @@
+     private static void Prepare(
+         SqliteCommand command, string statement, Action<SqliteParameterCollection> bind)
+     {
+-        command.CommandText = statement;
++        if (command.CommandText != statement) command.CommandText = statement;
+         bind(command.Parameters);
+     }
+ }
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
+@@ -257,13 +257,14 @@
+             || batch is not { Owners.Count: 1 } value || value.Events.Count != initialEvents + 1
+             || value.Progress.GetValueOrDefault(id)?.After != new CharacterProgressRow(snapshot.Award.Level, snapshot.Award.Total)
+             || value.Events[^1].OccurredAt.ToUnixTimeSeconds() != snapshot.Second) return;
+-        using var command = await participant.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = """
++        const string eligible = """
+             SELECT NOT EXISTS(SELECT 1 FROM character_active_quests WHERE character_id=@id)
+                AND NOT EXISTS(SELECT 1 FROM guild_members WHERE character_id=@id)
+                AND NOT EXISTS(SELECT 1 FROM account_premiums WHERE account_id=@account)
+                AND NOT EXISTS(SELECT 1 FROM event_configuration)
+             """;
++        using var check = await participant.StatementAsync(ct, eligible).ConfigureAwait(false);
++        var command = check.Value;
+         command.Parameters.AddWithValue("@id", id.Value);
+         command.Parameters.AddWithValue("@account", snapshot.Session.AccountId.Value);
+         if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is 1L)
+@@ -316,8 +317,13 @@
+         if (value.IsEmpty) return;
+         try
+         {
+-            using var command = await participant.CommandAsync(ct).ConfigureAwait(false);
+-            await value.WriteAsync(command, ct).ConfigureAwait(false);
++            if (participant.Bank is not null && value.Skills.IsEmpty)
++                await value.FlushPreparedAsync(participant, ct).ConfigureAwait(false);
++            else
++            {
++                using var command = await participant.CommandAsync(ct).ConfigureAwait(false);
++                await value.WriteAsync(command, ct).ConfigureAwait(false);
++            }
+         }
+         catch
+         {
+@@ -366,15 +372,32 @@
+     internal bool IsDue(DateTimeOffset now) =>
+         now - Created >= TimeSpan.FromSeconds(Intent == WriteIntent.LearnSkill ? 5 : 60);
+
+-    internal async ValueTask WriteAsync(SqliteCommand command, CancellationToken ct)
+-    {
+-        foreach (var (id, edit) in Progress)
+-        {
+-            command.Parameters.Clear();
+-            command.CommandText = """
++    private const string SaveProgress = """
+                 UPDATE characters SET exp=@exp
+                 WHERE character_id=@id AND level=@level AND exp=@before AND delete_flag=0
+                 """;
++
++    internal async ValueTask FlushPreparedAsync(SqliteDatabaseParticipant participant, CancellationToken ct)
++    {
++        if (!Progress.IsEmpty)
++        {
++            using var update = await participant.StatementAsync(ct, SaveProgress).ConfigureAwait(false);
++            await WriteProgressAsync(update.Value, ct).ConfigureAwait(false);
++        }
++        if (!Events.IsEmpty)
++        {
++            using var append = await participant.StatementAsync(ct, SqliteDomainEventPersistence.InsertSql).ConfigureAwait(false);
++            await WriteEventsAsync(append.Value, ct).ConfigureAwait(false);
++        }
++    }
++
++    private async ValueTask WriteProgressAsync(SqliteCommand command, CancellationToken ct)
++    {
++        if (Progress.IsEmpty) return;
++        if (command.CommandText != SaveProgress) command.CommandText = SaveProgress;
++        foreach (var (id, edit) in Progress)
++        {
++            command.Parameters.Clear();
+             command.Parameters.AddWithValue("@id", id.Value);
+             command.Parameters.AddWithValue("@level", edit.Before.Level);
+             command.Parameters.AddWithValue("@before", edit.Before.Experience);
+@@ -382,6 +405,22 @@
+             if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
+                 throw new InvalidOperationException("Buffered experience conflicts with persisted progression.");
+         }
++    }
++
++    private async ValueTask WriteEventsAsync(SqliteCommand command, CancellationToken ct)
++    {
++        foreach (var item in Events)
++        {
++            command.Parameters.Clear();
++            SqliteDomainEventPersistence.Bind(command.Parameters, item);
++            if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
++                throw new InvalidOperationException("Buffered event was not appended.");
++        }
++    }
++
++    internal async ValueTask WriteAsync(SqliteCommand command, CancellationToken ct)
++    {
++        await WriteProgressAsync(command, ct).ConfigureAwait(false);
+         foreach (var skill in Skills)
+         {
+             command.Parameters.Clear();
+@@ -400,12 +439,6 @@
+         if (Events.IsEmpty) return;
+         command.Parameters.Clear();
+         command.CommandText = SqliteDomainEventPersistence.InsertSql;
+-        foreach (var item in Events)
+-        {
+-            command.Parameters.Clear();
+-            SqliteDomainEventPersistence.Bind(command.Parameters, item);
+-            if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
+-                throw new InvalidOperationException("Buffered event was not appended.");
+-        }
++        await WriteEventsAsync(command, ct).ConfigureAwait(false);
+     }
+ }
+diff --git a/Server/src/Dfo.Server.Persistence/Database/StatementBank.cs b/Server/src/Dfo.Server.Persistence/Database/StatementBank.cs
+new file mode 100644
+--- /dev/null
++++ b/Server/src/Dfo.Server.Persistence/Database/StatementBank.cs
+@@ -0,0 +1,92 @@
++using Microsoft.Data.Sqlite;
++
++namespace Dfo.Server.Persistence.Database;
++
++// A lease belongs to one participant until settlement. Only prepared programs are reused.
++// SQLite handles and reader state must never be shared by simultaneous gameplay jobs.
++internal sealed class StatementBank(string source) : IDisposable
++{
++    private readonly string readOnlySource = new SqliteConnectionStringBuilder(source) { Mode = SqliteOpenMode.ReadOnly }.ToString();
++    private readonly Stack<Lease> writers = new(), readers = new();
++    private bool stopped;
++
++    internal Lease Take(bool readOnly)
++    {
++        lock (writers)
++        {
++            ObjectDisposedException.ThrowIf(stopped, this);
++            var idle = readOnly ? readers : writers;
++            return idle.TryPop(out var lease) ? lease : new Lease(new SqliteConnection(readOnly ? readOnlySource : source));
++        }
++    }
++
++    internal void Return(Lease lease, bool readOnly, bool clean)
++    {
++        lock (writers)
++        {
++            var idle = readOnly ? readers : writers;
++            if (clean && !stopped && idle.Count < (readOnly ? 4 : 1) && lease.CanReuse)
++            {
++                idle.Push(lease);
++                return;
++            }
++        }
++        lease.Dispose();
++    }
++
++    public void Dispose()
++    {
++        lock (writers)
++        {
++            stopped = true;
++            while (writers.TryPop(out var writer)) writer.Dispose();
++            while (readers.TryPop(out var reader)) reader.Dispose();
++        }
++    }
++
++    internal sealed class Lease(SqliteConnection connection) : IDisposable
++    {
++        private readonly Dictionary<string, SqliteCommand> prepared = new(StringComparer.Ordinal);
++        private int borrowed;
++
++        internal SqliteConnection Connection => connection;
++        internal bool CanReuse => borrowed == 0 && connection.State == System.Data.ConnectionState.Open;
++
++        internal Statement Get(string sql, SqliteTransaction? transaction)
++        {
++            if (!prepared.Remove(sql, out var cmd))
++            {
++                cmd = connection.CreateCommand();
++                cmd.CommandText = sql;
++            }
++            cmd.Transaction = transaction;
++            borrowed++;
++            return new(cmd, this);
++        }
++
++        internal void Release(SqliteCommand command)
++        {
++            command.Parameters.Clear();
++            command.Transaction = null;
++            borrowed--;
++            if (prepared.Count >= 256 || !prepared.TryAdd(command.CommandText, command)) command.Dispose();
++        }
++
++        public void Dispose()
++        {
++            foreach (var cmd in prepared.Values) cmd.Dispose();
++            prepared.Clear();
++            connection.Dispose();
++        }
++    }
++
++    internal readonly struct Statement(SqliteCommand command, Lease? lease) : IDisposable
++    {
++        internal SqliteCommand Value => command;
++        public void Dispose()
++        {
++            if (lease is null) command.Dispose();
++            else lease.Release(command);
++        }
++    }
++}
+diff --git a/Server/src/Dfo.Server.Persistence/Guilds/SqliteGuildDomainStore.cs b/Server/src/Dfo.Server.Persistence/Guilds/SqliteGuildDomainStore.cs
+--- a/Server/src/Dfo.Server.Persistence/Guilds/SqliteGuildDomainStore.cs
++++ b/Server/src/Dfo.Server.Persistence/Guilds/SqliteGuildDomainStore.cs
+@@ -444,20 +444,22 @@
+             """, p => BindGuild(p, guild), r => new GuildPurchasedContent(
+                 (GuildContentKind)r.GetInt32(0), checked((uint)r.GetInt64(1)), r.GetInt32(2), r.GetInt32(3), r.GetInt64(4)), ct);
+
+-    public ValueTask<int?> ReadMonsterExperiencePercentAsync(CharacterId character, long now, CancellationToken ct) =>
+-        database.ReadAsync<int?>(async (command, token) =>
+-        {
+-            command.CommandText = """
++    private const string MonsterExperience = """
+                 SELECT c.value FROM guild_members m
+                 JOIN guild_contents c ON c.guild_id=m.guild_id AND c.kind=@kind
+                 WHERE m.character_id=@character AND c.expires_at>@now
+                 """;
++
++    public ValueTask<int?> ReadMonsterExperiencePercentAsync(CharacterId character, long now, CancellationToken ct) =>
++        database.ReadAsync<int?>(async (command, token) =>
++        {
++            if (command.CommandText != MonsterExperience) command.CommandText = MonsterExperience;
+             BindCharacter(command.Parameters, character);
+             command.Parameters.AddWithValue("@kind", (int)GuildContentKind.Experience);
+             command.Parameters.AddWithValue("@now", now);
+             return await command.ExecuteScalarAsync(token).ConfigureAwait(false) is long percent
+                 ? checked((int)percent) : null;
+-        }, ct);
++        }, ct, MonsterExperience);
+
+     public async ValueTask<IReadOnlyList<GuildExpiredContent>> RemoveExpiredContentsAsync(
+         long now, int limit, CancellationToken ct)
+diff --git a/Server/src/Dfo.Server.Persistence/Inventory/InventoryItemTables.cs b/Server/src/Dfo.Server.Persistence/Inventory/InventoryItemTables.cs
+--- a/Server/src/Dfo.Server.Persistence/Inventory/InventoryItemTables.cs
++++ b/Server/src/Dfo.Server.Persistence/Inventory/InventoryItemTables.cs
+@@ -69,7 +69,7 @@
+             $"""
+             SELECT roster.character_id, held.item_uid, place.slot_index, held.item_core, held.appearance_item_id, held.guardian_gem_keys
+             FROM characters roster
+-            JOIN item_slots place
++            CROSS JOIN item_slots place
+               ON place.owner_scope = 'character' AND place.owner_id = roster.character_id
+             JOIN items held ON held.item_uid = place.core_uid
+             WHERE roster.account_id = @accountId AND roster.delete_flag = 0
+diff --git a/Server/src/Dfo.Server.Persistence/Inventory/SqliteEquipmentUnlockDeadlineTable.cs b/Server/src/Dfo.Server.Persistence/Inventory/SqliteEquipmentUnlockDeadlineTable.cs
+--- a/Server/src/Dfo.Server.Persistence/Inventory/SqliteEquipmentUnlockDeadlineTable.cs
++++ b/Server/src/Dfo.Server.Persistence/Inventory/SqliteEquipmentUnlockDeadlineTable.cs
+@@ -14,7 +14,7 @@
+             """
+             SELECT s.owner_id, s.list_type, s.slot_index, i.item_uid, i.equipment_unlock_at_utc_ticks
+             FROM items i
+-            JOIN item_slots s ON s.core_uid = i.item_uid
++            CROSS JOIN item_slots s ON s.core_uid = i.item_uid
+             WHERE i.equipment_unlock_at_utc_ticks <= @at
+               AND s.kind = 'world' AND s.owner_scope = 'character'
+               AND (@character IS NULL OR s.owner_id = @character)
+diff --git a/Server/src/Dfo.Server.Persistence/Inventory/SqliteItemDomainStore.cs b/Server/src/Dfo.Server.Persistence/Inventory/SqliteItemDomainStore.cs
+--- a/Server/src/Dfo.Server.Persistence/Inventory/SqliteItemDomainStore.cs
++++ b/Server/src/Dfo.Server.Persistence/Inventory/SqliteItemDomainStore.cs
+@@ -16,6 +16,8 @@
+         connectionString = new SqliteConnectionStringBuilder { DataSource = Path.GetFullPath(databasePath) }.ToString();
+         this.contentsEvents = contentsEvents;
+     }
++    // Standalone construction without DI is retained for the storage contract fixtures.
++    internal SqliteDatabase? Coordinator { get; init; }
+     public object StoreIdentity => connectionString;
+     public bool IsDurable => true;
+     public IItemDomainStoreSession SessionIn(IDomainTransaction transaction) => Bind(transaction);
+@@ -26,7 +28,8 @@
+     {
+         var scope = ItemLifecycleScope.In(transaction);
+         return SqliteItemDomainStoreSession.In(transaction.Enlist(StoreIdentity,
+-            () => new SqliteDatabaseParticipant(connectionString, transaction.IsReadOnly)), scope, contentsEvents);
++            () => Coordinator?.CreateParticipant(connectionString, transaction.IsReadOnly)
++                ?? new SqliteDatabaseParticipant(connectionString, transaction.IsReadOnly)), scope, contentsEvents);
+     }
+ }
+
+@@ -82,8 +85,8 @@
+     {
+         Active();
+         var place = OwnerOf(container);
+-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = SlotQuery + " ORDER BY s.slot_index";
++        using var lease = await owner.StatementAsync(ct, SlotQuery + " ORDER BY s.slot_index").ConfigureAwait(false);
++        var command = lease.Value;
+         BindPlace(command, place);
+         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+         var result = new List<ItemReference>();
+@@ -172,8 +175,9 @@
+                 return Reference(container, slot, merged);
+             }
+             if (foreign) uid = await InsertAsync(incoming, ct).ConfigureAwait(false);
+-            await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-            command.CommandText = "INSERT INTO item_slots(owner_scope,owner_id,list_type,slot_index,kind,id,core_uid,count) VALUES(@scope,@owner,@list,@slot,@kind,@id,@uid,@count)";
++            const string sql = "INSERT INTO item_slots(owner_scope,owner_id,list_type,slot_index,kind,id,core_uid,count) VALUES(@scope,@owner,@list,@slot,@kind,@id,@uid,@count)";
++            using var statement = await owner.StatementAsync(ct, sql).ConfigureAwait(false);
++            var command = statement.Value;
+             BindPlace(command, OwnerOf(container));
+             command.Parameters.AddWithValue("@slot", slot);
+             command.Parameters.AddWithValue("@kind", incoming.IsPile ? "template" : "world");
+@@ -204,8 +208,9 @@
+         return await Mutate(async () =>
+         {
+             await SaveAsync(row.Uid, next, ct).ConfigureAwait(false);
+-            await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-            command.CommandText = "UPDATE item_slots SET count=@count,id=@id WHERE core_uid=@uid";
++            const string sql = "UPDATE item_slots SET count=@count,id=@id WHERE core_uid=@uid";
++            using var statement = await owner.StatementAsync(ct, sql).ConfigureAwait(false);
++            var command = statement.Value;
+             command.Parameters.AddWithValue("@count", PhysicalCount(next));
+             command.Parameters.AddWithValue("@id", next.IsPile ? next.ItemId : row.Uid);
+             command.Parameters.AddWithValue("@uid", row.Uid);
+@@ -274,8 +279,8 @@
+     private async ValueTask<(long Uid, ItemSnapshot Snapshot)?> ReadAsync(ContainerId container, int slot, CancellationToken ct)
+     {
+         if (slot < 0) throw new ArgumentOutOfRangeException(nameof(slot));
+-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = SlotQuery + " AND s.slot_index=@slot";
++        using var lease = await owner.StatementAsync(ct, SlotQuery + " AND s.slot_index=@slot").ConfigureAwait(false);
++        var command = lease.Value;
+         BindPlace(command, OwnerOf(container)); command.Parameters.AddWithValue("@slot", slot);
+         await using var r = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+@@ -356,27 +361,29 @@
+     }
+     private async ValueTask<long> InsertAsync(ItemSnapshot snapshot, CancellationToken ct)
+     {
+-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = """
++        const string sql = """
+             INSERT INTO items(item_core,avatar_expire_date,avatar_clear_id,avatar_jewel_socket,avatar_color1,avatar_color2,avatar_delete_date,
+                 creature_field04,creature_mode_flag,creature_progress_value,creature_mode1_field0a,creature_mode1_field0b,creature_field_after_value,creature_text,creature_tail_flag,is_mirror,mirror_source_uid,appearance_item_id,guardian_gem_keys,equipment_unlock_at_utc_ticks,disjoint_prohibited)
+             SELECT @core,@expire,@clear,@socket,@color1,@color2,@delete,@field04,@mode,@progress,@mode1a,@mode1b,@after,@text,@tail,@mirror,@mirrorSource,@appearance,@guardianGems,@unlockAt,@disjointProhibited
+             WHERE @expire IS NULL OR NOT EXISTS(SELECT 1 FROM items WHERE avatar_expire_date IS NOT NULL AND substr(item_core,6,4)=substr(@core,6,4))
+             RETURNING item_uid;
+             """;
++        using var statement = await owner.StatementAsync(ct, sql).ConfigureAwait(false);
++        var command = statement.Value;
+         BindSnapshot(command, snapshot);
+         var uid = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+         return uid is null ? throw new InvalidOperationException("An avatar with this legacy identity already exists.") : Convert.ToInt64(uid);
+     }
+     private async ValueTask SaveAsync(long uid, ItemSnapshot snapshot, CancellationToken ct)
+     {
+-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = """
++        const string sql = """
+             UPDATE items SET item_core=@core,avatar_expire_date=@expire,avatar_clear_id=@clear,avatar_jewel_socket=@socket,
+                 avatar_color1=@color1,avatar_color2=@color2,avatar_delete_date=@delete,creature_field04=@field04,
+                 creature_mode_flag=@mode,creature_progress_value=@progress,creature_mode1_field0a=@mode1a,creature_mode1_field0b=@mode1b,
+                 creature_field_after_value=@after,creature_text=@text,creature_tail_flag=@tail,is_mirror=@mirror,mirror_source_uid=@mirrorSource,appearance_item_id=@appearance,guardian_gem_keys=@guardianGems,equipment_unlock_at_utc_ticks=@unlockAt,disjoint_prohibited=@disjointProhibited,updated_at=CURRENT_TIMESTAMP WHERE item_uid=@uid
+             """;
++        using var statement = await owner.StatementAsync(ct, sql).ConfigureAwait(false);
++        var command = statement.Value;
+         BindSnapshot(command, snapshot); command.Parameters.AddWithValue("@uid", uid);
+         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidDataException("Item row disappeared.");
+     }
+@@ -397,22 +404,25 @@
+     }
+     private async ValueTask DeleteSlotAsync(ContainerId container, int slot, CancellationToken ct)
+     {
+-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = "DELETE FROM item_slots WHERE owner_scope=@scope AND owner_id=@owner AND list_type=@list AND slot_index=@slot";
++        const string sql = "DELETE FROM item_slots WHERE owner_scope=@scope AND owner_id=@owner AND list_type=@list AND slot_index=@slot";
++        using var statement = await owner.StatementAsync(ct, sql).ConfigureAwait(false);
++        var command = statement.Value;
+         BindPlace(command, OwnerOf(container)); command.Parameters.AddWithValue("@slot", slot);
+         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidDataException("Item slot disappeared.");
+     }
+     private async ValueTask SetSlotCountAsync(long uid, int count, CancellationToken ct)
+     {
+-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = "UPDATE item_slots SET count=@count WHERE core_uid=@uid";
++        const string sql = "UPDATE item_slots SET count=@count WHERE core_uid=@uid";
++        using var statement = await owner.StatementAsync(ct, sql).ConfigureAwait(false);
++        var command = statement.Value;
+         command.Parameters.AddWithValue("@count", count); command.Parameters.AddWithValue("@uid", uid);
+         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidDataException("Item does not have exactly one position.");
+     }
+     private async ValueTask RemoveRowAsync(long uid, CancellationToken ct)
+     {
+-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
+-        command.CommandText = "DELETE FROM items WHERE item_uid=@uid AND NOT EXISTS(SELECT 1 FROM item_slots WHERE core_uid=@uid)";
++        const string sql = "DELETE FROM items WHERE item_uid=@uid AND NOT EXISTS(SELECT 1 FROM item_slots WHERE core_uid=@uid)";
++        using var statement = await owner.StatementAsync(ct, sql).ConfigureAwait(false);
++        var command = statement.Value;
+         command.Parameters.AddWithValue("@uid", uid);
+         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidOperationException("Only an unheld item can be deleted.");
+     }
+diff --git a/Server/src/Dfo.Server.Persistence/PersistenceModule.cs b/Server/src/Dfo.Server.Persistence/PersistenceModule.cs
+--- a/Server/src/Dfo.Server.Persistence/PersistenceModule.cs
++++ b/Server/src/Dfo.Server.Persistence/PersistenceModule.cs
+@@ -87,8 +87,13 @@
+             : Path.Combine(AppContext.BaseDirectory, configuredDatabasePath);
+         // The database first: it is what every table below reaches through, and it is what
+         // puts the file in shape.
+-        services.TryAddSingleton(provider => new SqliteDatabase(
+-            databasePath, provider.GetRequiredService<IDomainTransactionAccessor>()));
++        services.TryAddSingleton(provider =>
++        {
++            var database = new SqliteDatabase(databasePath, provider.GetRequiredService<IDomainTransactionAccessor>());
++            if (bool.TryParse(configuration["Database:PreparedCommands"], out var useBank) && useBank)
++                database.UsePreparedCommands();
++            return database;
++        });
+         var rooms = bool.TryParse(configuration["Database:RoomWrites"], out var enabled) && enabled;
+         var memory = bool.TryParse(configuration["Database:MemoryKills"], out var repeat) && repeat;
+         if (memory && !rooms) throw new InvalidOperationException("MemoryKills requires RoomWrites.");
+@@ -291,13 +296,16 @@
+         // registered as the item store without qualification because it is the one that keeps
+         // things; the store that does not is asked for by its own name.
+         services.TryAddSingleton(provider => new SqliteItemDomainStore(databasePath,
+-            provider.GetRequiredService<IInventoryContentsEventDomainService>()));
++            provider.GetRequiredService<IInventoryContentsEventDomainService>())
++            { Coordinator = provider.GetRequiredService<SqliteDatabase>() });
+         services.TryAddSingleton<ITransientItemDomainStoreFactory, Dfo.Server.Persistence.Inventory.TransientItemDomainStoreFactory>();
+         // The character's own rows, kept in the same database and therefore settled by the same
+         // participant as the items it owns.
+-        services.TryAddSingleton<ICharacterDomainStore>(_ => new SqliteCharacterDomainStore(databasePath));
++        services.TryAddSingleton<ICharacterDomainStore>(provider => new SqliteCharacterDomainStore(databasePath)
++            { Coordinator = provider.GetRequiredService<SqliteDatabase>() });
+         services.TryAddSingleton<ICreatureDomainStore>(provider => new SqliteCreatureDomainStore(databasePath,
+-            provider.GetRequiredService<IInventoryContentsEventDomainService>()));
++            provider.GetRequiredService<IInventoryContentsEventDomainService>())
++            { Coordinator = provider.GetRequiredService<SqliteDatabase>() });
+         services.TryAddSingleton<Dfo.Server.Abstractions.Guilds.IGuildWarehouseCustodyStore>(
+             provider => provider.GetRequiredService<SqliteItemDomainStore>());
+         services.TryAddSingleton<Dfo.Server.Abstractions.Guilds.IGuildWarehouseStore, Dfo.Server.Persistence.Guilds.SqliteGuildWarehouseStore>();
+@@ -305,12 +313,14 @@
+             provider => provider.GetRequiredService<SqliteItemDomainStore>());
+         // The character's quests, kept in the same database and therefore settled by the same
+         // participant as the character and the items it owns.
+-        services.TryAddSingleton<IQuestDomainStore>(_ => new SqliteQuestDomainStore(databasePath));
++        services.TryAddSingleton<IQuestDomainStore>(provider => new SqliteQuestDomainStore(databasePath)
++            { Coordinator = provider.GetRequiredService<SqliteDatabase>() });
+         // The character's combo pages, kept in the same database and therefore settled by the same
+         // participant again. It is handed the entry load's own reader of those rows rather than
+         // being left to select them a second way.
+         services.TryAddSingleton<IDarkKnightComboDomainStore>(
+             provider => new SqliteDarkKnightComboDomainStore(
+-                databasePath, provider.GetRequiredService<ICharacterComboPageTable>()));
++                databasePath, provider.GetRequiredService<ICharacterComboPageTable>())
++            { Coordinator = provider.GetRequiredService<SqliteDatabase>() });
+     }
+ }
+diff --git a/Server/src/Dfo.Server.Persistence/Quests/SqliteQuestDomainStore.cs b/Server/src/Dfo.Server.Persistence/Quests/SqliteQuestDomainStore.cs
+--- a/Server/src/Dfo.Server.Persistence/Quests/SqliteQuestDomainStore.cs
++++ b/Server/src/Dfo.Server.Persistence/Quests/SqliteQuestDomainStore.cs
+@@ -30,6 +30,8 @@
+         this.connectionString = new SqliteConnectionStringBuilder { DataSource = fullPath }.ToString();
+     }
+
++    // Standalone construction without DI is retained for the storage contract fixtures.
++    internal SqliteDatabase? Coordinator { get; init; }
+     public object StoreIdentity => this.connectionString;
+
+     public bool IsDurable => true;
+@@ -39,7 +41,8 @@
+         ArgumentNullException.ThrowIfNull(transaction);
+         var database = transaction.Enlist(
+             this.StoreIdentity,
+-            () => new SqliteDatabaseParticipant(this.connectionString));
++            () => Coordinator?.CreateParticipant(connectionString, transaction.IsReadOnly)
++                ?? new SqliteDatabaseParticipant(this.connectionString));
+         return database.Facet(FacetKey, owner => new SqliteQuestDomainStoreSession(owner));
+     }
+ }
+@@ -146,13 +149,13 @@
+     protected override async ValueTask<IReadOnlyList<StoredActiveQuest>> ReadRowsAsync(
+         OwnedCharacterId place, CancellationToken cancellationToken)
+     {
+-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
+-        command.CommandText =
+-            """
++        const string rowsSql = """
+             SELECT q.slot,q.quest_id,q.trigger_value,t.accepted_at_ticks FROM character_active_quests q
+             LEFT JOIN character_quest_acceptance_times t ON t.character_id=q.character_id AND t.slot=q.slot
+             WHERE q.character_id=@character;
+             """;
++        using var borrowed = await this.Owner.StatementAsync(cancellationToken, rowsSql).ConfigureAwait(false);
++        var command = borrowed.Value;
+         command.Parameters.AddWithValue("@character", place.Character.Value);
+         var rows = new List<StoredActiveQuest>();
+         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+diff --git a/Server/src/Dfo.Server.Protocol/Game/Dungeons/DungeonPartyRecipients.cs b/Server/src/Dfo.Server.Protocol/Game/Dungeons/DungeonPartyRecipients.cs
+--- a/Server/src/Dfo.Server.Protocol/Game/Dungeons/DungeonPartyRecipients.cs
++++ b/Server/src/Dfo.Server.Protocol/Game/Dungeons/DungeonPartyRecipients.cs
+@@ -25,10 +25,9 @@
+         SelectedSessionIdentity actor, DungeonRunId runId)
+     {
+         ArgumentNullException.ThrowIfNull(actor);
+-        var run = runs.Find(runId);
+-        if (run is null || runs.Find(actor.CharacterId)?.RunId != runId)
++        if (runs.ActivePartyOf(runId) is not { } key || runs.Locate(actor.CharacterId)?.RunId != runId)
+             return [];
+-        var party = parties.FindByKey(run.PartyKey);
++        var party = parties.FindByKey(key);
+         if (party is null)
+             return [];
+         var admittedGenerations = runGenerations.Find(runId).ToHashSet();
+@@ -38,7 +37,7 @@
+             .Where(session => session is not null
+                 && admittedGenerations.Contains(session)
+                 && (session.CharacterId != actor.CharacterId || session == actor)
+-                && runs.Find(session.CharacterId)?.RunId == runId)
++                && runs.Locate(session.CharacterId)?.RunId == runId)
+             .Select(session => session!)
+             .ToArray();
+     }
+diff --git a/Server/src/Dfo.Server.Protocol/Game/TownProjection/TownPresenceNotifications.cs b/Server/src/Dfo.Server.Protocol/Game/TownProjection/TownPresenceNotifications.cs
+--- a/Server/src/Dfo.Server.Protocol/Game/TownProjection/TownPresenceNotifications.cs
++++ b/Server/src/Dfo.Server.Protocol/Game/TownProjection/TownPresenceNotifications.cs
+@@ -26,11 +26,21 @@
+
+ internal sealed class TownParticipantTransferredHandler : INotificationHandler<TownParticipantTransferred>
+ {
++    private TownParticipantTransferred? last;
++    private BroadcastMessages? updates;
++
+     public ValueTask<IReadOnlyList<IServerNetworkMessage>> ComposeAsync(
+         NotificationRecipient recipient,
+         TownParticipantTransferred notification,
+-        CancellationToken cancellationToken) =>
+-        ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>([notification.Destination]);
++        CancellationToken cancellationToken)
++    {
++        if (!ReferenceEquals(last, notification))
++        {
++            updates = new([notification.Destination]);
++            last = notification;
++        }
++        return ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(updates!);
++    }
+ }
+
+ /// <summary>A visible character changed position inside the recipients' town area.</summary>

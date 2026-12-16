@@ -1,0 +1,86 @@
+{
+  "N1920C8OnLocksTraceOff10jp": {
+    "samples": {
+      "thread": 113347,
+      "mutexWait": 279,
+      "sql": 2900,
+      "sqliteMutex": 82,
+      "sqliteMemory": 265,
+      "reprepare": 192,
+      "sqliteWait": 32
+    },
+    "mutex": [
+      [
+        "unixShmLock",
+        10
+      ],
+      [
+        "pcache1Free",
+        9
+      ],
+      [
+        "pcache1Alloc",
+        6
+      ],
+      [
+        "sqlite3MemMalloc",
+        4
+      ],
+      [
+        "unixShmBarrier",
+        2
+      ],
+      [
+        "pcache1EnforceMaxPage",
+        1
+      ]
+    ],
+    "unparsed": 0
+  },
+  "N1920C8OnLocksTraceOn10jp": {
+    "samples": {
+      "thread": 110112,
+      "mutexWait": 8439,
+      "sql": 13168,
+      "sqliteMemory": 9907,
+      "sqliteMutex": 10343,
+      "sqliteWait": 8298,
+      "reprepare": 1953
+    },
+    "mutex": [
+      [
+        "sqlite3Malloc",
+        5153
+      ],
+      [
+        "sqlite3DbNNFreeNN",
+        2233
+      ],
+      [
+        "sqlite3DbFreeNN",
+        546
+      ],
+      [
+        "sqlite3Realloc",
+        130
+      ],
+      [
+        "pcache1Free",
+        117
+      ],
+      [
+        "pcache1Destroy",
+        21
+      ],
+      [
+        "releaseAllSavepoints",
+        19
+      ],
+      [
+        "sqlite3VdbeFreeCursorNN",
+        17
+      ]
+    ],
+    "unparsed": 0
+  }
+}
