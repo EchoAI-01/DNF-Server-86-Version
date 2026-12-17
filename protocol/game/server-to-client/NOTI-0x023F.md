@@ -52,6 +52,12 @@ BodyLength = 未知（字段集合已知不完整）
 
 <!-- 人工区：重新生成不会触碰本节及其之后的一切内容。 -->
 
+## 2026-12-15 `count == 0` 清空已完成任务映射（#85）
+
+**ClientStatic / Confirmed。** 同一 A21 镜像（`DNF.exe` SHA-256 `1F8244D3…20B00DD`，两份转储 `6BD2746D…53507` 与 `aaae2421…c8a3d` 字节完全一致）的 handler `RVA 0x00D62440`（`VA 0x01162440`）先调 `0x00E694C0(0)` 清空进行中任务表（`manager+0x04`），再按 `count` 循环读取 `(u16 questId, u32 triggerValue)`；`questId == 0xFFFF` 在 `0x00D62493..0x00D62496` 跳过而不写入进行中任务。循环结束后在 `0x00D624B4..0x00D624BE` 判断 `count == 0`，若为零则调用 `RVA 0x00A6B720`（`VA 0x00E6B720`，全镜像唯一调用点）→ `RVA 0x00AF2480`（`VA 0x00EF2480`），直接清空客户端已完成任务哈希表 `manager+0xB0`。普通选图构建器 `0x0231D490` 的任务门 `0x00A62D90` 依赖 `manager+0x04` 与 `manager+0xB0` 判定地下城可见性；因此在无剩余进行中任务时下发 `count == 0`（如主线完成券先发 `0x0164` 再发空 `0x023F`，或放弃最后一条进行中任务后仅发空 `0x023F`）会导致选图入口空白、重登收到登录批次 `0x0164` 后恢复。
+
+**CurrentImplementation（#85）：** `SupplementalSynchronizationCodec.EncodeAcceptedQuests` 在进行中任务为空时改写为 10 字节空槽占位 `count = 1, questId = 0xFFFF, trigger = 0`（`01 00 00 00 FF FF 00 00 00 00`），清空进行中任务表且不触发 `0x00E6B720`；同时批量清理与同步路径（`QuestClearCouponProjection`、`ExpertJobGiveUpSlice`、`GameFinishQuestCommand`）统一先发 `NOTI 0x023F` 再发 `NOTI 0x0164`，保证 `0x0164` 末尾 `0x00E62680` 基于最终进行中列表重算 `clear quest` 依赖。本修改已经静态反汇编与隔离 TCP/单测验证，尚待 A21 实机复测确认。
+
 ## 2026-10-18 组队循环任务同步（历史实现，2026-12-13 已修正）
 
 静态复核 RVA `00D62440..00D6250C` 及其任务入口 VA `00E75F17..00E75F32`：快照虽可从任务定义建立缺失任务，但**不会绑定 A21 循环任务看板单例（RVA `0x0032FA50`）**，导致队员无看板且通关不会发 `CMD 0x0022`（Issue #296）；此外异步 `NOTI 0x023F` 若先于 `CMD 0x001F` 到达会触发 `0x00D3865B` 重复加任务崩溃。

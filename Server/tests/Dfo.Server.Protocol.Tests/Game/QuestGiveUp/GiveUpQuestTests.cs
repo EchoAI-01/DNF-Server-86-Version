@@ -91,7 +91,10 @@ public sealed class GiveUpQuestTests
                 typeof(GiveUpQuestAcknowledgement), typeof(AcceptedQuestProgressMessage),
                 typeof(AvailableQuestListMessage)
             ], sender.Sent.Select(message => message.GetType()));
-            Assert.Empty(Assert.IsType<AcceptedQuestProgressMessage>(sender.Sent[1]).Quests);
+            var accepted = Assert.IsType<AcceptedQuestProgressMessage>(sender.Sent[1]);
+            Assert.Empty(accepted.Quests);
+            Assert.Equal(new byte[] { 1, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0 },
+                Assert.Single(accepted.EncodePayloads()).Body.ToArray());
             Assert.Empty(Assert.IsType<WorldContentSubject>(content.LastSubject).CarriedQuestIds);
         });
     }

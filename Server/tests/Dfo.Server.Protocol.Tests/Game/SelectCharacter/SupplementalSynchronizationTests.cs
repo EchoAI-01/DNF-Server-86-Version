@@ -154,7 +154,9 @@ public sealed class SupplementalSynchronizationTests
         Assert.Empty(SupplementalSynchronizationCodec.EncodeAcceptedQuests(null));
         var emptyQuest = Assert.Single(SupplementalSynchronizationCodec.EncodeAcceptedQuests([]));
         Assert.Equal((ushort)0x023F, Type(emptyQuest));
-        Assert.Equal([0, 0, 0, 0], Body(emptyQuest));
+        // A21 RVA 0x00D624BE clears the client's cleared-quest map (manager+0xB0) on count == 0;
+        // empty snapshots encode one vacant 0xFFFF slot (skipped at RVA 0x00D62493) instead.
+        Assert.Equal([1, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0], Body(emptyQuest));
 
         var quests = Assert.Single(SupplementalSynchronizationCodec.EncodeAcceptedQuests(
             [new AcceptedQuestProgressState(5, 6), new AcceptedQuestProgressState(7, 8)]));
