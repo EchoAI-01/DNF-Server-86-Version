@@ -27,6 +27,7 @@ public sealed class GameTitleBookMutationCommandHandler(
         var context = command.Dispatch;
         var message = command.Input;
         var replaceMirror = !message.Store && message.Space == 0x314D4254;
+        var action = replaceMirror ? "replace" : message.Store ? "store" : "withdraw";
         ValueTask Refuse() => outbox.RegisterCmdAsync(context.Connection.ConnectionId,
             new TitleBookMutationResponse(message.Store, replaceMirror ? 3 : message.Space,
                 replaceMirror ? 13 : message.Slot, message.Category, message.Index, 0x0A), ct);
@@ -34,7 +35,15 @@ public sealed class GameTitleBookMutationCommandHandler(
         if (!message.Complete || (message.Space is not (0 or 3) && !replaceMirror) || message.Slot < 0
             || message.Category is < 0 or > 4 || message.Index < 0 || session is null
             || !users.TryGetByConnection(context.Connection.ConnectionId, out var user) || user is null)
-        { await Refuse().ConfigureAwait(false); return false; }
+        {
+            if (session is not null)
+            {
+                logger.LogInformation(
+                    "Title book {Action} refused character={CharacterId} space={Space} slot={Slot} item={ItemId} category={Category} index={Index} reason=InvalidRequest",
+                    action, session.CharacterId.Value, message.Space, message.Slot, message.ItemId, message.Category, message.Index);
+            }
+            await Refuse().ConfigureAwait(false); return false;
+        }
 
         BusinessSlot slot;
         // Wire-address validation stays outside the original transaction, inside its original refusal policy.
@@ -72,6 +81,19 @@ public sealed class GameTitleBookMutationCommandHandler(
         var result = ((CommandWriteResult<TitleBookMutationResult>.Returned)write).Value;
         // This conversion has always followed the business catch; do not turn its failure into an ACK.
         var actual = A21InventoryLayout.ToGameSlot(result.Slot);
+        if (!result.Success)
+        {
+            logger.LogInformation(
+                "Title book {Action} refused character={CharacterId} space={Space} slot={Slot} item={ItemId} category={Category} index={Index} reason={Reason}",
+                action,
+                session.CharacterId.Value,
+                replaceMirror ? (int)InventoryContainerType.Main : (int)actual.Space,
+                replaceMirror ? message.Slot : actual.Index,
+                message.ItemId,
+                result.Category,
+                result.Index,
+                result.Reason ?? "Unknown");
+        }
         await outbox.RegisterCmdAsync(context.Connection.ConnectionId, new TitleBookMutationResponse(message.Store,
             (int)actual.Space, actual.Index, result.Category, result.Index, result.Success ? null : (byte)0x0A), ct).ConfigureAwait(false);
         return result.Success;
