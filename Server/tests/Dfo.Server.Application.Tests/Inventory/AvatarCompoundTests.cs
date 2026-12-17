@@ -301,6 +301,33 @@ public sealed class AvatarCompoundTests
         Assert.Equal(1, f.Count(target));
     }
 
+    [SkippableFact]
+    public async Task Knight_succeeds_for_bind_plus_with_mixed_avatar_parts()
+    {
+        using var f = Fixture();
+        f.Sql("UPDATE characters SET job=12");
+        f.SetLevel(30);
+        // 4 hats + 4 hairs -> rare coat 413500023 (A21 allows mixing the 8 regular avatar parts).
+        int[] materials = [413550010, 413550011, 413550012, 413550013, 413560010, 413560011, 413560012, 413560013];
+        await f.Seed(65, 490703713, 2);
+        for (var i = 0; i < materials.Length; i++)
+            await f.SeedCore(i, StackableItemCore.Create(8, materials[i], 35000 + i), InventoryContainerType.Avatar);
+
+        var body = BuildBindPlusBody(65, 413500023, 3, materials);
+        await EffectRequestTransport.SendRaw(f, new(1, 0x447, 0, 16), body);
+
+        var encoded = Bodies(f).ToArray();
+        Assert.Equal(3, encoded.Length);
+        var success = encoded[0];
+        Assert.Equal(55, success.Length);
+        Assert.Equal(1, success[0]);
+        Assert.Equal(413500023, BinaryPrimitives.ReadInt32LittleEndian(success.AsSpan(7)));
+        Assert.Equal(3, BinaryPrimitives.ReadUInt16LittleEndian(success.AsSpan(11)));
+        Assert.Equal(1, f.Count(490703713));
+        Assert.Equal(0, materials.Distinct().Sum(f.Count));
+        Assert.Equal(1, f.Count(413500023));
+    }
+
     [SkippableTheory]
     [InlineData("mixedJobMaterial", 490703713, 413550024, "InvalidAvatar", "IngredientJobMismatch")]
     [InlineData("wrongRecipeTarget", 490703713, 413550035, "InvalidChoice", "TargetNotInRecipe")]

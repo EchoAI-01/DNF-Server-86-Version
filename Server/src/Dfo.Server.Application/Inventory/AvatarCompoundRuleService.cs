@@ -80,8 +80,8 @@ internal sealed class AvatarCompoundRuleService(IAvatarCompoundDefinitionSource 
                 return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientUnknown" };
             if (item.Grade != converter.IngredientGrade)
                 return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientGradeMismatch" };
-            if (item.EquipmentType != target.EquipmentType)
-                return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientPartMismatch" };
+            if (!targets.ContainsKey(item.EquipmentType))
+                return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientPartUnsupported" };
             if (!AllowsJob(item))
                 return new(AvatarCompoundRejection.InvalidAvatar) { Detail = "IngredientJobMismatch" };
             if (!item.Permanent)
@@ -90,8 +90,10 @@ internal sealed class AvatarCompoundRuleService(IAvatarCompoundDefinitionSource 
         return new(AvatarCompoundRejection.None, [Create(target, (byte)input.Ability)], MaterialCount: converter.ConsumeCount);
 
         // Bind Plus validates the converter item's own [minimum level]/[usable job] via ItemUse;
-        // A21 UI (0x005BCE80, case 0x53 at 0x01F1883E) and PVF grade-2/3 avatars do not gate
-        // synthesis by the avatar's wear [minimum level] (commonly 30 on lv1-usable cubes).
+        // A21 UI (0x005BCE80, 0x005BA670, case 0x53 at 0x01F1883E, 0x005B88C0) does not gate
+        // synthesis by avatar wear [minimum level] or require ingredients to share the target's
+        // part (any of the 8 regular avatar parts may be mixed, while skin/aura/weapon parts
+        // stay excluded via targets.ContainsKey).
         bool AllowsJob(AvatarCompoundItemDefinition item) => item.Jobs.IsValid && item.Jobs.Allows(jobFamily);
     }
 

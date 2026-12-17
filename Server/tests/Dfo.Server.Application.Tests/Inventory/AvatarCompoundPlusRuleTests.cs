@@ -12,9 +12,12 @@ public sealed class AvatarCompoundPlusRuleTests
     private const int KnightRecipeConverter = 490703713;
     private const int PlaceholderRecipeConverter = 10007246;
     private const int KnightRareHat = 413550024;
+    private const int KnightRareCoat = 413500023;
     private const int KnightAdvancedHat = 413550010;
     private const int KnightNormalHat = 413550006;
     private const int KnightAdvancedCoat = 413500010;
+    private const int KnightSkinAvatar = 413590001;
+    private const int KnightAuroraAvatar = 413590002;
     private const int SwordmanRareHat = 101550582;
     private const int SwordmanAdvancedHat = 101550513;
     private const int GunnerRareHat = 104550591;
@@ -36,7 +39,11 @@ public sealed class AvatarCompoundPlusRuleTests
                 KnightRecipeConverter => new AbsoluteBindCubeDefinition(itemId, 2,
                     new Dictionary<QuestJobRequirement, IReadOnlyDictionary<string, int>>
                     {
-                        [QuestJobRequirement.Knight] = new Dictionary<string, int> { ["hat avatar"] = KnightRareHat },
+                        [QuestJobRequirement.Knight] = new Dictionary<string, int>
+                        {
+                            ["hat avatar"] = KnightRareHat,
+                            ["coat avatar"] = KnightRareCoat,
+                        },
                         [QuestJobRequirement.Gunner] = new Dictionary<string, int> { ["hat avatar"] = GunnerRareHat },
                     }),
                 PlaceholderRecipeConverter => new AbsoluteBindCubeDefinition(itemId, 2,
@@ -53,9 +60,12 @@ public sealed class AvatarCompoundPlusRuleTests
             ValueTask.FromResult<AvatarCompoundItemDefinition?>(itemId switch
             {
                 KnightRareHat => new(itemId, "hat avatar", 3, [0, 1, 2, 3, 4], true, false) { Jobs = KnightOnly, MinimumLevel = 30 },
+                KnightRareCoat => new(itemId, "coat avatar", 3, [0, 1, 2, 3], true, false) { Jobs = KnightOnly, MinimumLevel = 1 },
                 KnightAdvancedHat => new(itemId, "hat avatar", 2, [0, 1], true, false) { Jobs = KnightOnly, MinimumLevel = 30 },
                 KnightNormalHat => new(itemId, "hat avatar", 1, [0, 1], true, false) { Jobs = KnightOnly, MinimumLevel = 1 },
                 KnightAdvancedCoat => new(itemId, "coat avatar", 2, [0, 1], true, false) { Jobs = KnightOnly, MinimumLevel = 30 },
+                KnightSkinAvatar => new(itemId, "skin avatar", 2, [0], true, false) { Jobs = KnightOnly, MinimumLevel = 1 },
+                KnightAuroraAvatar => new(itemId, "aurora avatar", 2, [0], true, false) { Jobs = KnightOnly, MinimumLevel = 1 },
                 TemporaryKnightAdvancedHat => new(itemId, "hat avatar", 2, [0, 1], false, false) { Jobs = KnightOnly, MinimumLevel = 30 },
                 SwordmanRareHat => new(itemId, "hat avatar", 3, [0, 1], true, false) { Jobs = SwordmanOnly, MinimumLevel = 30 },
                 SwordmanAdvancedHat => new(itemId, "hat avatar", 2, [0, 1], true, false) { Jobs = SwordmanOnly, MinimumLevel = 30 },
@@ -106,9 +116,27 @@ public sealed class AvatarCompoundPlusRuleTests
     }
 
     [Theory]
+    [InlineData(KnightRareHat, KnightAdvancedHat, KnightAdvancedCoat)]
+    [InlineData(KnightRareCoat, KnightAdvancedHat, KnightAdvancedHat)]
+    [InlineData(KnightRareCoat, KnightAdvancedHat, KnightAdvancedCoat)]
+    public async Task Bind_plus_allows_mixed_compoundable_avatar_parts_for_any_recipe_target(
+        int targetId, int mainIngredient, int mixedIngredient)
+    {
+        var rules = new AvatarCompoundRuleService(new FakeContent());
+        var plan = await rules.PlanPlusAsync(12, 30, KnightRecipeConverter,
+            MakeInput(targetId, mainIngredient, replaceLastWith: mixedIngredient), default);
+
+        Assert.Equal(AvatarCompoundRejection.None, plan.Rejection);
+        Assert.Equal(1, plan.MaterialCount);
+        var output = Assert.Single(plan.Outputs);
+        Assert.Equal(targetId, output.ItemId);
+    }
+
+    [Theory]
     [InlineData(12, KnightRareHat, KnightAdvancedHat, SwordmanAdvancedHat, AvatarCompoundRejection.InvalidAvatar, "IngredientJobMismatch")]
     [InlineData(12, KnightRareHat, KnightAdvancedHat, KnightNormalHat, AvatarCompoundRejection.InvalidAvatar, "IngredientGradeMismatch")]
-    [InlineData(12, KnightRareHat, KnightAdvancedHat, KnightAdvancedCoat, AvatarCompoundRejection.InvalidAvatar, "IngredientPartMismatch")]
+    [InlineData(12, KnightRareHat, KnightAdvancedHat, KnightSkinAvatar, AvatarCompoundRejection.InvalidAvatar, "IngredientPartUnsupported")]
+    [InlineData(12, KnightRareHat, KnightAdvancedHat, KnightAuroraAvatar, AvatarCompoundRejection.InvalidAvatar, "IngredientPartUnsupported")]
     [InlineData(12, KnightRareHat, KnightAdvancedHat, TemporaryKnightAdvancedHat, AvatarCompoundRejection.UnsupportedLifetime, "IngredientNotPermanent")]
     [InlineData(2, GunnerRareHat, GunnerAdvancedHat, KnightAdvancedHat, AvatarCompoundRejection.InvalidAvatar, "IngredientJobMismatch")]
     public async Task Bind_plus_rejects_invalid_ingredients_with_specific_detail(
