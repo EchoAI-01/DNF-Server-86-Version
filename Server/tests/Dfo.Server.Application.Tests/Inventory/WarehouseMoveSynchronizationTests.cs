@@ -7,6 +7,7 @@ using Dfo.Server.Data.Networking;
 using Dfo.Server.Protocol.Game.MoveItemSpace;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Dfo.Server.Testing;
 
 namespace Dfo.Server.Application.Tests.Inventory;
@@ -232,11 +233,124 @@ public sealed class WarehouseMoveSynchronizationTests
         Assert.Equal(1, host.Scalar($"SELECT COUNT(*) FROM item_slots WHERE list_type={list}"));
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(12)]
+    public async Task Cargo_and_bag_equipment_moves_succeed_when_client_duplicates_template_in_destination_iv_and_still_reject_true_replays(
+        byte list)
+    {
+        var logs = new List<string>();
+        using var host = WarehouseStorageTests.Fixture(services =>
+            services.AddLogging(builder => builder.AddProvider(new CapturingLoggerProvider(logs))));
+        host.Sql("INSERT OR REPLACE INTO character_container_state(character_id,list_type,list_param16) VALUES(1,2,40); "
+            + "INSERT OR REPLACE INTO account_cargo_state(account_id,selection_key) VALUES(1,40);");
+        var equipment = StackableItemCore.Create(1, 3000, 1234) with { Durability = 17 };
+        await host.SeedCore(9, equipment);
+        var originalUid = host.Scalar("SELECT core_uid FROM item_slots WHERE list_type=0 AND slot_index=9");
+
+        // Bag -> Cargo, same slot index (9 -> 9): A21 CNInven::SendMoveItemSpace reads dstSlot from the source container,
+        // sending srcIV == 3000 and dstIV == 3000 while cargo slot 9 is empty.
+        await Send(host, 0, 9, list, 9, count: 1, instance: 3000, destinationInstance: 3000);
+        Assert.Null(Assert.Single(host.Sender.Messages.OfType<MoveItemSpaceResponse>()).ErrorCode);
+        AssertSlot(host, 0, 9, -1, 0, 0);
+        AssertSlot(host, list, 9, 3000, 1234, 0);
+        Assert.Equal(originalUid, host.Scalar($"SELECT core_uid FROM item_slots WHERE list_type={list} AND slot_index=9"));
+
+        // Verbatim replay of that same frame (now bag[9] is empty and cargo[9] holds 3000) is refused as MoveAlreadyMade.
+        logs.Clear();
+        await Send(host, 0, 9, list, 9, count: 1, instance: 3000, destinationInstance: 3000);
+        Assert.Equal(MoveItemSpaceResponse.Silent,
+            Assert.Single(host.Sender.Messages.OfType<MoveItemSpaceResponse>()).ErrorCode);
+        AssertSlot(host, 0, 9, -1, 0, 0);
+        AssertSlot(host, list, 9, 3000, 1234, 0);
+        var depositReplayLog = Assert.Single(logs, line => line.Contains("refused as MoveAlreadyMade", StringComparison.Ordinal));
+        Assert.Contains("item 3000", depositReplayLog);
+        Assert.Contains("from list 0 slot 9 (iv=3000, observed=empty)", depositReplayLog);
+        Assert.Contains($"to list {list} slot 9 (iv=3000, observed=item=3000 count=1 uid={originalUid})", depositReplayLog);
+
+        // Cargo -> Bag, same slot index (9 -> 9): A21 sends srcIV == 3000 and dstIV == 3000 while bag slot 9 is empty.
+        await Send(host, list, 9, 0, 9, count: 1, instance: 3000, destinationInstance: 3000);
+        Assert.Null(Assert.Single(host.Sender.Messages.OfType<MoveItemSpaceResponse>()).ErrorCode);
+        AssertSlot(host, list, 9, -1, 0, 0);
+        AssertSlot(host, 0, 9, 3000, 1234, 0);
+        Assert.Equal(originalUid, host.Scalar("SELECT core_uid FROM item_slots WHERE list_type=0 AND slot_index=9"));
+
+        // Verbatim replay of the withdrawal is still refused and does not re-deposit the item.
+        logs.Clear();
+        await Send(host, list, 9, 0, 9, count: 1, instance: 3000, destinationInstance: 3000);
+        Assert.Equal(MoveItemSpaceResponse.Silent,
+            Assert.Single(host.Sender.Messages.OfType<MoveItemSpaceResponse>()).ErrorCode);
+        AssertSlot(host, list, 9, -1, 0, 0);
+        AssertSlot(host, 0, 9, 3000, 1234, 0);
+        var withdrawReplayLog = Assert.Single(logs, line => line.Contains("refused as MoveAlreadyMade", StringComparison.Ordinal));
+        Assert.Contains($"from list {list} slot 9 (iv=3000, observed=empty)", withdrawReplayLog);
+        Assert.Contains($"to list 0 slot 9 (iv=3000, observed=item=3000 count=1 uid={originalUid})", withdrawReplayLog);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(12)]
+    public async Task Cargo_withdrawal_succeeds_when_another_copy_in_source_container_matches_destination_slot_and_reversed_replay_stays_blocked(
+        byte list)
+    {
+        var logs = new List<string>();
+        using var host = WarehouseStorageTests.Fixture(services =>
+            services.AddLogging(builder => builder.AddProvider(new CapturingLoggerProvider(logs))));
+        host.Sql("INSERT OR REPLACE INTO character_container_state(character_id,list_type,list_param16) VALUES(1,2,40); "
+            + "INSERT OR REPLACE INTO account_cargo_state(account_id,selection_key) VALUES(1,40);");
+        var firstCopy = StackableItemCore.Create(1, 3000, 1111) with { Durability = 11 };
+        var secondCopy = StackableItemCore.Create(1, 3000, 2222) with { Durability = 22 };
+        await host.SeedCore(9, firstCopy);
+        await host.SeedCore(10, secondCopy);
+        var firstUid = host.Scalar("SELECT core_uid FROM item_slots WHERE list_type=0 AND slot_index=9");
+        await Send(host, 0, 9, list, 2, count: 1, instance: 3000);
+        await Send(host, 0, 10, list, 10, count: 1, instance: 3000, destinationInstance: 3000);
+
+        // Cargo[2] -> Bag[10] while Cargo[10] also holds item 3000: A21 reads Cargo.GetItem(10) into dstIV == 3000.
+        await Send(host, list, 2, 0, 10, count: 1, instance: 3000, destinationInstance: 3000);
+        Assert.Null(Assert.Single(host.Sender.Messages.OfType<MoveItemSpaceResponse>()).ErrorCode);
+        AssertSlot(host, list, 2, -1, 0, 0);
+        AssertSlot(host, list, 10, 3000, 2222, 0);
+        AssertSlot(host, 0, 10, 3000, 1111, 0);
+        Assert.Equal(firstUid, host.Scalar("SELECT core_uid FROM item_slots WHERE list_type=0 AND slot_index=10"));
+
+        // Reversed drag: empty source Cargo[2], occupied destination Bag[10] with srcIV=0, dstIV=3000 moves it back to Cargo[2].
+        await Send(host, list, 2, 0, 10, count: 1, instance: 0, destinationInstance: 3000);
+        Assert.Null(Assert.Single(host.Sender.Messages.OfType<MoveItemSpaceResponse>()).ErrorCode);
+        AssertSlot(host, list, 2, 3000, 1111, 0);
+        AssertSlot(host, 0, 10, -1, 0, 0);
+
+        // True restatement of that reversed drag (now Cargo[2] holds 3000, Bag[10] empty, srcIV=0, dstIV=3000) is refused.
+        logs.Clear();
+        await Send(host, list, 2, 0, 10, count: 1, instance: 0, destinationInstance: 3000);
+        Assert.Equal(MoveItemSpaceResponse.Silent,
+            Assert.Single(host.Sender.Messages.OfType<MoveItemSpaceResponse>()).ErrorCode);
+        AssertSlot(host, list, 2, 3000, 1111, 0);
+        AssertSlot(host, 0, 10, -1, 0, 0);
+        var reversedReplayLog = Assert.Single(logs, line => line.Contains("refused as MoveAlreadyMade", StringComparison.Ordinal));
+        Assert.Contains($"from list {list} slot 2 (iv=0, observed=item=3000 count=1 uid={firstUid})", reversedReplayLog);
+        Assert.Contains("to list 0 slot 10 (iv=3000, observed=empty)", reversedReplayLog);
+    }
+
+    private sealed class CapturingLoggerProvider(List<string> lines) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(lines);
+        public void Dispose() { }
+        private sealed class CapturingLogger(List<string> lines) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter) => lines.Add(formatter(state, exception));
+        }
+    }
+
     private static async ValueTask Send(ShopFixture host, byte from, int source, byte into, int target,
-        int count = 0, int instance = 0)
+        int count = 0, int instance = 0, int destinationInstance = 0)
     {
         host.Sender.Messages.Clear();
-        _ = await MoveWire.Send(host, from, source, into, target, count, sourceIdentity: instance);
+        _ = await MoveWire.Send(host, from, source, into, target, count,
+            sourceIdentity: instance, destinationIdentity: destinationInstance);
     }
 
     private static void AssertSlot(ShopFixture host, byte list, int slot, int item, int count, int expiry)

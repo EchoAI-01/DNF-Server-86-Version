@@ -249,20 +249,50 @@ public sealed partial class GameMoveItemSpaceCommandHandler(
         // opinion about which slot an avatar belongs in and the client does, so `{To}` is the
         // client's answer and `{ItemId}` says what it was answering about. The one-argument `ItemMoveResult.Refused`
         // puts a zero here, for a refusal decided before any slot was read.
-        logger.LogInformation(
-            "Move item space {ConnectionId} character={CharacterId}: item {ItemId} "
-                + "from list {FromList} slot {From} to list {ToList} slot {To} refused as {Status}",
-            context.Connection.ConnectionId,
-            session.CharacterId.Value,
-            result.ItemId,
-            (byte)responseSource.Space,
-            responseSource.Index,
-            (byte)responseDestination.Space,
-            responseDestination.Index,
-            result.Status);
+        if (result.Status == ItemMoveStatus.MoveAlreadyMade)
+        {
+            logger.LogInformation(
+                "Move item space {ConnectionId} character={CharacterId}: item {ItemId} "
+                    + "from list {FromList} slot {From} (iv={SourceInstanceValue}, observed={ObservedSource}) "
+                    + "to list {ToList} slot {To} (iv={DestinationInstanceValue}, observed={ObservedDestination}) "
+                    + "refused as {Status}",
+                context.Connection.ConnectionId,
+                session.CharacterId.Value,
+                result.ItemId,
+                (byte)responseSource.Space,
+                responseSource.Index,
+                message.SourceInstanceValue,
+                FormatObservedSlot(result.ObservedSource),
+                (byte)responseDestination.Space,
+                responseDestination.Index,
+                message.DestinationInstanceValue,
+                FormatObservedSlot(result.ObservedDestination),
+                result.Status);
+        }
+        else
+        {
+            logger.LogInformation(
+                "Move item space {ConnectionId} character={CharacterId}: item {ItemId} "
+                    + "from list {FromList} slot {From} to list {ToList} slot {To} refused as {Status}",
+                context.Connection.ConnectionId,
+                session.CharacterId.Value,
+                result.ItemId,
+                (byte)responseSource.Space,
+                responseSource.Index,
+                (byte)responseDestination.Space,
+                responseDestination.Index,
+                result.Status);
+        }
         return (MoveItemSpaceResponse.Failure(
             responseSource, responseDestination, ErrorCodeFor(result.Status)), result);
     }
+
+    private static string FormatObservedSlot(ItemMoveSlotObservation? observed) => observed switch
+    {
+        null => "empty",
+        { ItemUid: { } uid } => $"item={observed.ItemId} count={observed.Count} uid={uid.Value}",
+        _ => $"item={observed.ItemId} count={observed.Count}",
+    };
 
     /// <summary>
     /// The client sentence that is true of this refusal, or silence when it owns none.
