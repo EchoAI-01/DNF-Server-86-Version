@@ -67,26 +67,38 @@ internal sealed class AvatarCompoundDomainService(ISelectedSessionDomainService 
         footprint.DemandActive(session);
         _ = transactions.Current ?? throw new InvalidOperationException("Avatar compound requires a transaction.");
         if (!sessions.IsInWorld(session))
-            return new(AvatarCompoundRejection.NoSession);
+            return new(AvatarCompoundRejection.NoSession) { Diagnostic = new(null, null, null, "SessionNotInWorld") };
         if (input.Ingredients.IsDefault || input.Ingredients.Length != AvatarCompoundPlusInput.IngredientCount
             || input.Ingredients.Any(x => x.Slot.Space != BusinessInventorySpace.Avatar)
             || input.Ingredients.Select(x => x.Slot).Distinct().Count() != input.Ingredients.Length
             || input.Material.Space is not (BusinessInventorySpace.Consumable or BusinessInventorySpace.QuickSlot))
-            return new(AvatarCompoundRejection.InvalidRequest);
+            return new(AvatarCompoundRejection.InvalidRequest) { Diagnostic = new(null, null, null, "InvalidInputShape") };
+
+        var character = characters.Get(session.CharacterId);
+        var identity = await character.IdentityAsync(ct).ConfigureAwait(false);
+        var progress = await character.ProgressAsync(ct).ConfigureAwait(false);
+        byte? job = identity?.Job;
+        byte? level = progress?.Level;
+        int? converterId = null;
+
+        AvatarCompoundResult Refuse(AvatarCompoundRejection rejection, string detail) =>
+            new(rejection) { Diagnostic = new(job, level, converterId, detail) };
 
         var material = slots.Find(session.CharacterId, input.Material);
         var avatar = slots.Find(session.CharacterId, input.Ingredients[0].Slot);
         if (material is null || avatar is null)
-            return new(AvatarCompoundRejection.MissingMaterial);
+            return Refuse(AvatarCompoundRejection.MissingMaterial, "ContainerUnbound");
         var now = clock.GetUtcNow();
         var box = await material.Container.GetAsync(input.Material.Index, ct).ConfigureAwait(false);
+        converterId = box?.ItemId;
         if (box is not { IsPile: true, Count: > 0 }
             || box.Snapshot.IsMirror || box.Snapshot.Lifetime.IsExpired(now))
-            return new(AvatarCompoundRejection.MissingMaterial);
+            return Refuse(AvatarCompoundRejection.MissingMaterial, "ConverterMissingOrExpired");
         if (Locked(box.Snapshot))
-            return new(AvatarCompoundRejection.Locked);
-        if (await itemUse.CanUseAsync(session.CharacterId, box.ItemId, ct) != ItemUsability.Allowed)
-            return new(AvatarCompoundRejection.InvalidChoice);
+            return Refuse(AvatarCompoundRejection.Locked, "ConverterLocked");
+        var usability = await itemUse.CanUseAsync(session.CharacterId, box.ItemId, ct).ConfigureAwait(false);
+        if (usability != ItemUsability.Allowed)
+            return Refuse(AvatarCompoundRejection.InvalidChoice, $"ConverterUse:{usability}");
 
         var ingredients = new List<ItemReference>(input.Ingredients.Length);
         foreach (var row in input.Ingredients)
@@ -94,24 +106,26 @@ internal sealed class AvatarCompoundDomainService(ISelectedSessionDomainService 
             var item = await avatar.Container.GetAsync(row.Slot.Index, ct).ConfigureAwait(false);
             if (item is null || item.ItemId != row.ItemId || item.IsPile || item.Snapshot.IsMirror
                 || !item.Type.HasFlag(ItemTraits.Avatar) || item.Snapshot.AvatarDetail is null)
-                return new(AvatarCompoundRejection.InvalidAvatar);
+                return Refuse(AvatarCompoundRejection.InvalidAvatar, "IngredientSlotMismatch");
             var snapshot = item.Snapshot;
             if (Locked(snapshot))
-                return new(AvatarCompoundRejection.Locked);
+                return Refuse(AvatarCompoundRejection.Locked, "IngredientLocked");
             if (!Permanent(snapshot))
-                return new(AvatarCompoundRejection.UnsupportedLifetime);
+                return Refuse(AvatarCompoundRejection.UnsupportedLifetime, "IngredientNotPermanent");
             if (HasJewels(snapshot))
-                return new(AvatarCompoundRejection.UnsupportedContent);
+                return Refuse(AvatarCompoundRejection.UnsupportedContent, "IngredientHasJewels");
             ingredients.Add(item);
         }
-        var character = characters.Get(session.CharacterId);
-        var identity = await character.IdentityAsync(ct).ConfigureAwait(false);
-        var progress = await character.ProgressAsync(ct).ConfigureAwait(false);
         if (identity is null || progress is null)
-            return new(AvatarCompoundRejection.NoSession);
+            return Refuse(AvatarCompoundRejection.NoSession, "CharacterStateUnavailable");
         var plan = await rules.PlanPlusAsync(identity.Job, progress.Level, box.ItemId, input, ct).ConfigureAwait(false);
-        return await SettleAsync(session, avatar.Container, ingredients, material, box, plan, now, footprint, ct)
+        var settled = await SettleAsync(session, avatar.Container, ingredients, material, box, plan, now, footprint, ct)
             .ConfigureAwait(false);
+        return settled with
+        {
+            Diagnostic = new(identity.Job, progress.Level, box.ItemId,
+                settled.Rejection == AvatarCompoundRejection.None ? null : plan.Detail ?? settled.Rejection.ToString()),
+        };
     }
 
     private async ValueTask<AvatarCompoundResult> SettleAsync(SelectedSessionIdentity session, IBusinessItemContainer avatar,

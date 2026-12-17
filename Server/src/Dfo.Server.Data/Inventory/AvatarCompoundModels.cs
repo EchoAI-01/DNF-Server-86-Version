@@ -21,6 +21,13 @@ public sealed record AvatarCompoundReceipt(SelectedSessionIdentity Session,
 {
     public ItemSnapshot? MaterialRemaining { get; init; }
 }
-public sealed record AvatarCompoundResult(AvatarCompoundRejection Rejection, AvatarCompoundReceipt? Receipt = null);
+public sealed record AvatarCompoundDiagnostic(byte? Job, byte? Level, int? ConverterId, string? Detail = null);
+public sealed record AvatarCompoundResult(AvatarCompoundRejection Rejection, AvatarCompoundReceipt? Receipt = null)
+{
+    public AvatarCompoundDiagnostic? Diagnostic { get; init; }
+}
 public sealed record AvatarCompoundPlan(AvatarCompoundRejection Rejection,
-    ImmutableArray<ItemSnapshot> Outputs = default, int MaterialCount = 0, int RareRate = 0);
+    ImmutableArray<ItemSnapshot> Outputs = default, int MaterialCount = 0, int RareRate = 0)
+{
+    public string? Detail { get; init; }
+}
