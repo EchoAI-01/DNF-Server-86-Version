@@ -1,0 +1,251 @@
+diff --git a/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs b/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs
+index a85a96a..2da009d 100644
+--- a/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs
++++ b/Server/src/Dfo.Server.Application/Execution/GameplayExecutor.cs
+@@ -152,7 +152,9 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
+                         job.Abandon(cause: null);
+                         continue;
+                     }
++                    var labStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                     await job.RunAsync().ConfigureAwait(false);
++                    LabExecutorStats.Add(System.Diagnostics.Stopwatch.GetTimestamp() - labStart, queue.Reader.Count);
+                 }
+             }
+         }
+@@ -311,6 +313,7 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
+             }
+ 
+             var elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
++            LabExecutorStats.AddType(work.CommandType, elapsed);
+             if (failure is not null)
+             {
+                 executor.Log(LogLevel.Error, failure,
+diff --git a/Server/src/Dfo.Server.Application/Execution/LabExecutorStats.cs b/Server/src/Dfo.Server.Application/Execution/LabExecutorStats.cs
+new file mode 100644
+index 0000000..ad6ff63
+--- /dev/null
++++ b/Server/src/Dfo.Server.Application/Execution/LabExecutorStats.cs
+@@ -0,0 +1,54 @@
++namespace Dfo.Server.Application.Execution;
++
++// LAB ONLY: how busy the executor is, per five seconds. Applied by Tool/ThroughputLab/profiling/labsnap.sh, never committed.
++internal static class LabExecutorStats
++{
++    private static readonly string Dir = Environment.GetEnvironmentVariable("LAB_STATS_DIR") ?? Path.Combine(Path.GetTempPath(), "dfo-lab-stats");
++    private static long busy, jobs, backlog, maxBacklog;
++    private static readonly System.Text.StringBuilder Lines = new();
++    private static readonly Timer Dumper = new(_ => Dump(), null, 5000, 5000);
++
++    public static void Add(long ticks, int queued)
++    {
++        busy += ticks;
++        jobs++;
++        backlog += queued;
++        if (queued > maxBacklog) maxBacklog = queued;
++    }
++
++    private static readonly Dictionary<string, (long Count, double Ms)> Types = new(StringComparer.Ordinal);
++
++    public static void AddType(string type, double ms)
++    {
++        lock (Types)
++        {
++            Types.TryGetValue(type, out var kept);
++            Types[type] = (kept.Count + 1, kept.Ms + ms);
++        }
++    }
++
++    private static void DumpTypes()
++    {
++        var text = new System.Text.StringBuilder();
++        lock (Types)
++            foreach (var (type, (count, ms)) in Types.OrderByDescending(x => x.Value.Ms))
++                text.AppendLine($"{type}\t{count}\t{ms:F0}\t{ms * 1000 / count:F0}");
++        try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "executor-types.tsv"), text.ToString()); } catch { }
++    }
++
++    private static void Dump()
++    {
++        DumpTypes();
++        var b = Interlocked.Exchange(ref busy, 0);
++        var j = Interlocked.Exchange(ref jobs, 0);
++        var q = Interlocked.Exchange(ref backlog, 0);
++        var m = Interlocked.Exchange(ref maxBacklog, 0);
++        if (j == 0) return;
++        var seconds = b / (double)System.Diagnostics.Stopwatch.Frequency;
++        lock (Lines)
++        {
++            Lines.AppendLine($"{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}\tbusy\t{seconds / 5:P1}\tjobs/s\t{j / 5.0:F0}\tus/job\t{seconds * 1e6 / j:F0}\tavgq\t{q / (double)j:F0}\tmaxq\t{m}");
++            try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "executor.tsv"), Lines.ToString()); } catch { }
++        }
++    }
++}
+diff --git a/Server/src/Dfo.Server.Persistence/Database/LabLedgerStats.cs b/Server/src/Dfo.Server.Persistence/Database/LabLedgerStats.cs
+new file mode 100644
+index 0000000..da387ff
+--- /dev/null
++++ b/Server/src/Dfo.Server.Persistence/Database/LabLedgerStats.cs
+@@ -0,0 +1,40 @@
++using System.Diagnostics;
++using Microsoft.Data.Sqlite;
++
++namespace Dfo.Server.Persistence.Database;
++
++// LAB ONLY: the ledger's running totals every five seconds. Applied by Tool/ThroughputLab/profiling/labsnap.sh, never committed.
++internal static class LabLedgerStats
++{
++    private static readonly string Dir = Environment.GetEnvironmentVariable("LAB_STATS_DIR") ?? Path.Combine(Path.GetTempPath(), "dfo-lab-stats");
++    private static SqliteLedger? watched;
++    private static string? wal;
++    private static readonly Timer Dumper = new(_ => Dump(), null, 5000, 5000);
++
++    public static void Watch(SqliteLedger ledger, string connectionString)
++    {
++        watched = ledger;
++        wal = new SqliteConnectionStringBuilder(connectionString).DataSource + "-wal";
++        GC.KeepAlive(Dumper);
++    }
++
++    private static void Dump()
++    {
++        if (watched is not { } ledger) return;
++        var c = ledger.Counters;
++        var f = Stopwatch.Frequency;
++        var size = wal is { } path && File.Exists(path) ? new FileInfo(path).Length : -1;
++        try
++        {
++            Directory.CreateDirectory(Dir);
++            File.AppendAllText(Path.Combine(Dir, "ledger.tsv"),
++                $"{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}\tuses\t{c.Uses}\tbatches\t{c.Batches}\tdurable\t{c.DurableCommits}\trollbacks\t{c.Rollbacks}"
++                + $"\tcommit_ms\t{c.CommitTicks * 1000 / f}\twait_ms\t{c.WaitTicks * 1000 / f}\trestarts\t{c.Restarts}\tmissed\t{c.MissedRestarts}"
++                + $"\trestart_ms\t{c.RestartTicks * 1000 / f}\tframes\t{c.LogFrames}\tckfail\t{c.CheckpointFailures}\twal\t{size}\trss\t{Environment.WorkingSet}"
++                + $"\tsyncs\t{c.Syncs}\tsync_ms\t{c.SyncTicks * 1000 / f}\tother\t{c.OtherWriters}"
++                + $"\thits\t{ledger.Cache.Hits}\tmisses\t{ledger.Cache.Misses}\tstale\t{ledger.Cache.Stale}\tchanges\t{ledger.Cache.Changes}\n");
++        }
++        catch { }
++        try { File.WriteAllText(Path.Combine(Dir, "cache-statements.tsv"), ledger.Cache.LabReport()); } catch { }
++    }
++}
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteLedger.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteLedger.cs
+index 4f996ea..d08fb13 100644
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteLedger.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteLedger.cs
+@@ -97,6 +97,7 @@ internal sealed class SqliteLedger : IDisposable
+         this.connectionString = connectionString;
+         this.jobEnded = this.JobEnded;
+         this.Cache = new SqliteOwnerCache(connectionString);
++        LabLedgerStats.Watch(this, connectionString);
+     }
+ 
+     /// <summary>What the ledger has done so far, for measurement.</summary>
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteOwnerCache.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteOwnerCache.cs
+index ce0a087..d5b578b 100644
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteOwnerCache.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteOwnerCache.cs
+@@ -187,6 +187,8 @@ internal sealed class SqliteOwnerCache : IDisposable
+         }
+         this.tableChanges = new long[this.tableKinds.Count];
+         this.residentByTable = new SqliteResidentTable?[this.tableKinds.Count];
++        this.LabTableChanges = new long[this.tableKinds.Count];
++        this.LabStaleBy = new long[this.tableKinds.Count];
+         using var create = link.CreateCommand();
+         create.CommandText = script.ToString();
+         create.ExecuteNonQuery();
+@@ -208,14 +210,20 @@ internal sealed class SqliteOwnerCache : IDisposable
+             if (this.IsCurrent(known, owner, entry.Clock)
+                 && (entry.Value is TResult || (entry.Value is null && default(TResult) is null)))
+             {
++                known.LabHits++;
+                 this.Hits++;
+                 value = (TResult)entry.Value!;
+                 return true;
+             }
+             this.Stale++;
++            known.LabStale++;
+         }
+         else
++        {
+             this.Misses++;
++            if (this.Find(statement) is { } seen) seen.LabMisses++;
++            else this.LabUnknownMisses[statement] = this.LabUnknownMisses.GetValueOrDefault(statement) + 1;
++        }
+         value = default!;
+         return false;
+     }
+@@ -231,7 +239,9 @@ internal sealed class SqliteOwnerCache : IDisposable
+         if (this.clock != readAt) return;
+         if (this.Find(statement) is not { } known)
+         {
+-            this.statements.Add(statement, known = new Statement(this.TablesReadBy(statement)));
++            this.statements.Add(statement, known = new Statement(this.TablesReadBy(statement)) { LabText = statement });
++            known.LabMisses += this.LabUnknownMisses.GetValueOrDefault(statement);
++            this.LabUnknownMisses.Remove(statement);
+             this.Remember(statement, known);
+         }
+         if (this.entries.Count >= EntryLimit) this.Clear();
+@@ -289,6 +299,7 @@ internal sealed class SqliteOwnerCache : IDisposable
+     /// reported again, so nothing read while it stood is kept.</summary>
+     public void RolledBack(int mark)
+     {
++        this.LabRolledBackChanges += this.pendingChanges.Count - mark;
+         for (var i = mark; i < this.pendingChanges.Count; i++)
+         {
+             var (table, kind, id) = this.pendingChanges[i];
+@@ -342,6 +353,7 @@ internal sealed class SqliteOwnerCache : IDisposable
+     /// <remarks>Also where a resident row hears it changed, whether by a write or by taking one back.</remarks>
+     private void Record(int table, SqliteOwnerKind kind, long id)
+     {
++        if (kind == SqliteOwnerKind.None) this.LabTableChanges[table]++;
+         var now = ++this.clock;
+         if (kind == SqliteOwnerKind.None) this.tableChanges[table] = now;
+         else
+@@ -377,10 +389,16 @@ internal sealed class SqliteOwnerCache : IDisposable
+             if (Holds(this.tableKinds[table], owner.Kind))
+             {
+                 if (this.ownerChanges.TryGetValue((table, owner.Kind, owner.Id), out var changed) && changed > readAt)
++                {
++                    this.LabStaleBy[table]++;
+                     return false;
++                }
+             }
+             else if (this.tableChanges[table] > readAt)
++            {
++                this.LabStaleBy[table]++;
+                 return false;
++            }
+         }
+         return true;
+     }
+@@ -446,6 +464,32 @@ internal sealed class SqliteOwnerCache : IDisposable
+     private sealed class Statement(int[] tables)
+     {
+         public int[] Tables { get; } = tables;
++        public string LabText = "";
++        public long LabHits, LabMisses, LabStale;
++    }
++
++    // LAB ONLY below.
++    internal long[] LabTableChanges = [];
++    internal long[] LabStaleBy = [];
++    internal long LabRolledBackChanges;
++    internal readonly Dictionary<string, long> LabUnknownMisses = new(StringComparer.Ordinal);
++
++    internal string LabReport()
++    {
++        var names = this.tableIds.ToDictionary(pair => pair.Value, pair => pair.Key);
++        var text = new StringBuilder();
++        text.Append($"rolledback_changes\t{this.LabRolledBackChanges}\n");
++        text.Append($"resident\thits\t{this.ResidentHits}\treads\t{this.ResidentReads}\n");
++        for (var t = 0; t < this.LabStaleBy.Length; t++)
++            if (this.LabStaleBy[t] > 0 || this.LabTableChanges[t] > 0)
++                text.Append($"table\t{names.GetValueOrDefault(t)}\tstale_caused\t{this.LabStaleBy[t]}\tglobal_changes\t{this.LabTableChanges[t]}\n");
++        foreach (var statement in this.statements.Values.OrderByDescending(x => x.LabStale + x.LabMisses))
++        {
++            var tables = string.Join(",", statement.Tables.Select(t => names.GetValueOrDefault(t)));
++            var line = statement.LabText.ReplaceLineEndings(" ");
++            text.Append($"stmt\t{statement.LabStale}\t{statement.LabMisses}\t{statement.LabHits}\t{tables}\t{(line.Length > 220 ? line[..220] : line)}\n");
++        }
++        return text.ToString();
+     }
+ 
+     private readonly record struct EntryKey(Statement Statement, SqliteOwner Owner);

@@ -1,0 +1,78 @@
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
+@@ -47,8 +47,40 @@
+     private static readonly int readLeases =
+         Environment.GetEnvironmentVariable("LAB_READS") switch { "1" => 1, "2" => 2, _ => 0 };
+     private StatementBank? bank;
+-    internal void UsePreparedCommands() => bank ??= new(ConnectionString);
+-    public void Dispose() => bank?.Dispose();
++    private static readonly bool cohost = Environment.GetEnvironmentVariable("LAB_SAME_BANK") == "1";
++    private static readonly bool useBulk = Environment.GetEnvironmentVariable("LAB_BULK") == "1";
++    private static readonly Dictionary<string,(StatementBank Handle,int Hosts)> shared = new(StringComparer.Ordinal);
++    internal StatementBank? DrainBank => useBulk ? bank : null;
++
++    internal void UsePreparedCommands()
++    {
++        if (!cohost) { bank ??= new(ConnectionString); return; }
++        // This is not on any per-command path. Sharing applies only to the same
++        // canonical file within the same process, never to transaction objects.
++        lock(shared)
++        {
++            if (bank is not null) return;
++            if (!shared.TryGetValue(ConnectionString,out var owner))
++                owner = (new StatementBank(ConnectionString),0);
++            shared[ConnectionString] = (bank = owner.Handle, checked(owner.Hosts+1));
++        }
++    }
++    public void Dispose()
++    {
++        var current = Interlocked.Exchange(ref bank,null);
++        if (current is null) return;
++        if (cohost)
++        {
++            lock(shared)
++            {
++                var (owner, hosts) = shared[ConnectionString];
++                if (owner != current) throw new InvalidOperationException("Wrong DB lease.");
++                if (hosts > 1) { shared[ConnectionString] = (owner,hosts-1); return; }
++                shared.Remove(ConnectionString);
++            }
++        }
++        current.Dispose();
++    }
+
+     internal SqliteWriteBuffer? Buffer { get; private set; }
+     internal SqliteWriteBuffer EnableBuffer(TimeProvider clock, bool rooms = false, bool memory = false) =>
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
+@@ -164,8 +164,26 @@
+     private async ValueTask PersistAsync(PendingBatch[] work, CancellationToken ct)
+     {
+         if (work.Length == 0) return;
+-        await using var link = new SqliteConnection(database.ConnectionString);
+-        await link.OpenAsync(ct).ConfigureAwait(false);
++        var bank = database.DrainBank;
++        var lease = bank?.Take(readOnly:false);
++        var link = lease?.Connection ?? new SqliteConnection(database.ConnectionString);
++        var clean = false;
++        try
++        {
++            ct.ThrowIfCancellationRequested();
++            if(link.State == System.Data.ConnectionState.Closed)
++                await link.OpenAsync(ct).ConfigureAwait(false);
++            await PersistOnConnectionAsync(link,work,ct).ConfigureAwait(false);
++            clean = true;
++        }
++        finally
++        {
++            if(lease is not null) bank!.Return(lease,false,clean);
++            else await link.DisposeAsync().ConfigureAwait(false);
++        }
++    }
++    private async ValueTask PersistOnConnectionAsync(SqliteConnection link, PendingBatch[] work, CancellationToken ct)
++    {
+         using var tx = link.BeginTransaction();
+         using var command = link.CreateCommand();
+         command.Transaction = tx;

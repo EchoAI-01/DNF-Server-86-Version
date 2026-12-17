@@ -1,0 +1,82 @@
+diff --git a/Server/src/Dfo.Server.Application/Quests/QuestAvailabilityRuleService.cs b/Server/src/Dfo.Server.Application/Quests/QuestAvailabilityRuleService.cs
+--- a/Server/src/Dfo.Server.Application/Quests/QuestAvailabilityRuleService.cs
++++ b/Server/src/Dfo.Server.Application/Quests/QuestAvailabilityRuleService.cs
+@@ -151,8 +151,8 @@
+
+     private async ValueTask<bool> MatchesExpertJobAsync(QuestDefinition quest, WorldContentSubject subject, CancellationToken ct)
+     {
+-        if (!MayBeExpertJobQuest(quest)) return true;
+         var grant = ReadExpertJobReward(quest);
++        if (!grant.Present && quest.ExpertJobRequirement is null && quest.JobChangeQuestCode != 20) return true;
+         if (grant.Present)
+             return quest.JobChangeQuestCode == 20 && subject.ExpertJob == ExpertJobType.None
+                 && !quest.CollisionQuestIds.Any(subject.CarriedQuestIds.Contains)
+@@ -181,8 +181,18 @@
+
+     internal static (bool Present, ExpertJobType? Type) ReadExpertJobReward(QuestDefinition quest)
+     {
+-        var rewards = quest.Rewards.Where(reward => reward.Kind == QuestRewardKind.ExpertJob).ToArray();
+-        return (rewards.Length > 0, rewards is [{ Values: [>= 1 and <= 4] award }] ? (ExpertJobType)award[0] : null);
++        var found = false;
++        ExpertJobType? granted = null;
++        var items = quest.Rewards;
++        for (var i = 0; i < items.Count; i++)
++        {
++            var reward = items[i];
++            if (reward.Kind != QuestRewardKind.ExpertJob) continue;
++            if (found) return (true, null);
++            found = true;
++            if (reward.Values is [>= 1 and <= 4] award) granted = (ExpertJobType)award[0];
++        }
++        return (found, granted);
+     }
+
+     private static bool DeclaresExpertJob(QuestDefinition quest) =>
+diff --git a/Server/src/Dfo.Server.Data/World/RoundTableQuestIds.cs b/Server/src/Dfo.Server.Data/World/RoundTableQuestIds.cs
+--- a/Server/src/Dfo.Server.Data/World/RoundTableQuestIds.cs
++++ b/Server/src/Dfo.Server.Data/World/RoundTableQuestIds.cs
+@@ -21,7 +21,14 @@
+         new(8577, 20169, "gawain"),
+     ];
+
+-    public static bool Contains(int questId) => questId == Introduction || Summons.Any(quest => quest.QuestId == questId);
++    public static bool Contains(int questId)
++    {
++        if (questId == Introduction) return true;
++        var summons = Summons;
++        for (var i = 0; i < summons.Count; i++)
++            if (summons[i].QuestId == questId) return true;
++        return false;
++    }
+ }
+
+ public sealed record RoundTableSummons(int QuestId, int NpcId, string ScriptName);
+diff --git a/Server/src/Dfo.Server.Infrastructure/Content/PvfLostLandContentSource.cs b/Server/src/Dfo.Server.Infrastructure/Content/PvfLostLandContentSource.cs
+--- a/Server/src/Dfo.Server.Infrastructure/Content/PvfLostLandContentSource.cs
++++ b/Server/src/Dfo.Server.Infrastructure/Content/PvfLostLandContentSource.cs
+@@ -43,7 +43,25 @@
+         PvfDungeonWarpParser.Read(sections, width, height)
+             .Select(warp => new LostLandWarp(warp.Source, warp.Target)).ToImmutableArray();
+
++    private sealed record PatrolIndex(object Archive, byte Width, byte Height, ImmutableArray<LostLandPatrol> Routes);
++    private PatrolIndex? index;
++
+     private ImmutableArray<LostLandPatrol> ReadPatrols(byte width, byte height, CancellationToken ct)
++    {
++        ct.ThrowIfCancellationRequested();
++        var archive = provider.Archive;
++        var previous = Volatile.Read(ref index);
++        if (previous is not null && ReferenceEquals(archive, previous.Archive)
++            && width == previous.Width && height == previous.Height)
++            return previous.Routes;
++
++        var routes = ParsePatrols(width, height, ct);
++        if (ReferenceEquals(archive, provider.Archive))
++            Volatile.Write(ref index, new(archive, width, height, routes));
++        return routes;
++    }
++
++    private ImmutableArray<LostLandPatrol> ParsePatrols(byte width, byte height, CancellationToken ct)
+     {
+         var routes = ImmutableArray.CreateBuilder<LostLandPatrol>();
+         var active = false;

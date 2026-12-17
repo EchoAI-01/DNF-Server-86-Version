@@ -1,0 +1,45 @@
+diff --git a/Server/tests/Dfo.Server.Application.Tests/Characters/CurrentCharacterStateTests.cs b/Server/tests/Dfo.Server.Application.Tests/Characters/CurrentCharacterStateTests.cs
+--- a/Server/tests/Dfo.Server.Application.Tests/Characters/CurrentCharacterStateTests.cs
++++ b/Server/tests/Dfo.Server.Application.Tests/Characters/CurrentCharacterStateTests.cs
+@@ -25,6 +25,41 @@
+ {
+     private static readonly CharacterId Id = new(71);
+     private static readonly AccountId Account = new(1);
++
++    [SkippableFact]
++    public async Task Daily_notification_projects_the_same_fields_and_guards_the_owner()
++    {
++        await TestGameplay.RunAsync(async () =>
++        {
++            Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
++            await using var fixture = new Fixture();
++            await fixture.SeedAsync();
++
++            async Task CheckAsync()
++            {
++                var full = await fixture.Entry.LoadAsync(Account, Id, default);
++                foreach (var include in new[] { false, true })
++                {
++                    var view = await fixture.Entry.LoadDailyPanelAsync(Account, Id, include, default);
++                    Assert.Equal(full.Progression.DailyChallengeCharacterLevel, view.Level);
++                    Assert.Equal(full.Progression.DailyChallengeClaimFlags, view.Claims);
++                    Assert.Equal(System.Text.Json.JsonSerializer.Serialize(full.Progression.DailyChallenges),
++                        System.Text.Json.JsonSerializer.Serialize(view.Groups));
++                    if (include) Assert.Equal(full.Quests.VisibilityFlags, view.Visibility);
++                    else Assert.Null(view.Visibility);
++                }
++            }
++            await CheckAsync();
++            await Assert.ThrowsAsync<InvalidDataException>(() =>
++                fixture.Entry.LoadDailyPanelAsync(new AccountId(2), Id, false, default).AsTask());
++            await using (var rollback = fixture.Scope.Begin())
++            {
++                await fixture.ChangeAsync();
++                await CheckAsync();
++            }
++            await CheckAsync();
++        });
++    }
+
+     [SkippableFact]
+     public async Task Same_character_reads_transaction_changes_rollback_commit_and_reload()

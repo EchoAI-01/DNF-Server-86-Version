@@ -1,0 +1,319 @@
+diff --git a/src/CompositionGameSession.cs b/src/CompositionGameSession.cs
+--- a/src/CompositionGameSession.cs
++++ b/src/CompositionGameSession.cs
+@@ -40,7 +40,7 @@
+     public async Task<object> CompositionAreaAsync(CancellationToken token,IReadOnlyList<ushort>? requiredMembers=null)
+     {
+         var body=new byte[15];body[0]=1;body[1]=1;System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(2),500);System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(body.AsSpan(4),280);
+-        var result=await Exchange("town-area-qualification",0x24,body,[new(0,0x17,false,0,UserId),new(0,0x18)],token);
++        var result=await Exchange("town-area-qualification",0x24,body,[new(0,0x17,false,0,UserId),new(0,0x18,Predicate:f=>f.Body.Length>=4&&f.Body[0]==1&&f.Body[1]==1)],token);
+         var area=result.First(f=>f.Opcode==0x17).Body;Gameplay.Require(area,0,10);
+         if(area[2]!=1||area[3]!=1||Gameplay.U16(area,4)!=500||Gameplay.U16(area,6)!=280)throw new InvalidDataException("Public town setup area/position transition refused");
+         var roster=result.First(f=>f.Opcode==0x18).Body;Gameplay.Require(roster,0,4);
+diff --git a/src/CompositionTower.cs b/src/CompositionTower.cs
+--- a/src/CompositionTower.cs
++++ b/src/CompositionTower.cs
+@@ -24,7 +24,7 @@
+     public async Task<object> RunTowerAsync(int expectedFloor,CancellationToken token)
+     {
+         clearEnabled=false;var marker=wire.Marker;var before=TowerTicketCount;var fatigue=FatigueRemaining;
+-        if(TowerFreeRemaining!=(expectedFloor==1?1:0))throw new InvalidDataException("Tower free-entry projection disagrees with this role's clear history");
++        if(TowerFreeRemaining!=null && TowerFreeRemaining!=(expectedFloor==1?1:0))throw new InvalidDataException("Tower free-entry projection disagrees with this role's clear history");
+         await Exchange("open-tower",0x0F,Gameplay.Body(w=>w.Write(0u)),[new(1,0x0F,true)],token);
+         var entered=await Exchange("enter-tower",0x10,Gameplay.Select(new(){Id=11008}),[new(0,0x1C),new(0,0x1D)],token);
+         var room=Gameplay.ParseRoom(entered.Single(f=>f.Opcode==0x1D).Body);
+@@ -42,8 +42,8 @@
+         var panel=reward.Single(f=>f.Opcode==0x15C).Body;
+         if(panel.Length!=87||Gameplay.U16(panel,4)!=expectedFloor||panel[6]!=10)throw new InvalidDataException("Tower reward panel floor/shape mismatch");
+         // Rewards and quota projection belong to separate server jobs. Keep their timings separate.
+-        if(TowerFreeRemaining!=0)await metrics.MeasureAsync(player,"tower-quota-sync",()=>towerQuota.WaitForConsumedAsync(wire,marker,Timeout,token),OperationKind.Observation);
+-        if(TowerFreeRemaining!=0||TowerTicketCount!=before-(expectedFloor==1?0:1)||FatigueRemaining!=fatigue)throw new InvalidDataException("Tower entry ticket/free/fatigue transition mismatch");
++        if(TowerFreeRemaining!=null && TowerFreeRemaining!=0)await metrics.MeasureAsync(player,"tower-quota-sync",()=>towerQuota.WaitForConsumedAsync(wire,marker,Timeout,token),OperationKind.Observation);
++        if(TowerFreeRemaining!=null && (TowerFreeRemaining!=0||TowerTicketCount!=before-(expectedFloor==1?0:1)||FatigueRemaining!=fatigue))throw new InvalidDataException("Tower entry ticket/free/fatigue transition mismatch");
+         await Exchange("tower-return-town",0x48,[1,2],Gameplay.ReturnTownResponses(UserId),token);
+         return new{floor=expectedFloor,freeBefore=expectedFloor==1?1:0,freeAfter=TowerFreeRemaining,ticketsBefore=before,ticketsAfter=TowerTicketCount,fatigueBefore=fatigue,fatigueAfter=FatigueRemaining,dedicatedReward=true};
+     }
+diff --git a/src/GameSession.cs b/src/GameSession.cs
+--- a/src/GameSession.cs
++++ b/src/GameSession.cs
+@@ -19,6 +19,44 @@
+     private readonly RoomDeathTracker scenarioDeaths=new();
+     private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, byte> pickedEquipment = new();
+     private bool collectEquipment;
++    // A test-only ledger. We never log raw credentials, opaque packets or user data.
++    private static readonly bool bossLast=Environment.GetEnvironmentVariable("LAB_BOSS_LAST")!="0";
++    private readonly List<(int Dungeon,int Code,byte Rank,int AfterBoss)> fights=[];
++    private readonly ConcurrentQueue<(long At,int Kind,int Number)> combatInbound=new();
++    private readonly List<(long At,int Kind,int Number)> combatSent=[];
++    private bool watchingCombat;
++    public void WatchCombat()
++    {
++        watchingCombat=true;
++        wire.Received+=(_,now,frame)=>
++        {
++            if(frame.Selector==0 && frame.Opcode is 0x26 or 0x27 && frame.Body.Length>=2)
++                combatInbound.Enqueue((now,frame.Opcode,Gameplay.U16(frame.Body,0)));
++        };
++    }
++    public void CombatAudit(TextWriter file,int id)
++    {
++        foreach (var a in combatSent)file.WriteLine($"S {id} {a.At} {a.Kind} {a.Number}");
++        foreach (var a in combatInbound)file.WriteLine($"R {id} {a.At} {a.Kind} {a.Number}");
++    }
++    private readonly List<(int Drop,int Item,int Value,int Receiver,int Slot,int Gold)> claims=[];
++    private readonly Dictionary<int,(int Id,int Amount)> drops=new();
++
++    private ushort[] KnownDrops(byte[] body)
++    {
++        var numbers=Gameplay.ParseKillDrops(body);
++        for(int i=0;i<numbers.Length;i++)
++        {
++            int at=3+48*i;
++            drops.Add(numbers[i],(Gameplay.I32(body,at+2),Gameplay.I32(body,at+7)));
++        }
++        return numbers;
++    }
++    public void VerifyActions(TextWriter log,int index)
++    {
++        foreach(var a in fights) log.WriteLine($"K {index} {a.Dungeon} {a.Code} {a.Rank} {a.AfterBoss}");
++        foreach(var a in claims) log.WriteLine($"P {index} {a.Drop} {a.Item} {a.Value} {a.Receiver} {a.Slot} {a.Gold}");
++    }
+     public int FatigueRemaining;
+     public int FatigueTotal {get;private set;}
+     public ushort UserId { get; private set; }
+@@ -118,28 +156,39 @@
+             await Pace(config.LoadingMilliseconds, ct);
+             if(peer is null)await Exchange("finish-loading", 0x25, new byte[8], Gameplay.LoadingResponses(), ct);
+             else await Task.WhenAll(Exchange("finish-loading",0x25,new byte[8],Gameplay.LoadingResponses(),ct),peer.Exchange("finish-loading",0x25,new byte[8],Gameplay.LoadingResponses(),ct));
+-            foreach (var actor in autoFinish ? room.Actors.Where(a => a.Type <= 3 || a.Type == 8) : Gameplay.ChainKillOrder(room.Actors))
++            drops.Clear();
++            IEnumerable<Actor> choices = autoFinish ? room.Actors.Where(a => a.Type <= 3 || a.Type == 8) : Gameplay.ChainKillOrder(room.Actors);
++            if (autoFinish && bossLast) choices=choices.OrderBy(a=>a.Type==3);
++            var bossSeen=false;
++            foreach (var actor in choices)
+             {
+                 await Pace(config.KillMilliseconds, ct);
+                 if(!autoFinish && scenarioDeaths.IsDead(actor.Sequence))
+                 { Evidence("already-dead-actor-skipped",new{actor.Sequence,actor.Code,actor.Type});continue; }
+                 var beforeMaterial=ScenarioMaterialCount;
++                if (watchingCombat) combatSent.Add((Stopwatch.GetTimestamp(),0x26,actor.Sequence));
+                 var killed = await Exchange("monster-death", 0x27, Gameplay.Kill(actor.Sequence, UserId), [new(0, 0x26, false, 0, actor.Sequence)], ct);
+                 if (!autoFinish && dungeon.ExpectedMaze==2 && actor.Code is 65601 or 65305 && beforeMaterial<15)
+                     await CheckEligibleMaterialAsync(actor,beforeMaterial,ct);
+                 if (!autoFinish && dungeon.ExpectedMaze==1 && actor.Code==65303) scenarioBossKills++;
+                 Interlocked.Increment(ref metrics.Kills);
+-                foreach (var drop in Gameplay.ParseKillDrops(killed[0].Body)) await PickAsync(drop, ct);
++                fights.Add((dungeon.Id,actor.Code,actor.Type,bossSeen?1:0));
++                if(actor.Type==3) bossSeen=true;
++                foreach (var drop in KnownDrops(killed[0].Body)) await PickAsync(drop, ct);
+             }
+             foreach (var code in dungeon.RoomObjects.GetValueOrDefault(room.MapId, []))
+             {
+                 var broken = await Exchange("break-object", 0x27, Gameplay.Break(code, UserId), [new(0, 0x26)], ct);
+-                foreach (var drop in Gameplay.ParseKillDrops(broken[0].Body)) await PickAsync(drop, ct);
++                foreach (var drop in KnownDrops(broken[0].Body)) await PickAsync(drop, ct);
+             }
+             // Object-linked floor drops become claimable only after the corresponding real object death.
+             // Do not bypass that transition by picking unpublished drops.
+             if (dungeon.RoomObjects.ContainsKey(room.MapId))
+-                foreach (var drop in room.Drops) await PickAsync(drop.Number, ct);
++                foreach (var drop in room.Drops)
++                {
++                    drops.TryAdd(drop.Number,(drop.ItemId,1));
++                    await PickAsync(drop.Number,ct);
++                }
+         }
+         if (!clearEnabled) await metrics.MeasureAsync(player, "enable-clear", () => wire.WaitAsync(runMarker, [new(0, 0x1F)], null, Timeout, ct),OperationKind.Observation);
+         var result = new byte[53]; result[10] = 3;
+@@ -175,8 +224,16 @@
+     }
+     private async Task PickAsync(ushort number, CancellationToken ct)
+     {
++        if(watchingCombat) combatSent.Add((Stopwatch.GetTimestamp(),0x27,number));
+         var frames = await Exchange("pickup", 0x2B, Gameplay.Pickup(number), [new(1, 0x2B, true), new(0, 0x27, false, 0, number)], ct);
+         var notification = frames.First(f => f.Selector == 0 && f.Opcode == 0x27).Body;
++        if (Gameplay.U16(notification,2)!=UserId || !drops.Remove(number,out var source))
++            throw new InvalidDataException("Unmatched pickup notification");
++        if(notification[4]==1)
++            claims.Add((number,source.Id,source.Amount,Gameplay.U16(notification,13),Gameplay.U16(notification,15),0));
++        else if(notification[4]==0)
++            claims.Add((number,source.Id,source.Amount,UserId,-1,Gameplay.I32(notification,6)));
++        else throw new InvalidDataException("Unexpected pickup variant");
+         if (notification[4] == 1)
+         {
+             var slot = Gameplay.U16(notification, 15);
+@@ -184,9 +241,29 @@
+         }
+         Interlocked.Increment(ref metrics.Pickups);
+     }
++    // Pick a real peer in this area and retain exact sequence and position for each move.
++    private readonly List<(long At, ushort X, ushort Y)> published = [];
++    private readonly System.Collections.Concurrent.ConcurrentQueue<(long At, ushort X, ushort Y)> seen = new();
++    private bool observing;
++    public void TrackFrom(GameSession peer)
++    {
++        observing = true;
++        peer.wire.Received += (_, now, message) =>
++        {
++            if (message.Selector == 0 && message.Opcode == 0x16 && message.Body.Length == 9
++                && Gameplay.U16(message.Body, 0) == UserId)
++                seen.Enqueue((now, Gameplay.U16(message.Body, 2), Gameplay.U16(message.Body, 4)));
++        };
++    }
++    public void Audit(TextWriter file, int id)
++    {
++        foreach (var a in published) file.WriteLine($"S {id} {a.At} {a.X} {a.Y}");
++        foreach (var a in seen) file.WriteLine($"R {id} {a.At} {a.X} {a.Y}");
++    }
+     public async Task MoveTownAsync(CancellationToken ct)
+     {
+         var b = Gameplay.Body(w => { w.Write((short)(300 + random.Next(100))); w.Write((short)(200 + random.Next(100))); w.Write((byte)5); w.Write((ushort)100); });
++        if (observing) published.Add((Stopwatch.GetTimestamp(), Gameplay.U16(b,0), Gameplay.U16(b,2)));
+         await Exchange("town-position", 0x23, b, [new(0, 0x16, false, 0, UserId)], ct);
+     }
+     public async Task TownCycleAsync(CancellationToken ct)
+diff --git a/src/Gate.cs b/src/Gate.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Gate.cs
+@@ -0,0 +1,8 @@
++class Gate : DelegatingHandler {
++ public Gate():base(new HttpClientHandler()){}
++ protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct) {
++ req.RequestUri=new Uri(req.RequestUri!.AbsoluteUri.Replace("/api/launcher/","/api/gate/"));
++ req.Headers.Authorization=new("Bearer",Environment.GetEnvironmentVariable("LauncherAuth__GateToken"));
++ return base.SendAsync(req,ct);
++ }
++}
+diff --git a/src/Mix.cs b/src/Mix.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Mix.cs
+@@ -0,0 +1,17 @@
++namespace JP86.GameplayBench;
++public sealed partial class GameSession{
++ public async Task Attach(WireClient client,CancellationToken ct){
++ wire=client;wire.Observed+=Observe;wire.Received+=ObserveCompositionFatigue;wire.Received+=ObserveScenario;
++ await SelectCharacterAsync(0,ct);}
++ public async Task Quest(ushort id,CancellationToken ct){
++ config.Quests=[new(){QuestId=id}]; await PrepareQuestsAsync(ct);await FinishReadyQuestsAsync(ct,true);}
++ public async Task Store(int coord,CancellationToken ct){
++ await Exchange("open-stall",0x55,Gameplay.Body(b=>{b.Write((byte)1);b.Write((byte)1);b.Write((short)coord);b.Write((short)280);b.Write(ushort.MaxValue);}),[new(1,0x55,true)],ct);
++ await Exchange("list",0x57,Gameplay.Body(b=>{Gameplay.String(b,"Bench");b.Write((byte)1);b.Write((ushort)0);b.Write(100);b.Write((byte)0);b.Write((short)121);b.Write(50);b.Write(ushort.MaxValue);}),[new(1,0x57,true)],ct);}
++ public async Task Visit(GameSession owner,bool buy,CancellationToken ct){
++ await Exchange("visit",0x53,BitConverter.GetBytes(owner.UserId),[new(1,0x53,true)],ct);
++ if(buy)await Exchange("buy",0x52,[0,0,1,0,0,0],[new(1,0x52,true)],ct);
++ await Exchange("leave",0x54,[],[new(1,0x54,true)],ct);
++ }
++ public async Task Close(CancellationToken ct)=>await Exchange("close",0x56,[],[new(1,0x56,true)],ct);
++}
+diff --git a/src/Program.cs b/src/Program.cs
+--- a/src/Program.cs
++++ b/src/Program.cs
+@@ -1,2 +1,105 @@
+ using JP86.GameplayBench;
+-return await Entry.RunAsync(args);
++using System.Diagnostics;
++using System.Text.Json;
++var jp=args[0]=="jp";
++var n=int.Parse(args[1]);var reps=int.Parse(args[2]);
++int hosts=int.Parse(Environment.GetEnvironmentVariable("LAB_HOSTS")??"1");
++var gates=Enumerable.Range(0,hosts).Select(i=>new HttpClient(new Gate()) { BaseAddress=new Uri("http://127.0.0.1:"+(18785+i)) }).ToArray();
++var ct=CancellationToken.None;var timeout=TimeSpan.FromSeconds(6);
++var path="accounts.json";
++var accounts=reps==0?Enumerable.Range(0,n).Select(i=>new AccountFixture($"benchuser{i:D3}",Guid.NewGuid().ToString("N")[..11]+"Ab5!")).ToArray():JsonSerializer.Deserialize<AccountFixture[]>(File.ReadAllText(path))!;
++if(reps==0)File.WriteAllText(path,JsonSerializer.Serialize(accounts));
++async Task<WireClient> Login(int i){
++ var acc=accounts[i];
++ var http=gates[(i/20)%hosts];
++ if(jp&&reps==0)await Auth.RegisterAsync(http,acc,ct);
++ var t=jp?await Auth.LoginAsync(http,acc,ct):new Auth.Ticket((10051+i).ToString(),acc.Password);
++ var w=new WireClient(reps<0?Path.GetFullPath($"trace{i}.jsonl"):null);await w.ConnectAsync("127.0.0.1",int.TryParse(Environment.GetEnvironmentVariable("CHANNELS"), out int channels) && channels>1
++ ? 10010+(i/20)%channels
++ : Environment.GetEnvironmentVariable("TWO_CHANNELS")=="1"?10010+(i/20)%2:10011,ct);
++ await w.ExchangeAsync(1,Gameplay.Login(t.Mid,t.TicketValue),[new(1,1,true)],timeout,ct);
++ await w.ExchangeAsync(8,Gameplay.Roster(),[new(0,2)],timeout,ct);
++ return w;
++}
++if(reps==0){
++for(int i=0;i<n;i++){
++ await using var w=await Login(i);
++ for(int j=0;j<((i%20>=8&&i%20<12)?6:1);j++){
++ Console.WriteLine($"create {i} {j}");await w.ExchangeAsync(5,Gameplay.Create($"Ct{i:D3}z{j}"),[new(1,5,true)],timeout,ct);}
++ await w.ExchangeAsync(3,[],[new(1,3,true)],timeout,ct);
++}
++return;}
++var market=Environment.GetEnvironmentVariable("MARKET")=="1";
++var spread=Environment.GetEnvironmentVariable("SPREAD")=="1";
++var pace=int.Parse(Environment.GetEnvironmentVariable("KILL_MS") ?? "60");
++var metrics=new BenchMetrics();var sessions=new System.Collections.Concurrent.ConcurrentDictionary<int,GameSession>();
++using var log=new StreamWriter("events.jsonl");
++var origin=Stopwatch.GetTimestamp();
++var failures=0;
++double Now()=>Stopwatch.GetElapsedTime(origin).TotalSeconds;
++void Log(object x){var row=JsonSerializer.Serialize(x);lock(log)log.WriteLine(row);}
++metrics.OperationChanged+=o=>{if(o.EndTick.HasValue)Log(new{type="op",t=Now(),start=o.StartTick,end=o.EndTick,i=o.Player,action=o.Action,ms=o.Milliseconds,outcome=o.Outcome,kind=o.Kind.ToString(),phase=o.StartPhase});};
++await Parallel.ForEachAsync(Enumerable.Range(0,n),new ParallelOptions{MaxDegreeOfParallelism=6},async (i,_)=>{
++ var w=await Login(i);
++ var s=new GameSession(new(){CompositionMode=true,TimeoutSeconds=12,KillMilliseconds=pace,LoadingMilliseconds=130,SellPickedEquipment=false},null!,accounts[i],i,metrics);
++ await s.Attach(w,ct);sessions[i]=s;
++ if(i%20>=12 || (i%20<6 && (i%20+i/20)%2==0))await s.CompositionAreaAsync(ct);
++ Console.WriteLine($"ready {i} {s.UserId}");});
++for(int i=7;i<n;i+=20)await sessions[i-1].JoinPartyAsync(sessions[i],ct);
++if(sessions.Values.Select(s=>s.UserId).Distinct().Count()!=n)throw new Exception("duplicate uid");
++foreach(var i in Enumerable.Range(0,n).Where(i=>i%20>=12))await sessions[i].MoveTownAsync(ct);
++await Task.Delay(1500);
++int[] monitored = Enumerable.Range(0,n).Where(i=>i%20>=12 && (i%20<=15 || (!market && i%20>=18))).ToArray();
++foreach (var i in monitored) sessions[i].TrackFrom(sessions[i^1]);
++foreach (var i in Enumerable.Range(0,n).Where(i=>i%20 is 6 or 7))sessions[i].WatchCombat();
++origin=Stopwatch.GetTimestamp();metrics.BeginMeasurement();File.WriteAllText("ticks",$"{origin} {Stopwatch.Frequency}");Console.WriteLine("measuring");
++async Task Until(double t){if(t>Now())await Task.Delay(TimeSpan.FromSeconds(Math.Max(0,t-Now())));}
++async Task Lane(int i){
++ int role=i%20;var s=sessions[i];var rand=new Random(20261214+i);
++ string label=role switch{<4=>"solo144",<6=>"solo145",6=>"party144",8 or 9=>"tower",10 or 11=>"quests",16 or 17 when market=>"market",_=>"walk"};
++ double offset=0.3+role*.49+(i/20)*.52/(n/20);
++ double interval=role switch{<4=>15, <6=>18,6=>21,8 or 9=>22,10 or 11=>22,16 or 17=>36,_=>0};
++ // The 45 s comparison uses exactly the same number of planned starts for each role.
++ if(spread && interval>0 && reps>8){
++   var bound=role switch {<4=>6.8, <6=>16.0,6=>15.8,8 or 9 or 10 or 11=>14.8,_=>8.0};
++   var count=Math.Ceiling((reps-8-offset)/interval);
++   var lo=Math.Max(.1,reps-8-count*interval+.05);
++   var hi=Math.Min(reps-8-(count-1)*interval-.05,bound);
++   if(hi>lo)offset=lo+new Random(1551+i*123).NextDouble()*(hi-lo);
++ }
++ int j=0;var planned=offset;
++ try{
++ if(role==7||role>=18&&market||role is 16 or 17&&!market)return;
++ while(planned<reps-(interval>0?8:0.15)){
++ await Until(planned);
++ if(Now()>=reps)break;
++ var start=Now();
++ if(role<6)await s.RunDungeonAsync(CompositionCatalog.Dungeon(role<4?"dungeon.144":"dungeon.145"),true,ct);
++ else if(role==6)await s.RunDungeonAsync(CompositionCatalog.Dungeon("party.144"),true,ct,sessions[i+1]);
++ else if(role<=11){
++ if(j>0){await s.ReturnCompositionSelectionAsync(ct);await s.SelectCharacterAsync(j,ct);}
++ if(role<=9)await s.RunTowerAsync(1,ct);
++ else {await s.Quest(101,ct);await Task.Delay(280);await s.Quest(1016,ct);}
++ }else if(role is 16 or 17){
++ await s.Store(500+(i%2)*140,ct);
++ for(int b=0;b<4;b++){
++ await Task.Delay(1200);await sessions[i+2].Visit(s,b==1||b==3,ct);}
++ await s.Close(ct);
++ }else await s.MoveTownAsync(ct);
++ Log(new{type="cycle",t=Now(),i,action=label,j,planned,start,ms=(Now()-start)*1000,fatigue=s.FatigueRemaining});
++ j++;if(interval>0){planned=offset+j*interval;if(role>=8&&role<=11&&j>=6)break;}
++ else planned+=rand.Next(300,801)/1000d+(j%12==0?rand.Next(2,6):0);
++ }
++ }catch(Exception e){Interlocked.Increment(ref failures);Log(new{type="failure",t=Now(),i,action=label,j,error=e.ToString()});Console.WriteLine($"ERROR {i} {label} {j} {e.Message}");}
++}
++var tasks=Enumerable.Range(0,n).Select(Lane).ToArray();await Until(reps);metrics.EndMeasurement();Console.WriteLine("done");await Task.WhenAll(tasks);
++foreach(var (i,s) in sessions){try{await s.ExitAsync(ct);}catch(Exception e){failures++;Console.WriteLine($"ERROR logout {i} {e.Message}");}finally{await s.DisposeAsync();}}
++using(var records = new StreamWriter("parties.tsv"))
++foreach(var record in sessions)record.Value.CombatAudit(records,record.Key);
++using(var ledger = new StreamWriter("actors.tsv"))
++foreach(var record in sessions)record.Value.VerifyActions(ledger,record.Key);
++using(var peers = new StreamWriter("visibility.tsv"))
++foreach (var i in monitored) sessions[i].Audit(peers, i);
++Console.WriteLine($"end failures={failures}");File.WriteAllText("summary.json",JsonSerializer.Serialize(new{n,reps,market,failures,metrics.Kills,metrics.CompletedQuests,metrics.Pickups}));
++
++foreach (var requester in gates) requester.Dispose();

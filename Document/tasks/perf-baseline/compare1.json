@@ -1,0 +1,362 @@
+[
+ {
+  "label": "Main20A",
+  "flavor": "ours",
+  "n": 20,
+  "channels": 1,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up20A",
+  "flavor": "upstream",
+  "n": 20,
+  "channels": 1,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main40A",
+  "flavor": "ours",
+  "n": 40,
+  "channels": 2,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up40A",
+  "flavor": "upstream",
+  "n": 40,
+  "channels": 2,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main80A",
+  "flavor": "ours",
+  "n": 80,
+  "channels": 4,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up80A",
+  "flavor": "upstream",
+  "n": 80,
+  "channels": 4,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main120A",
+  "flavor": "ours",
+  "n": 120,
+  "channels": 6,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main160A",
+  "flavor": "ours",
+  "n": 160,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up160A",
+  "flavor": "upstream",
+  "n": 160,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main320A",
+  "flavor": "ours",
+  "n": 320,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up320A",
+  "flavor": "upstream",
+  "n": 320,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up640A",
+  "flavor": "upstream",
+  "n": 640,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up1280A",
+  "flavor": "upstream",
+  "n": 1280,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up1920A",
+  "flavor": "upstream",
+  "n": 1920,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up2560A",
+  "flavor": "upstream",
+  "n": 2560,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up3200A",
+  "flavor": "upstream",
+  "n": 3200,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up3840A",
+  "flavor": "upstream",
+  "n": 3840,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up4800A",
+  "flavor": "upstream",
+  "n": 4800,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up4800B",
+  "flavor": "upstream",
+  "n": 4800,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up3840B",
+  "flavor": "upstream",
+  "n": 3840,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up3200B",
+  "flavor": "upstream",
+  "n": 3200,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up2560B",
+  "flavor": "upstream",
+  "n": 2560,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up1920B",
+  "flavor": "upstream",
+  "n": 1920,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up1280B",
+  "flavor": "upstream",
+  "n": 1280,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up640B",
+  "flavor": "upstream",
+  "n": 640,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up320B",
+  "flavor": "upstream",
+  "n": 320,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main320B",
+  "flavor": "ours",
+  "n": 320,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up160B",
+  "flavor": "upstream",
+  "n": 160,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main160B",
+  "flavor": "ours",
+  "n": 160,
+  "channels": 8,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main120B",
+  "flavor": "ours",
+  "n": 120,
+  "channels": 6,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up80B",
+  "flavor": "upstream",
+  "n": 80,
+  "channels": 4,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main80B",
+  "flavor": "ours",
+  "n": 80,
+  "channels": 4,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up40B",
+  "flavor": "upstream",
+  "n": 40,
+  "channels": 2,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main40B",
+  "flavor": "ours",
+  "n": 40,
+  "channels": 2,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Up20B",
+  "flavor": "upstream",
+  "n": 20,
+  "channels": 1,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ },
+ {
+  "label": "Main20B",
+  "flavor": "ours",
+  "n": 20,
+  "channels": 1,
+  "sec": 45,
+  "tempo": 100,
+  "pace": 60,
+  "spread": 0
+ }
+]

@@ -1,0 +1,71 @@
+diff --git a/Server/src/Dfo.Server.Abstractions/Execution/GameplayQueue.cs b/Server/src/Dfo.Server.Abstractions/Execution/GameplayQueue.cs
+--- a/Server/src/Dfo.Server.Abstractions/Execution/GameplayQueue.cs
++++ b/Server/src/Dfo.Server.Abstractions/Execution/GameplayQueue.cs
+@@ -3,7 +3,7 @@
+ namespace Dfo.Server.Abstractions.Execution;
+
+ /// <summary>Only explicitly reviewed operations may overlap. Routing always comes from the current session.</summary>
+-public enum GameplayAccess { Exclusive, TownStep, RoomReady, CombatWrite, ReturnConfirmation, RoomKill, RoomMove, SelectCharacter }
++public enum GameplayAccess { Exclusive, TownStep, RoomReady, CombatWrite, ReturnConfirmation, RoomKill, RoomMove, SelectCharacter, RoomLoot }
+
+ public readonly record struct GameplayShardKey(string? Scope)
+ {
+diff --git a/Server/src/Dfo.Server.Application/Execution/FixedWorkers.cs b/Server/src/Dfo.Server.Application/Execution/FixedWorkers.cs
+--- a/Server/src/Dfo.Server.Application/Execution/FixedWorkers.cs
++++ b/Server/src/Dfo.Server.Application/Execution/FixedWorkers.cs
+@@ -23,7 +23,9 @@
+                     when layout.Fixed => GameplayAccess.RoomMove,
+                 (GameplayAccess.RoomKill, { Scene.Kind: SceneKind.Dungeon, Advanced: true })
+                     when layout.RoomWrites => GameplayAccess.RoomKill,
+-                (GameplayAccess.RoomKill or GameplayAccess.CombatWrite, { Scene.Kind: SceneKind.Dungeon })
++                (GameplayAccess.RoomLoot, { Scene.Kind: SceneKind.Dungeon, Advanced: true })
++                    when layout.RoomWrites && layout.Model != OwnerModel.Legacy => GameplayAccess.RoomLoot,
++                (GameplayAccess.RoomKill or GameplayAccess.CombatWrite or GameplayAccess.RoomLoot, { Scene.Kind: SceneKind.Dungeon })
+                     => GameplayAccess.CombatWrite,
+                 _ => GameplayAccess.Exclusive
+             };
+diff --git a/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs b/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs
+--- a/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs
++++ b/Server/src/Dfo.Server.Application/Execution/GameplayWorkers.cs
+@@ -252,7 +252,7 @@
+                 var queue = prior ?? ((byAge || motionGap > 0) && job.Access == GameplayAccess.TownStep
+                     && job.Ticket is { Scene.Kind: SceneKind.Town } ? motion
+                     : (byAge || selectionGap > 0) && job.Access == GameplayAccess.SelectCharacter ? entries
+-                    : byAge && job.Access is GameplayAccess.RoomKill or GameplayAccess.CombatWrite or GameplayAccess.RoomMove ? combat
++                    : byAge && job.Access is GameplayAccess.RoomKill or GameplayAccess.CombatWrite or GameplayAccess.RoomLoot or GameplayAccess.RoomMove ? combat
+                     : normal);
+                 queue.Enqueue(job);
+                 active[id] = (queue, size + 1);
+diff --git a/Server/src/Dfo.Server.Application/Execution/OwnerWorkers.cs b/Server/src/Dfo.Server.Application/Execution/OwnerWorkers.cs
+--- a/Server/src/Dfo.Server.Application/Execution/OwnerWorkers.cs
++++ b/Server/src/Dfo.Server.Application/Execution/OwnerWorkers.cs
+@@ -69,7 +69,13 @@
+                 }
+                 else
+                 {
+-                    if (access is GameplayAccess.RoomKill or GameplayAccess.RoomMove)
++                    // A qualifying pickup follows all work in its run, including the last kill.
++                    // Preserve the preceding shared writer, selection, and return boundaries.
++                    // A later shared writer still observes this run's tail. Storage retains
++                    // the same exclusive permit until its transaction is settled.
++                    if (access == GameplayAccess.RoomLoot)
++                        after = Both(after, lastReturn);
++                    if (access is GameplayAccess.RoomKill or GameplayAccess.RoomMove or GameplayAccess.RoomLoot)
+                     {
+                         after = Both(after, writer);
+                         combat[run] = end;
+diff --git a/Server/src/Dfo.Server.Protocol/Game/GroundPickup/GameGetItemCommand.cs b/Server/src/Dfo.Server.Protocol/Game/GroundPickup/GameGetItemCommand.cs
+--- a/Server/src/Dfo.Server.Protocol/Game/GroundPickup/GameGetItemCommand.cs
++++ b/Server/src/Dfo.Server.Protocol/Game/GroundPickup/GameGetItemCommand.cs
+@@ -4,7 +4,10 @@
+ namespace Dfo.Server.Protocol.Game.GroundPickup;
+ public sealed record GameGetItemCommand(NetworkDispatchContext Dispatch, GetItemRequest Input) : IProtocolCommand<bool>
+ {
+-    public Dfo.Server.Abstractions.Execution.GameplayAccess Access => Dfo.Server.Abstractions.Execution.GameplayAccess.CombatWrite;
++    private static readonly bool ownedLoot = Environment.GetEnvironmentVariable("LAB_ROOM_LOOT") == "1";
++    public Dfo.Server.Abstractions.Execution.GameplayAccess Access => ownedLoot
++        ? Dfo.Server.Abstractions.Execution.GameplayAccess.RoomLoot
++        : Dfo.Server.Abstractions.Execution.GameplayAccess.CombatWrite;
+     public IClientNetworkMessage Message => Input;
+     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Game(Input.Metadata);
+ }

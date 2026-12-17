@@ -1,0 +1,139 @@
+diff --git a/Server/src/Dfo.Server.Host/Program.cs b/Server/src/Dfo.Server.Host/Program.cs
+--- a/Server/src/Dfo.Server.Host/Program.cs
++++ b/Server/src/Dfo.Server.Host/Program.cs
+@@ -8,7 +8,7 @@
+ var single = Environment.GetEnvironmentVariable("LAB_ONE_FILE") == "1";
+ var bind = Environment.GetEnvironmentVariable("LAB_COMMON_WRITE") == "1";
+ var shared = Environment.GetEnvironmentVariable("LAB_PVF") == "1";
+-if (instances is < 1 or > 8 || (single && !bind))
++if (instances is < 1 or > 8 || !single || !bind || Environment.GetEnvironmentVariable("LAB_HOME") != "1")
+     throw new InvalidOperationException("Invalid lab topology.");
+ var dir = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))!.FullName;
+ var hosts = new List<IHost>();
+@@ -22,7 +22,9 @@
+         var db = Path.Combine(dir, "server" + (single ? 0 : i), "Data", "test.db");
+         if (!File.Exists(db) || !File.Exists(Path.Combine(dir, "lab-only.flag")))
+             throw new InvalidOperationException("Co-hosts require isolated test databases.");
+-        var origin = Guid.NewGuid().ToString("N");
++        var origin = File.ReadAllLines(Path.Combine(dir,"lab-ids.txt"))[i];
++        if (!Guid.TryParseExact(origin,"N",out var identifier) || identifier == Guid.Empty)
++            throw new InvalidOperationException("Unregistered boot id.");
+         var options = args.Concat(new [] {
+             $"--Lab:Index={i}", $"--Lab:Origin={origin}", $"--Database:Path={db}",
+             $"--Networking:ChannelPort={7001+i}", $"--LauncherAuth:PublicChannel:Port={7001+i}",
+diff --git a/Server/src/Dfo.Server.Persistence/Accounts/AccountTables.cs b/Server/src/Dfo.Server.Persistence/Accounts/AccountTables.cs
+--- a/Server/src/Dfo.Server.Persistence/Accounts/AccountTables.cs
++++ b/Server/src/Dfo.Server.Persistence/Accounts/AccountTables.cs
+@@ -57,12 +57,16 @@
+     {
+         ArgumentNullException.ThrowIfNull(loginId);
+         return database.ReadFirstAsync(
+-            """
++            database.LabHome < 0 ? """
+             SELECT account_id, m_id, password_hash, created_at
+             FROM accounts
+             WHERE m_id = @loginId;
+-            """,
+-            parameters => parameters.AddWithValue("@loginId", loginId),
++            """ : """
++            SELECT account_id, m_id, password_hash, created_at
++            FROM accounts
++            WHERE m_id = @loginId AND account_id IN (SELECT account_id FROM lab_accounts WHERE home=@home);
++            """,
++            parameters => { parameters.AddWithValue("@loginId", loginId); if (database.LabHome >= 0) parameters.AddWithValue("@home",database.LabHome); },
+             reader => new AccountRecord(
+                 new AccountId(reader.GetInt32(0)),
+                 reader.GetString(1),
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabase.cs
+@@ -44,6 +44,7 @@
+     }
+
+     private static readonly bool dueLease = Environment.GetEnvironmentVariable("LAB_DUE") == "1";
++    internal int LabHome { get; init; } = -1;
+     private static readonly int readLeases =
+         Environment.GetEnvironmentVariable("LAB_READS") switch { "1" => 1, "2" => 2, _ => 0 };
+     private StatementBank? bank;
+diff --git a/Server/src/Dfo.Server.Persistence/DomainEvents/SqliteDomainEventPersistence.cs b/Server/src/Dfo.Server.Persistence/DomainEvents/SqliteDomainEventPersistence.cs
+--- a/Server/src/Dfo.Server.Persistence/DomainEvents/SqliteDomainEventPersistence.cs
++++ b/Server/src/Dfo.Server.Persistence/DomainEvents/SqliteDomainEventPersistence.cs
+@@ -46,15 +46,23 @@
+         DateTimeOffset now, int limit, CancellationToken cancellationToken)
+     {
+         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+-        return database.ReadAllAsync("""
++        return database.ReadAllAsync(database.LabHome < 0 ? """
+             SELECT e.event_id,e.batch_id,e.occurred_at,e.origin_instance_id,e.event_type,e.schema_version,e.payload_json,
+                    d.subscriber_id,d.coalescing_key,d.attempt_count
+             FROM domain_event_deliveries d JOIN domain_events e ON e.event_id=d.event_id
+             WHERE d.subscriber_id=@subscriber AND d.state=0 AND d.next_attempt_at<=@now
+             ORDER BY e.sequence LIMIT @limit
++            """ : """
++            SELECT e.event_id,e.batch_id,e.occurred_at,e.origin_instance_id,e.event_type,e.schema_version,e.payload_json,
++                   d.subscriber_id,d.coalescing_key,d.attempt_count
++            FROM domain_event_deliveries d JOIN domain_events e ON e.event_id=d.event_id
++            WHERE d.subscriber_id=@subscriber AND d.state=0 AND d.next_attempt_at<=@now
++                AND e.origin_instance_id IN (SELECT origin FROM lab_origins WHERE home=@lab)
++            ORDER BY e.sequence LIMIT @limit
+             """, p =>
+         {
+             p.AddWithValue("@subscriber", subscriberId); p.AddWithValue("@now", now.ToUnixTimeMilliseconds());
++            if (database.LabHome >= 0) p.AddWithValue("@lab", database.LabHome);
+             p.AddWithValue("@limit", limit);
+         }, r => new PendingDomainEventDelivery(new StoredDomainEvent(Guid.Parse(r.GetString(0)),
+             Guid.Parse(r.GetString(1)), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)),
+@@ -64,9 +72,12 @@
+
+     public async ValueTask<DateTimeOffset?> NextDueAsync(string subscriberId, CancellationToken cancellationToken)
+     {
+-        var row = await database.ReadFirstAsync("""
++        var row = await database.ReadFirstAsync(database.LabHome < 0 ? """
+             SELECT MIN(next_attempt_at) FROM domain_event_deliveries WHERE subscriber_id=@subscriber AND state=0
+-            """, p => p.AddWithValue("@subscriber", subscriberId),
++            """ : """
++            SELECT MIN(d.next_attempt_at) FROM domain_event_deliveries d JOIN domain_events e ON e.event_id=d.event_id
++            WHERE d.subscriber_id=@subscriber AND d.state=0 AND e.origin_instance_id IN (SELECT origin FROM lab_origins WHERE home=@lab)
++            """, p => { p.AddWithValue("@subscriber", subscriberId); if (database.LabHome >= 0) p.AddWithValue("@lab", database.LabHome); },
+             r => new Due(r.IsDBNull(0) ? null : r.GetInt64(0)), cancellationToken).ConfigureAwait(false);
+         return row?.At is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null;
+     }
+diff --git a/Server/src/Dfo.Server.Persistence/PersistenceModule.cs b/Server/src/Dfo.Server.Persistence/PersistenceModule.cs
+--- a/Server/src/Dfo.Server.Persistence/PersistenceModule.cs
++++ b/Server/src/Dfo.Server.Persistence/PersistenceModule.cs
+@@ -89,7 +89,17 @@
+         // puts the file in shape.
+         services.TryAddSingleton(provider =>
+         {
+-            var database = new SqliteDatabase(databasePath, provider.GetRequiredService<IDomainTransactionAccessor>());
++            var home = -1;
++            if (configuration["Lab:Origin"] is not null || configuration["Lab:Index"] is not null)
++            {
++                if (!Guid.TryParseExact(configuration["Lab:Origin"], "N", out var origin) || origin == Guid.Empty
++                    || !int.TryParse(configuration["Lab:Index"], out home) || home is < 0 or > 7)
++                    throw new InvalidOperationException("Incomplete lab home.");
++            }
++            var database = new SqliteDatabase(databasePath, provider.GetRequiredService<IDomainTransactionAccessor>())
++            {
++                LabHome = home,
++            };
+             if (bool.TryParse(configuration["Database:PreparedCommands"], out var useBank) && useBank)
+                 database.UsePreparedCommands();
+             return database;
+diff --git a/Server/src/Dfo.Server.Persistence/PrivateStore/SqlitePrivateStoreDomainStore.cs b/Server/src/Dfo.Server.Persistence/PrivateStore/SqlitePrivateStoreDomainStore.cs
+--- a/Server/src/Dfo.Server.Persistence/PrivateStore/SqlitePrivateStoreDomainStore.cs
++++ b/Server/src/Dfo.Server.Persistence/PrivateStore/SqlitePrivateStoreDomainStore.cs
+@@ -8,6 +8,12 @@
+ internal sealed class SqlitePrivateStoreDomainStore(SqliteDatabase database) : IPrivateStoreDomainStore
+ {
+     public ValueTask<IReadOnlyList<CharacterId>> OwnersWithCustodyAsync(CancellationToken ct) =>
+-        database.ReadAllAsync("SELECT DISTINCT owner_id FROM private_store_custody ORDER BY owner_id", _ => { },
++        database.ReadAllAsync(database.LabHome < 0
++            ? "SELECT DISTINCT owner_id FROM private_store_custody ORDER BY owner_id" : """
++            SELECT DISTINCT s.owner_id FROM private_store_custody s
++            JOIN characters c ON c.character_id=s.owner_id
++            JOIN lab_accounts a ON a.account_id=c.account_id
++            WHERE a.home=@home ORDER BY s.owner_id
++            """, p => { if (database.LabHome >= 0) p.AddWithValue("@home",database.LabHome); },
+             r => new CharacterId(r.GetInt32(0)), ct);
+ }

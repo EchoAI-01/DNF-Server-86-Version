@@ -1,0 +1,320 @@
+diff --git a/Server/src/Dfo.Server.Application/ApplicationModule.cs b/Server/src/Dfo.Server.Application/ApplicationModule.cs
+--- a/Server/src/Dfo.Server.Application/ApplicationModule.cs
++++ b/Server/src/Dfo.Server.Application/ApplicationModule.cs
+@@ -84,6 +84,8 @@
+         services.AddSingleton<Dfo.Server.Abstractions.Characters.IMercenaryExpeditionDomainService,
+             Dfo.Server.Application.Characters.MercenaryExpeditionDomainService>();
+         services.AddCharacters(configuration);
++        if (Guid.TryParse(configuration["Lab:Origin"], out var origin))
++            services.AddSingleton(new DomainEventInstance { Id = origin });
+         services.AddEventDispatching();
+         services.AddUsageQuotas();
+         services.AddAltarDungeons(configuration);
+diff --git a/Server/src/Dfo.Server.Application/DomainEvents/EventService.cs b/Server/src/Dfo.Server.Application/DomainEvents/EventService.cs
+--- a/Server/src/Dfo.Server.Application/DomainEvents/EventService.cs
++++ b/Server/src/Dfo.Server.Application/DomainEvents/EventService.cs
+@@ -8,7 +8,7 @@
+
+ internal sealed class DomainEventInstance
+ {
+-    public Guid Id { get; } = Guid.NewGuid();
++    public Guid Id { get; init; } = Guid.NewGuid();
+ }
+
+ internal sealed class EventService(DomainEventRegistry registry, IServiceProvider services,
+diff --git a/Server/src/Dfo.Server.Application/PrivateStore/PrivateStoreRegistration.cs b/Server/src/Dfo.Server.Application/PrivateStore/PrivateStoreRegistration.cs
+--- a/Server/src/Dfo.Server.Application/PrivateStore/PrivateStoreRegistration.cs
++++ b/Server/src/Dfo.Server.Application/PrivateStore/PrivateStoreRegistration.cs
+@@ -49,7 +49,7 @@
+         services.TryAddSingleton<IPrivateStoreQueryDomainService>(sp => sp.GetRequiredService<PrivateStoreDomainService>());
+         services.AddSessionDepartureParticipant<PrivateStoreDepartureParticipant>();
+         services.AddScoped<PrivateStoreReturnTask>();
+-        services.AddScheduledTask(new("private-store.return", new IntervalTaskSchedule(TimeSpan.FromMinutes(1)), typeof(PrivateStoreReturnTask))
++        services.AddScheduledTask(new("private-store.return", new IntervalTaskSchedule(Environment.GetEnvironmentVariable("LAB_SWEEP") == "1" ? TimeSpan.FromSeconds(1) : TimeSpan.FromMinutes(1)), typeof(PrivateStoreReturnTask))
+         { MissedRun = ScheduledTaskMissedRunPolicy.RunOnce });
+         return services;
+     }
+@@ -64,7 +64,13 @@
+         Exception? actionFailure = null;
+         var result = await units.WriteResultAsync(execution, new("private-store.return", []), async (unit, token) =>
+         {
+-            try { return await stores.ReturnAbandonedAsync(32, token).ConfigureAwait(false); }
++            try
++            {
++                var n = await stores.ReturnAbandonedAsync(32, token).ConfigureAwait(false);
++                if (Environment.GetEnvironmentVariable("LAB_SWEEP") == "1")
++                    Console.WriteLine($"Lab store return observation {n}");
++                return n;
++            }
+             catch (Exception error) when (error is not OperationCanceledException && !TransactionOutcomeUncertainException.Contains(error))
+             {
+                 execution.DemandRequest();
+diff --git a/Server/src/Dfo.Server.Host/Program.cs b/Server/src/Dfo.Server.Host/Program.cs
+--- a/Server/src/Dfo.Server.Host/Program.cs
++++ b/Server/src/Dfo.Server.Host/Program.cs
+@@ -1,26 +1,70 @@
+ using Dfo.Server.Host;
++using Dfo.Server.Infrastructure.Content;
+ using Microsoft.Extensions.Configuration;
+ using Microsoft.Extensions.Hosting;
++using Microsoft.Extensions.DependencyInjection;
+
++var instances = int.Parse(Environment.GetEnvironmentVariable("LAB_HOSTS")!);
++var single = Environment.GetEnvironmentVariable("LAB_ONE_FILE") == "1";
++var bind = Environment.GetEnvironmentVariable("LAB_COMMON_WRITE") == "1";
++var shared = Environment.GetEnvironmentVariable("LAB_PVF") == "1";
++if (instances is < 1 or > 8 || (single && !bind))
++    throw new InvalidOperationException("Invalid lab topology.");
++var dir = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))!.FullName;
++var hosts = new List<IHost>();
++var configs = new List<IDisposable>();
++using var cancel = new CancellationTokenSource();
++using var content = new LabContent();
+ try
+ {
+-    using var configuration = ServerConfiguration.Load(args, out var environment);
+-    using var host = Host.CreateDefaultBuilder(args)
+-        .UseContentRoot(AppContext.BaseDirectory)
+-        .UseEnvironment(environment)
+-        .ConfigureAppConfiguration((_, sources) =>
+-        {
+-            sources.Sources.Clear();
+-            sources.AddConfiguration(configuration);
+-        })
+-        .Compose(configuration)
+-        .Build();
+-
+-    await host.RunAsync();
++    for (int i = 0; i < instances; i++)
++    {
++        var db = Path.Combine(dir, "server" + (single ? 0 : i), "Data", "test.db");
++        if (!File.Exists(db) || !File.Exists(Path.Combine(dir, "lab-only.flag")))
++            throw new InvalidOperationException("Co-hosts require isolated test databases.");
++        var origin = Guid.NewGuid().ToString("N");
++        var options = args.Concat(new [] {
++            $"--Lab:Index={i}", $"--Lab:Origin={origin}", $"--Database:Path={db}",
++            $"--Networking:ChannelPort={7001+i}", $"--LauncherAuth:PublicChannel:Port={7001+i}",
++            $"--LauncherAuth:ListenUrl=http://127.0.0.1:{18785+i}"
++        }).ToArray();
++        var config = ServerConfiguration.Load(options, out var environment);
++        configs.Add(config);
++        var host = Host.CreateDefaultBuilder(options)
++            .UseContentRoot(AppContext.BaseDirectory)
++            .UseEnvironment(environment)
++            .ConfigureAppConfiguration((_, sources) =>
++            {
++                sources.Sources.Clear();
++                sources.AddConfiguration(config);
++            })
++            .Compose(config)
++            .ConfigureServices((_, registrations) =>
++            {
++                if (shared) content.Apply(registrations, config);
++            }).Build();
++        hosts.Add(host);
++        host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(cancel.Cancel);
++        await host.StartAsync(cancel.Token);
++        Console.WriteLine($"Lab started {i} {origin}");
++    }
++    Console.WriteLine($"Lab cores {instances}, one-file {single}, writer {bind}, reused {content.Count}");
++    File.WriteAllText(Path.Combine(dir, "all-ready"), instances.ToString());
++    await Task.WhenAll(hosts.Select(h => h.WaitForShutdownAsync(cancel.Token)));
+     return 0;
+ }
+ catch (Exception error)
+ {
+     Console.Error.WriteLine($"Server host terminated: {error}");
++    cancel.Cancel();
+     return 1;
+ }
++finally
++{
++    foreach (var h in hosts)
++    {
++        if (h is IAsyncDisposable asyncHost) await asyncHost.DisposeAsync();
++        else h.Dispose();
++    }
++    foreach (var c in configs) c.Dispose();
++}
+diff --git a/Server/src/Dfo.Server.Infrastructure/Content/LabContent.cs b/Server/src/Dfo.Server.Infrastructure/Content/LabContent.cs
+new file mode 100644
+--- /dev/null
++++ b/Server/src/Dfo.Server.Infrastructure/Content/LabContent.cs
+@@ -0,0 +1,40 @@
++using Microsoft.Extensions.Configuration;
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.Extensions.DependencyInjection.Extensions;
++
++namespace Dfo.Server.Infrastructure.Content;
++
++// A single archive, and only archive-backed data sources with no per-host dependencies.
++// The first host is fully initialized before the next one starts.
++public sealed class LabContent : IDisposable
++{
++    private PvfArchiveProvider? archive;
++    private readonly Dictionary<Type, object> shared = new();
++    public int Count => shared.Count;
++
++    public void Apply(IServiceCollection services, IConfiguration config)
++    {
++        archive ??= new(new PvfContentOptions
++        {
++            ArchivePath = config["Pvf:ArchivePath"],
++            ChunkCacheBytes = long.TryParse(config["Pvf:ChunkCacheBytes"], out var bytes) ? bytes : 0
++        });
++        services.Replace(ServiceDescriptor.Singleton(archive));
++        for (var index = 0; index < services.Count; index++)
++        {
++            var d = services[index];
++            if (d.IsKeyedService || d.Lifetime != ServiceLifetime.Singleton || d.ImplementationType is not { } t
++                || t.Namespace != typeof(LabContent).Namespace || !t.Name.StartsWith("Pvf", StringComparison.Ordinal)
++                || t.IsGenericType || t.IsAbstract || typeof(IDisposable).IsAssignableFrom(t)
++                || typeof(IAsyncDisposable).IsAssignableFrom(t) || t.GetConstructors().Length != 1) continue;
++            var ctor = t.GetConstructors()[0];
++            var parameters = ctor.GetParameters();
++            if (parameters.Length != 1 || parameters[0].ParameterType != typeof(PvfArchiveProvider)) continue;
++            if (!shared.TryGetValue(t, out var only))
++                shared.Add(t, only = ctor.Invoke([archive]));
++            services[index] = ServiceDescriptor.Singleton(d.ServiceType, only);
++        }
++    }
++
++    public void Dispose() => archive?.Dispose();
++}
+diff --git a/Server/src/Dfo.Server.Networking/NetworkingModule.cs b/Server/src/Dfo.Server.Networking/NetworkingModule.cs
+--- a/Server/src/Dfo.Server.Networking/NetworkingModule.cs
++++ b/Server/src/Dfo.Server.Networking/NetworkingModule.cs
+@@ -86,8 +86,22 @@
+             .SetSingleStreamDataHandlingAdapter(() => new ChannelFrameDataHandlingAdapter())
+             .ConfigurePlugins(plugins => plugins.Add<ChannelNetworkPlugin>())));
+
++        // Isolated pressure-lab processes share an identical channel catalog. Each binds
++        // only its assigned ports. No account routing or cross-world consistency is implied.
++        var bound = options.GamePorts;
++        if (int.TryParse(Environment.GetEnvironmentVariable("LAB_HOSTS"), out var count))
++        {
++            var index = int.Parse(configuration["Lab:Index"]!);
++            var total = int.Parse(Environment.GetEnvironmentVariable("LAB_CHANNELS")!);
++            if (count < 1 || count > total || total > 8 || index < 0 || index >= count || total % count != 0
++                || !IPAddress.IsLoopback(options.TcpBindAddress)) throw new InvalidOperationException("Invalid lab allocation.");
++            bound = options.GamePorts.Where(port => port >= 10010 && port < 10010 + total
++                && (port - 10010) % count == index).ToArray();
++            if (bound.Count != total / count) throw new InvalidOperationException("Missing channel in catalog.");
++            Console.WriteLine($"Lab host {index} listening on {string.Join(",", bound)}");
++        }
+         services.AddTcpService<IGameTcpService, GameTcpService>(config => OutboundTransportOptions.ConfigureSendPipe(config
+-            .SetListenIPHosts(options.GamePorts.Select(port => new IPHost(options.TcpBindAddress, port)).ToArray())
++            .SetListenIPHosts(bound.Select(port => new IPHost(options.TcpBindAddress, port)).ToArray())
+             .SetSingleStreamDataHandlingAdapter(() => new GameClientFrameDataHandlingAdapter())
+             .ConfigurePlugins(plugins => plugins.Add<GameNetworkPlugin>())));
+
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteWriteBuffer.cs
+@@ -14,11 +14,25 @@
+ internal sealed class SqliteWriteBuffer(SqliteDatabase database, TimeProvider clock, bool rooms = false,
+     bool memory = false) : IBufferedPersistence, IRoomWriteBuffer, IKillMemory
+ {
+-    internal SemaphoreSlim? Writer { get; } = rooms ? new(1, 1) : null;
++    // Only database identity is shared. Each host still owns its pending batches.
++    // This process has a fixed set of files and no dynamic add/remove operation.
++    internal sealed class WriteScope(bool enabled)
++    {
++        private static readonly ConcurrentDictionary<string, WriteScope> Active = new(StringComparer.Ordinal);
++        internal SemaphoreSlim? Writer { get; } = enabled ? new(1, 1) : null;
++        private long revision;
++        internal long Revision => Volatile.Read(ref revision);
++        internal void Invalidate() => Interlocked.Increment(ref revision);
++
++        internal static WriteScope SharedFor(string connection) =>
++            Active.GetOrAdd(connection, static _ => new(true));
++    }
++
++    internal WriteScope Scope { get; } = rooms && Environment.GetEnvironmentVariable("LAB_COMMON_WRITE") == "1"
++        ? WriteScope.SharedFor(database.ConnectionString) : new(rooms);
+     internal bool MemoryEnabled => memory;
+-    private long revision;
+-    internal long Revision => Volatile.Read(ref revision);
+-    internal void Invalidate() => Interlocked.Increment(ref revision);
++    internal long Revision => Scope.Revision;
++    internal void Invalidate() => Scope.Invalidate();
+     public KillSnapshot? Previous => database.Participant()?.BufferUnit?.Previous;
+     public void ExcludeGrowthWeapon() => database.WritableParticipant().BufferUnit?.ExcludeGrowthWeapon();
+     public ValueTask LearnAsync(KillSnapshot snapshot, CancellationToken ct) =>
+@@ -51,7 +65,7 @@
+
+     public async ValueTask BeginAsync(WriteIntent intent, IReadOnlyCollection<CharacterId> owners, CancellationToken ct)
+     {
+-        if (Writer is not null)
++        if (Scope.Writer is not null)
+         {
+             // The room owns gameplay for this character. Only the periodic drain competes
+             // for its committed batch. Pin it before reading, then verify it was not replaced.
+@@ -102,7 +116,7 @@
+     public async ValueTask FlushRoomsAsync(CancellationToken ct)
+     {
+         // No queue of timer ticks behind a busy command. Durable operations can always drain inline.
+-        if (Writer is null || pending.IsEmpty || !await Writer.WaitAsync(0, ct).ConfigureAwait(false)) return;
++        if (Scope.Writer is null || pending.IsEmpty || !await Scope.Writer.WaitAsync(0, ct).ConfigureAwait(false)) return;
+         try
+         {
+             var work = pending.Values.Distinct().OrderBy(x => x.Created).Take(32)
+@@ -117,15 +131,15 @@
+             }
+             finally { if (memory) foreach (var batch in work) batch.Pin.Release(); }
+         }
+-        finally { Writer.Release(); }
++        finally { Scope.Writer.Release(); }
+     }
+
+     public async ValueTask FlushPartyAsync(IEnumerable<CharacterId> owners, CancellationToken ct)
+     {
+-        if (Writer is null || pending.IsEmpty) return;
++        if (Scope.Writer is null || pending.IsEmpty) return;
+         var ids = owners.ToArray();
+         if (!ids.Any(HasPending)) return;
+-        await GameplayJob.ReserveWriterAsync(Writer, ct).ConfigureAwait(false);
++        await GameplayJob.ReserveWriterAsync(Scope.Writer, ct).ConfigureAwait(false);
+         try
+         {
+             // Capture *after* acquiring the writer. A preceding successful flush may already cover us.
+@@ -150,15 +164,15 @@
+             }
+             finally { while (held > 0) work[--held].Pin.Release(); }
+         }
+-        finally { Writer.Release(); }
++        finally { Scope.Writer.Release(); }
+     }
+
+     // The host stops the worker and drains gameplay before flushing the remaining batches.
+     public async ValueTask DrainAfterStopAsync(CancellationToken ct)
+     {
+-        if (Writer is not null) await Writer.WaitAsync(ct).ConfigureAwait(false);
++        if (Scope.Writer is not null) await Scope.Writer.WaitAsync(ct).ConfigureAwait(false);
+         try { await PersistAsync(pending.Values.Distinct().ToArray(), ct).ConfigureAwait(false); }
+-        finally { Writer?.Release(); }
++        finally { Scope.Writer?.Release(); }
+     }
+
+     private async ValueTask PersistAsync(PendingBatch[] work, CancellationToken ct)
+diff --git a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs
+--- a/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs
++++ b/Server/src/Dfo.Server.Persistence/Database/SqliteDatabaseParticipant.cs
+@@ -66,7 +66,7 @@
+     // taking either the pending batch snapshot or the first SQLite snapshot, whichever comes first.
+     internal async ValueTask ReserveAsync(CancellationToken ct)
+     {
+-        if (readOnly || reserved || buffer?.Writer is not { } writer) return;
++        if (readOnly || reserved || buffer?.Scope.Writer is not { } writer) return;
+         await GameplayJob.ReserveWriterAsync(writer, ct).ConfigureAwait(false);
+         reserved = true;
+     }
+@@ -283,7 +283,7 @@
+             if (reserved)
+             {
+                 reserved = false;
+-                buffer!.Writer!.Release();
++                buffer!.Scope.Writer!.Release();
+             }
+         }
+         if (operationFailure is not null)

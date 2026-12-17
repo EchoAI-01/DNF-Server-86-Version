@@ -1,0 +1,21 @@
+diff --git a/Server/src/Dfo.Server.Host/Program.cs b/Server/src/Dfo.Server.Host/Program.cs
+--- a/Server/src/Dfo.Server.Host/Program.cs
++++ b/Server/src/Dfo.Server.Host/Program.cs
+@@ -8,7 +8,7 @@
+ var single = Environment.GetEnvironmentVariable("LAB_ONE_FILE") == "1";
+ var bind = Environment.GetEnvironmentVariable("LAB_COMMON_WRITE") == "1";
+ var shared = Environment.GetEnvironmentVariable("LAB_PVF") == "1";
+-if (instances is < 1 or > 8 || (single && !bind))
++if (instances is < 1 or > 8 || single || Environment.GetEnvironmentVariable("LAB_DISTINCT") != "1")
+     throw new InvalidOperationException("Invalid lab topology.");
+ var dir = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))!.FullName;
+ var hosts = new List<IHost>();
+@@ -22,6 +22,8 @@
+         var db = Path.Combine(dir, "server" + (single ? 0 : i), "Data", "test.db");
+         if (!File.Exists(db) || !File.Exists(Path.Combine(dir, "lab-only.flag")))
+             throw new InvalidOperationException("Co-hosts require isolated test databases.");
++        if (File.ReadAllText(Path.Combine(Path.GetDirectoryName(db)!, "distinct.flag")) != $"{i}/{instances}")
++            throw new InvalidOperationException("Missing benchmark shard.");
+         var origin = Guid.NewGuid().ToString("N");
+         var options = args.Concat(new [] {
+             $"--Lab:Index={i}", $"--Lab:Origin={origin}", $"--Database:Path={db}",

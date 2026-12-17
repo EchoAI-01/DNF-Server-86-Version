@@ -1,0 +1,104 @@
+diff --git a/src/GameSession.cs b/src/GameSession.cs
+--- a/src/GameSession.cs
++++ b/src/GameSession.cs
+@@ -245,6 +245,9 @@
+     private readonly List<(long At, ushort X, ushort Y)> published = [];
+     private readonly System.Collections.Concurrent.ConcurrentQueue<(long At, ushort X, ushort Y)> seen = new();
+     private bool observing;
++    public (long Rx, long Tx, long Frames, long Move, long MoveBytes) Traffic() =>
++        (Volatile.Read(ref wire.ReceivedBytes), Volatile.Read(ref wire.SentBytes),
++         Volatile.Read(ref wire.ReceivedFrames),Volatile.Read(ref wire.WalkFrames),Volatile.Read(ref wire.WalkBytes));
+     public void TrackFrom(GameSession peer)
+     {
+         observing = true;
+diff --git a/src/Program.cs b/src/Program.cs
+--- a/src/Program.cs
++++ b/src/Program.cs
+@@ -52,16 +52,31 @@
+ int[] monitored = Enumerable.Range(0,n).Where(i=>i%20>=12 && (i%20<=15 || (!market && i%20>=18))).ToArray();
+ foreach (var i in monitored) sessions[i].TrackFrom(sessions[i^1]);
+ foreach (var i in Enumerable.Range(0,n).Where(i=>i%20 is 6 or 7))sessions[i].WatchCombat();
++long[] Traffic()
++{
++    var sum=new long[5];
++    foreach (var s in sessions.Values)
++    {
++        var row=s.Traffic();
++        sum[0]+=row.Rx;sum[1]+=row.Tx;sum[2]+=row.Frames;sum[3]+=row.Move;sum[4]+=row.MoveBytes;
++    }
++    return sum;
++}
++var beginVolume=Traffic();
+ origin=Stopwatch.GetTimestamp();metrics.BeginMeasurement();File.WriteAllText("ticks",$"{origin} {Stopwatch.Frequency}");Console.WriteLine("measuring");
+ async Task Until(double t){if(t>Now())await Task.Delay(TimeSpan.FromSeconds(Math.Max(0,t-Now())));}
+ async Task Lane(int i){
+  int role=i%20;var s=sessions[i];var rand=new Random(20261214+i);
+  string label=role switch{<4=>"solo144",<6=>"solo145",6=>"party144",8 or 9=>"tower",10 or 11=>"quests",16 or 17 when market=>"market",_=>"walk"};
+- double offset=0.3+role*.49+(i/20)*.52/(n/20);
++ double tempo=int.Parse(Environment.GetEnvironmentVariable("LAB_TEMPO")??"100")/100.0;
++ if(tempo is <0.5 or >3.0) throw new InvalidOperationException("Tempo must be between 50 and 300 percent.");
++ double offset=(0.3+role*.49+(i/20)*.52/(n/20))/tempo;
+  double interval=role switch{<4=>15, <6=>18,6=>21,8 or 9=>22,10 or 11=>22,16 or 17=>36,_=>0};
+- // The 45 s comparison uses exactly the same number of planned starts for each role.
++ interval/=tempo;
++ // Keep equal planned start counts across burst and staggered variants.
+  if(spread && interval>0 && reps>8){
+    var bound=role switch {<4=>6.8, <6=>16.0,6=>15.8,8 or 9 or 10 or 11=>14.8,_=>8.0};
++   bound/=tempo;
+    var count=Math.Ceiling((reps-8-offset)/interval);
+    var lo=Math.Max(.1,reps-8-count*interval+.05);
+    var hi=Math.Min(reps-8-(count-1)*interval-.05,bound);
+@@ -88,11 +103,18 @@
+  }else await s.MoveTownAsync(ct);
+  Log(new{type="cycle",t=Now(),i,action=label,j,planned,start,ms=(Now()-start)*1000,fatigue=s.FatigueRemaining});
+  j++;if(interval>0){planned=offset+j*interval;if(role>=8&&role<=11&&j>=6)break;}
+- else planned+=rand.Next(300,801)/1000d+(j%12==0?rand.Next(2,6):0);
++ else planned+=(rand.Next(300,801)/1000d+(j%12==0?rand.Next(2,6):0))/tempo;
+  }
+  }catch(Exception e){Interlocked.Increment(ref failures);Log(new{type="failure",t=Now(),i,action=label,j,error=e.ToString()});Console.WriteLine($"ERROR {i} {label} {j} {e.Message}");}
+ }
+-var tasks=Enumerable.Range(0,n).Select(Lane).ToArray();await Until(reps);metrics.EndMeasurement();Console.WriteLine("done");await Task.WhenAll(tasks);
++var tasks=Enumerable.Range(0,n).Select(Lane).ToArray();await Until(reps);metrics.EndMeasurement();Console.WriteLine("done");
++var cutoffElapsed=Now();
++var endVolume=Traffic();
++File.WriteAllText("traffic.json",JsonSerializer.Serialize(new{
++    cutoffElapsed,elapsed=Now(),rx=endVolume[0]-beginVolume[0],tx=endVolume[1]-beginVolume[1],
++    frames=endVolume[2]-beginVolume[2],moves=endVolume[3]-beginVolume[3],moveBytes=endVolume[4]-beginVolume[4],
++    buffer=Environment.GetEnvironmentVariable("LAB_DRIVER_BUFFER")??"0"}));
++await Task.WhenAll(tasks);
+ foreach(var (i,s) in sessions){try{await s.ExitAsync(ct);}catch(Exception e){failures++;Console.WriteLine($"ERROR logout {i} {e.Message}");}finally{await s.DisposeAsync();}}
+ using(var records = new StreamWriter("parties.tsv"))
+ foreach(var record in sessions)record.Value.CombatAudit(records,record.Key);
+diff --git a/src/WireClient.cs b/src/WireClient.cs
+--- a/src/WireClient.cs
++++ b/src/WireClient.cs
+@@ -82,13 +82,28 @@
+         if(!pending.IsCompleted) await SendAsync(opcode, body, ct);
+         return await pending;
+     }
++    private static readonly int bufferSize = Environment.GetEnvironmentVariable("LAB_DRIVER_BUFFER") switch
++    {
++        "2048" => 2048, "8192" => 8192, "16384" => 16384, _ => 0
++    };
++    public long WalkFrames;
++    public long WalkBytes;
+     private async Task ReadLoopAsync()
+     {
+         try
+         {
++            // Only the reader is buffered. Writes remain immediate, and every
++            // individual frame still goes through the exact same parser and observers.
++            Stream stream = tcp.GetStream();
++            if (bufferSize > 0) stream = new BufferedStream(stream, bufferSize);
+             while (!lifetime.IsCancellationRequested)
+             {
+-                var frame = await FrameCodec.ReadServerAsync(tcp.GetStream(), lifetime.Token);
++                var frame = await FrameCodec.ReadServerAsync(stream, lifetime.Token);
++                if (frame.Selector == 0 && frame.Opcode == 0x16)
++                {
++                    WalkFrames++;
++                    WalkBytes+=15+frame.Body.Length;
++                }
+                 if (trace is not null) Trace("S2C", frame.Selector, frame.Opcode, frame.Header!.Concat(frame.Body).ToArray());
+                 Interlocked.Add(ref ReceivedBytes, 15 + frame.Body.Length); Interlocked.Increment(ref ReceivedFrames);
+                 lock (sync)

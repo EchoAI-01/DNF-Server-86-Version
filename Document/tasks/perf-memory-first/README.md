@@ -1,6 +1,6 @@
 # 执行器数据库路径：账本批提交与属主版本读缓存
 
-本文是 `perf/single-db` 性能方案第二阶段的设计依据。分层、执行器与持久化的现行规则仍以 [分层规范](../../../knowledge/architecture/layering-and-feature-guide.md)、[运行时规范](../../../knowledge/architecture/runtime-and-clock.md) 和 [背包底座](../../../knowledge/architecture/inventory-and-asset-core.md) 为准；本方案落地后，第七节列出的条文同步改写进这些文件。
+本文是 `perf/single-db` 第一阶段（执行器数据库路径）的设计依据。现行规则以 [执行器数据库路径规范](../../../knowledge/architecture/executor-persistence.md)、[运行时规范](../../../knowledge/architecture/runtime-and-clock.md) 和 [分层规范](../../../knowledge/architecture/layering-and-feature-guide.md) 为准，测量口径与当前水平见 [性能测量规范](../../../knowledge/architecture/performance-measurement.md)。本文只保留当时的依据与取舍；第二阶段候选见 [phase2-candidates.md](phase2-candidates.md)，否决方向的测量记录见 [rejected-approaches.md](rejected-approaches.md)。
 
 ## 一、依据
 
@@ -91,15 +91,13 @@
 3. **内存为主、写后台化**：在线属主的热状态以内存分区为准，会话暂存、提交后记脏、批前写回；配合未迁移 SQL 的一致性兜底与外来写驱逐。它能让写与提交离开执行器，但机制多、迁移面大，等读缓存与提交优化之后仍以数据库为瓶颈时再做。
 4. **写线程**：热作业不再需要账本连接后，批提交移到独立写线程。在此之前两条线程共用一条连接只会互相等待。
 
-## 七、需要同步改写的规范
+## 七、规范落点
 
-- 运行时规范“SQLite 一库一参与者”：执行器上改为账本批事务与保存点，并加入批提交、屏障、WAL 同步、检查点与外来写规则。
-- 分层规范的存储读取条文：补充属主版本读缓存的接入条件（单属主、绑定值全在键里、结果不可变）。
-- 持久化规范：`synchronous=NORMAL` 加显式 WAL 同步的持久性语义与屏障规则。
+账本、读缓存、常驻行、持久性分级与屏障的现行规则已写进 [执行器数据库路径规范](../../../knowledge/architecture/executor-persistence.md)；运行时规范“SQLite 一库一参与者”与分层规范的持久化一行指向它。
 
 ## 八、风险与已知坑
 
-- **高价值操作尚未接入屏障（待处理）**：装备强化、增幅、锻造及成败回退，物品跨属主转移与进出托管，点券与契约类资产变更，目前都还没有调用 `RequireDurable()`。在 `synchronous=NORMAL` 加每秒 WAL 同步下，进程崩溃不丢，系统崩溃或断电最多丢约 1 秒内这类已应答的操作。先做减分配优化，之后补上。
+- **高价值操作尚未接入屏障（待处理）**：装备强化、增幅、锻造及成败回退，物品跨属主转移与进出托管，点券与契约类资产变更，目前都还没有调用 `RequireDurable()`。在 `synchronous=NORMAL` 加每秒 WAL 同步下，进程崩溃不丢，系统崩溃或断电最多丢约 1 秒内这类已应答的操作。列在第二阶段候选首位。
 - 批事务持有写锁：执行器外的写只能在批次之间进行，长时间不提交会让它们等待；`BatchAge` 与空闲计时器保证批次及时结束。
 - 缓存只认账本连接上的变更：执行器外的写由 `data_version` 兜底整体作废；外来写频繁时命中率会下降，需看计数。
 - 接入承诺靠审查：联表读到其他属主的行、读映射捕获了键外变量、调用方原地修改结果，都会读到旧值。

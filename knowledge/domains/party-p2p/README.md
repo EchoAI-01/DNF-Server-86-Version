@@ -168,11 +168,11 @@ updated: 2026-12-17
 
 ## 4. 组队目录与快速匹配契约
 
-静态逆向已确认 A21 客户端存在**三套完全独立、互不共享协议与管理器的界面系统**，服务端集成必须严格区分：
+A21 的组队目录、候补窗和快速组队各有入口，部分界面共用队伍信息。
 
 | 界面系统 | 客户端类 / 窗口 ID | 真实数据源与协议 | 当前实现状态 |
 |---|---|---|---|
-| **城镇“查找队伍”主目录** | `IntegratePartyListWindow`（窗口 `0x11`） | **派生视图**：`flushPartyList` 枚举 `CNUserManager`（`NOTI 0x0002`）中可见的队长角色，再沿其 `CParty*` 读取 `NOTI 0x0009`；**完全不读 `NOTI 0x023C`** | **已实现**：通过 `PartyTownProjectionDelivery` 随 `0x0002` 可见域（`VisibleTownArea`）投递 `0x0009`，与成员投影共用 `PartyProjectionStreamRegistry` 顺序门 |
+| **城镇“查找队伍”主目录** | [I 键目录](../../../protocol/game/server-to-client/NOTI-0x0009.md)（窗口 `0x10`） | **派生视图**：枚举 `CNUserManager`（`NOTI 0x0002`）中可见的队长角色，再沿其 `CParty*` 读取 `NOTI 0x0009`；已定位的刷新路径不读 `NOTI 0x023C` | **已实现**：通过 `PartyTownProjectionDelivery` 随 `0x0002` 可见域（`VisibleTownArea`）投递 `0x0009`，与成员投影共用 `PartyProjectionStreamRegistry` 顺序门 |
 | **候补窗 / 整合目录** | `IntegratePartyListWindow` 候补簇（窗口 `0x14`） | `NOTI 0x023C EXPECT_PARTY_LIST`（mode `0` 全量 / `1` 追加不去重 / `2` 删除）联表 `0x0009`；需满足客户端 matching-info 门 | **按产品范围撤出**（#403），不实现 `0x023C` codec 与 `C2S 0x0183` |
 | **地下城入口“快速组队”** | `CNRDQuickPartyManager`（窗口 `0x2DB`） | `CMD 0x01BC/0x01BD/0x01BE` + `NOTI 0x017F/0x0180/0x0181`，成功后衔接 `CNEntryDungeonPartyManager`（`0x02C2/0x02C3` + `NOTI 0x0293/0x0294`）与断线重进（`0x02E0/0x02E1` + `NOTI 0x02A9/0x02AA`）；仅在队列离队处复用 `CMD 0x000D` | **未合入主线**：快速组队由 #402 跟踪（待成团至首房 A21 实帧）；普通图重入 #404 已撤出 |
 

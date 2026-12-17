@@ -29,7 +29,7 @@ evidence:
   - eacd6d279731:Docs/Refactor/TableOwnershipRuling.md
   - eacd6d279731:Docs/Agent/ArchitecturePhilosophy.md
   - eacd6d279731:Docs/Agent/RefactorPreferences.md
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # 分层架构、领域建模与新功能接入规范
@@ -130,10 +130,11 @@ updated: 2026-12-13
 
 - **严禁判别列复用语义**：禁止用单个类型列决定同一载荷列代表两种不同业务含义（如历史 `character_item_values` 已拆为 `character_item_cooldowns` 与 `character_item_effects`）。
 - **唯一建表与离线迁移（`DatabaseSchemaMigration`）**：
-  - 唯一表结构声明位于 `Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs`，当前 **`Version = 107`**（写入 SQLite `PRAGMA user_version`）。
+  - 唯一表结构声明位于 `Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs`，当前 **`Version = 108`**（写入 SQLite `PRAGMA user_version`）。
   - 服务端启动只接受空库（全量建表）或等于当前 `Version` 的库；**旧库一律拒绝启动**，服务端不执行运行时自动补列或迁移。
   - 修改 `CharacterDatabaseSchema` 必须在**同一改动**中完成三件事：① `Version` +1；② 在 `Tool/DbMigrate` 新增迁移步骤并登记到 `Migrator.Steps`；③ 补齐 `Tool/DbMigrate.Tests`（`SchemaVersionTests` 强制校验“从旧库迁移的结果”与“服务端新建库”结构完全一致）。
   - 运维升级顺序：停服 → 运行 `DbMigrate <db路径>`（自动 `VACUUM INTO` 备份后升级）→ 启动新版服务端。
+- **库里没有规划器统计，多表联查要固定联表顺序**：库不建 `sqlite_stat1`，也不运行 `ANALYZE` 或 `PRAGMA optimize`，SQLite 只能按启发式选联表顺序。外层应是单个账号或角色的小集合、或应走某个部分索引时，用 `CROSS JOIN` 固定左表为外层，或把关联改写成 `IN` 子查询，并用 `EXPLAIN QUERY PLAN` 或[语句级统计](performance-measurement.md#剖析方法与坑)核对没有全表扫描、临时排序和自动索引。选错顺序的代价随全服数据量增长：按账号读各角色穿戴、按到期时间找待解锁装备都曾从全服 `item_slots` 起步，单次十余万个虚拟机步，固定顺序后降到几十到两百步。按某列排序或取 `MAX` 的高频查询要有覆盖“属主列 + 排序列”的索引。
 
 ## 四、新功能接入流程与架构漂移审核
 
