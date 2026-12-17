@@ -4,6 +4,7 @@
 
 - 收益一栏写明证据强弱：**强** 指在同类代码上有前后测量；**推理** 指只有剖析占比或调用次数；**未测** 的项都要先按性能测量规范在当前分支测，没收益的不留。
 - 提交号出自已废弃的实验分支，来源见 [rejected-approaches.md](rejected-approaches.md#七来源分支与提交)。移植时按当前结构重写，不整段搬。
+- 已提为 GitHub issue 的项在名称后标了编号，排期与进展以 issue 为准。
 - 业务层机制只有在数据证明基础设施层不够时才提，见 [执行器数据库路径规范](../../../knowledge/architecture/executor-persistence.md#背景与目标)。
 
 ## 一、先处理的风险与正确性
@@ -11,10 +12,10 @@
 | # | 项 | 说明 | 依据 |
 |---|---|---|---|
 | 1 | 高价值规则接入 `RequireDurable()` | 装备强化、增幅、锻造及成败回退；物品跨属主转移与进出托管（交易、邮件、拍卖、个人商店、公会仓库）；点券与契约类资产。当前系统崩溃或断电最多丢约 1 秒内这类已应答操作 | 执行器数据库路径规范“当前缺口” |
-| 2 | 账本语句失败后确认批事务仍在 | 先补测试：在写用例与执行器上的非事务读两种位置各执行一条 `ROLLBACK`，看后续用例是否在自动提交模式下落库；再在语句失败路径查 `sqlite3_get_autocommit`，不在即 `FailFast` | `f222943` 的 `SqliteSession.CheckIntact` 与 `Losing_the_outer_transaction_stops_the_session_instead_of_carrying_on` |
-| 3 | 账本模式全量测试开关 | 各测试项目放一个模块初始化器，环境变量打开时把进程内数据库默认切到常驻连接加账本（批窗口取 0，每用例结束即提交）；测试清理删库前要先释放常驻连接。改账本、参与者、读缓存或常驻连接时，用它把 Persistence、Application、Protocol 测试完整跑一遍 | `167298a` 的三个 `SqliteSessionVerification.cs`；同类实现靠它发现过两处只在批事务模式下出现的缺陷。不要照搬其中屏蔽 `OnLost` 的部分 |
-| 4 | 生物神器（物品种类 6）发奖 | 发奖耐久由放置定义按 PVF 耐久字段读取，可缺省为 0，不再要求完整装备定义；修复后改性能测量规范的“读失败数”一条，并在背包底座“统一资产赋予”开头补一行。可单独提修复 PR 到主干 | `4f0c678`（= `0fc5095`）的 `ItemPlacement.ArtifactDurability`、`ItemDeliveryRuleService` 与 `Card_artifact_can_be_granted_without_a_player_level`；当前每轮 1280 测量随机 0–7 次翻牌断线 |
-| 5 | 只读标志不一致 | 任务、角色、暗骑连招、生物四个存储直接 `new SqliteDatabaseParticipant` 且不传只读标志，只读用例若先经它们登记，执行器上会开保存点而不是 `query_only`。统一由 `SqliteDatabase` 创建参与者 | `SqliteQuestDomainStore.cs:42`、`SqliteCharacterDomainStore.cs:45`、`SqliteDarkKnightComboDomainStore.cs:55`、`SqliteCreatureDomainStore.cs:23` |
+| 2 | 账本语句失败后确认批事务仍在（#108） | 先补测试：在写用例与执行器上的非事务读两种位置各执行一条 `ROLLBACK`，看后续用例是否在自动提交模式下落库；再在语句失败路径查 `sqlite3_get_autocommit`，不在即 `FailFast` | `f222943` 的 `SqliteSession.CheckIntact` 与 `Losing_the_outer_transaction_stops_the_session_instead_of_carrying_on` |
+| 3 | 账本模式全量测试开关（#109） | 各测试项目放一个模块初始化器，环境变量打开时把进程内数据库默认切到常驻连接加账本（批窗口取 0，每用例结束即提交）；测试清理删库前要先释放常驻连接。改账本、参与者、读缓存或常驻连接时，用它把 Persistence、Application、Protocol 测试完整跑一遍 | `167298a` 的三个 `SqliteSessionVerification.cs`；同类实现靠它发现过两处只在批事务模式下出现的缺陷。不要照搬其中屏蔽 `OnLost` 的部分 |
+| 4 | 生物神器（物品种类 6）发奖（#105） | 发奖耐久由放置定义按 PVF 耐久字段读取，可缺省为 0，不再要求完整装备定义；修复后改性能测量规范的“读失败数”一条，并在背包底座“统一资产赋予”开头补一行。可单独提修复 PR 到主干 | `4f0c678`（= `0fc5095`）的 `ItemPlacement.ArtifactDurability`、`ItemDeliveryRuleService` 与 `Card_artifact_can_be_granted_without_a_player_level`；当前每轮 1280 测量随机 0–7 次翻牌断线 |
+| 5 | 只读标志不一致（#107） | 任务、角色、暗骑连招、生物四个存储直接 `new SqliteDatabaseParticipant` 且不传只读标志，只读用例若先经它们登记，执行器上会开保存点而不是 `query_only`。统一由 `SqliteDatabase` 创建参与者 | `SqliteQuestDomainStore.cs:42`、`SqliteCharacterDomainStore.cs:45`、`SqliteDarkKnightComboDomainStore.cs:55`、`SqliteCreatureDomainStore.cs:23` |
 | 6 | 写用例退回比例 | c22 写会话一轮退回的用例约占写用例 27%，来源未查。用账本计数 `Rollbacks`、`Uses` 在当前实验室核对；若是无写入的写单元按回滚结算，改为只读单元以省保存点 | [rejected-approaches.md 第五节](rejected-approaches.md#五长批次与语句统计的参考数据) |
 | 7 | A21 实机验收 | 第一阶段的窄读（回城、通关、翻牌、选图、入场）、城镇区内移动车道、提交后跟进的成就与每日挑战，目前只有自动测试与压测 | 角色域与地下城域文档的窄读条目 |
 
@@ -22,7 +23,7 @@
 
 | # | 项 | 说明 | 收益 |
 |---|---|---|---|
-| 8 | 装备解锁到期扫描固定联表顺序 | `SqliteEquipmentUnlockDeadlineTable.ReadDueAsync` 的 `JOIN item_slots` 改 `CROSS JOIN`，让 `items` 走部分索引 `idx_items_equipment_unlock_at`；每次选角入场与定时扫描各执行一次 | **强**：1280 种子库每次 1.3 ms → 0.016 ms；语句统计每次约 12.4 万 → 14 个虚拟机步（`f2545af` / `052d969`） |
+| 8 | 装备解锁到期扫描固定联表顺序（#106） | `SqliteEquipmentUnlockDeadlineTable.ReadDueAsync` 的 `JOIN item_slots` 改 `CROSS JOIN`，让 `items` 走部分索引 `idx_items_equipment_unlock_at`；每次选角入场与定时扫描各执行一次 | **强**：1280 种子库每次 1.3 ms → 0.016 ms；语句统计每次约 12.4 万 → 14 个虚拟机步（`f2545af` / `052d969`） |
 | 9 | 成就排序索引 | 成就完成表加 `(character_id, sort_order)`。来源提交漏了迁移，须按 Schema 规范递增 `Version`、补 `DbMigrate` 步骤与测试。同时查每次选角是否重复 `INSERT OR IGNORE` 已完成成就（57,600 次 = 1280 × 45） | **中**：修正前全部语句中步数最多的插入，读取每次排序 |
 | 10 | `journal_size_limit` | 账本连接设 64 MiB，`RESTART` 屡次错过时让 WAL 文件回卷后缩回 | 小（磁盘占用） |
 | 11 | 手写读取带语句文本 | 仍有约 25–54 处委托式读写在执行器上每次重新编译；先改击杀、拾取路径上的（如 `SqliteGuildDomainStore.ReadMonsterExperiencePercentAsync` 每次击杀都会走到），其余按剖析逐处改成按文本租用 | **推理** |
