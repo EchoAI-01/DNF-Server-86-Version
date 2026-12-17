@@ -61,6 +61,7 @@ public sealed class ItemStorageSchemaTests
     {
         await WithDatabase(async connection =>
         {
+            await Execute(connection, "INSERT INTO items(item_uid,item_core) VALUES(1,zeroblob(82)),(2,zeroblob(82));");
             await using var command = connection.CreateCommand();
             command.CommandText = "INSERT INTO item_slots VALUES('character',70,0,5,@kind,@id,@uid,@count)";
             command.Parameters.AddWithValue("@kind", kind);
@@ -69,6 +70,7 @@ public sealed class ItemStorageSchemaTests
             command.Parameters.AddWithValue("@count", count);
             var refusal = await Assert.ThrowsAsync<SqliteException>(() => command.ExecuteNonQueryAsync());
             Assert.Equal(19, refusal.SqliteErrorCode);
+            Assert.Equal(275, refusal.SqliteExtendedErrorCode);
         });
     }
 
@@ -77,13 +79,68 @@ public sealed class ItemStorageSchemaTests
     {
         await WithDatabase(async connection =>
         {
+            await Execute(connection, "INSERT INTO items(item_uid,item_core) VALUES(1,zeroblob(82));");
             const string insert = "INSERT INTO item_slots VALUES('character',70,0,5,'template',8474,1,3)";
             await Execute(connection, insert);
             var refusal = await Assert.ThrowsAsync<SqliteException>(() => Execute(connection, insert));
             Assert.Equal(19, refusal.SqliteErrorCode);
+            Assert.Equal(2067, refusal.SqliteExtendedErrorCode);
             await using var query = connection.CreateCommand();
             query.CommandText = "SELECT count FROM item_slots";
             Assert.Equal(3L, await query.ExecuteScalarAsync());
+        });
+    }
+
+    [Fact]
+    public async Task OrphanSlotInsertIsRefused()
+    {
+        await WithDatabase(async connection =>
+        {
+            var refusal = await Assert.ThrowsAsync<SqliteException>(() =>
+                Execute(connection, "INSERT INTO item_slots VALUES('character',1,0,3,'template',8474,8474,1)"));
+            Assert.Equal(19, refusal.SqliteErrorCode);
+            Assert.Equal(787, refusal.SqliteExtendedErrorCode);
+            await using var query = connection.CreateCommand();
+            query.CommandText = "SELECT COUNT(*) FROM item_slots";
+            Assert.Equal(0L, await query.ExecuteScalarAsync());
+        });
+    }
+
+    [Fact]
+    public async Task UpdatingSlotToMissingItemRowIsRefused()
+    {
+        await WithDatabase(async connection =>
+        {
+            await Execute(connection, """
+                INSERT INTO items(item_uid,item_core) VALUES(1,zeroblob(82));
+                INSERT INTO item_slots VALUES('character',1,0,3,'template',8474,1,1);
+                """);
+            var refusal = await Assert.ThrowsAsync<SqliteException>(() =>
+                Execute(connection, "UPDATE item_slots SET core_uid=8474 WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND slot_index=3"));
+            Assert.Equal(19, refusal.SqliteErrorCode);
+            Assert.Equal(787, refusal.SqliteExtendedErrorCode);
+            await using var query = connection.CreateCommand();
+            query.CommandText = "SELECT core_uid FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND slot_index=3";
+            Assert.Equal(1L, await query.ExecuteScalarAsync());
+        });
+    }
+
+    [Fact]
+    public async Task DeletingReferencedItemRowIsRefused()
+    {
+        await WithDatabase(async connection =>
+        {
+            await Execute(connection, """
+                INSERT INTO items(item_uid,item_core) VALUES(1,zeroblob(82));
+                INSERT INTO item_slots VALUES('character',1,0,3,'template',8474,1,1);
+                """);
+            var refusal = await Assert.ThrowsAsync<SqliteException>(() =>
+                Execute(connection, "DELETE FROM items WHERE item_uid=1"));
+            Assert.Equal(19, refusal.SqliteErrorCode);
+            Assert.Equal(787, refusal.SqliteExtendedErrorCode);
+            await using var query = connection.CreateCommand();
+            query.CommandText = "SELECT COUNT(*) FROM items WHERE item_uid=1";
+            Assert.Equal(1L, await query.ExecuteScalarAsync());
         });
     }
 

@@ -181,6 +181,28 @@ public sealed class ItemCarrierShapeTests
             sql,
             StringComparison.Ordinal);
         Assert.Contains("CHECK (kind IN ('world', 'template'))", sql, StringComparison.Ordinal);
+        Assert.Contains("core_uid INTEGER NOT NULL REFERENCES items(item_uid)", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheSlotTableReferencesExistingItemRowsWithoutCascadeDeletion()
+    {
+        var foreignKeys = await WithAFreshDatabaseAsync(async connection =>
+        {
+            var rows = new List<(string Table, string From, string To, string OnDelete)>();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA foreign_key_list('item_slots')";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                rows.Add((reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(6)));
+            }
+
+            return rows;
+        });
+
+        var fk = Assert.Single(foreignKeys);
+        Assert.Equal(("items", "core_uid", "item_uid", "NO ACTION"), fk);
     }
 
     /// <remarks>

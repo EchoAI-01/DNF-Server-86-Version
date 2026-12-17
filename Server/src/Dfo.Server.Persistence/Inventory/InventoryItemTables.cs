@@ -42,23 +42,28 @@ internal sealed class SqliteCharacterItemTable(SqliteDatabase database) : IChara
                    place.slot_index, held.item_core,
                    held.avatar_expire_date, held.avatar_clear_id,
                    held.avatar_jewel_socket, held.avatar_color1, held.avatar_color2,
-                   held.avatar_delete_date
+                   held.avatar_delete_date, place.core_uid
             FROM item_slots place
-            JOIN items held ON held.item_uid = place.core_uid
+            LEFT JOIN items held ON held.item_uid = place.core_uid
             WHERE place.owner_scope = 'character' AND place.owner_id = @characterId
               AND place.list_type IN (0, 1, 2, 3, 7, 38)
-            ORDER BY place.list_type, place.slot_index, held.item_uid;
+            ORDER BY place.list_type, place.slot_index, place.core_uid;
             """,
             SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
-            reader => new CharacterItemRow(
-                reader.GetInt64(0),
-                reader.GetString(1),
-                reader.GetInt32(2),
-                reader.GetInt32(3),
-                reader.GetInt32(4),
-                InventoryItemCore.Decode(EntryCore(reader, 5, reader.GetInt64(0))),
-                Avatar(reader, 6)),
+            reader =>
+            {
+                var itemUid = RequireHeldItemUid(reader, 0, reader.GetString(1), reader.GetInt32(2),
+                    reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(12));
+                return new CharacterItemRow(
+                    itemUid,
+                    reader.GetString(1),
+                    reader.GetInt32(2),
+                    reader.GetInt32(3),
+                    reader.GetInt32(4),
+                    InventoryItemCore.Decode(EntryCore(reader, 5, itemUid)),
+                    Avatar(reader, 6));
+            },
             cancellationToken);
 
     /// <summary>The container a character's worn pieces sit in.</summary>
@@ -73,23 +78,35 @@ internal sealed class SqliteCharacterItemTable(SqliteDatabase database) : IChara
         AccountId accountId, CancellationToken cancellationToken) =>
         database.ReadAllAsync(
             $"""
-            SELECT roster.character_id, held.item_uid, place.slot_index, held.item_core, held.appearance_item_id, held.guardian_gem_keys
+            SELECT roster.character_id, held.item_uid, place.slot_index, held.item_core, held.appearance_item_id, held.guardian_gem_keys, place.core_uid
             FROM characters roster
             CROSS JOIN item_slots place
               ON place.owner_scope = 'character' AND place.owner_id = roster.character_id
-            JOIN items held ON held.item_uid = place.core_uid
+            LEFT JOIN items held ON held.item_uid = place.core_uid
             WHERE roster.account_id = @accountId AND roster.delete_flag = 0
               AND place.list_type = {EquipmentListType}
-            ORDER BY roster.character_id, place.slot_index, held.item_uid;
+            ORDER BY roster.character_id, place.slot_index, place.core_uid;
             """,
             parameters => parameters.AddWithValue("@accountId", accountId.Value),
-            reader => new WornItemRow(
-                reader.GetInt32(0),
-                reader.GetInt64(1),
-                reader.GetInt32(2),
-                InventoryItemCore.Decode(EntryCore(reader, 3, reader.GetInt64(1))) with
-                { AppearanceItemId = reader.IsDBNull(4) ? null : reader.GetInt32(4), GuardianGems = new(reader.GetInt64(5)) }),
+            reader =>
+            {
+                var itemUid = RequireHeldItemUid(reader, 1, "character", reader.GetInt32(0),
+                    EquipmentListType, reader.GetInt32(2), reader.GetInt64(6));
+                return new WornItemRow(
+                    reader.GetInt32(0),
+                    itemUid,
+                    reader.GetInt32(2),
+                    InventoryItemCore.Decode(EntryCore(reader, 3, itemUid)) with
+                    { AppearanceItemId = reader.IsDBNull(4) ? null : reader.GetInt32(4), GuardianGems = new(reader.GetInt64(5)) });
+            },
             cancellationToken);
+
+    internal static long RequireHeldItemUid(SqliteDataReader reader, int ordinal,
+        string ownerScope, int ownerId, int listType, int slotIndex, long coreUid) =>
+        reader.IsDBNull(ordinal)
+            ? throw new InvalidDataException(
+                $"Inventory slot {ownerScope}:{ownerId}/{listType}/{slotIndex} references missing item row {coreUid}.")
+            : reader.GetInt64(ordinal);
 
     internal static AvatarDetailRow? Avatar(SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal)
@@ -140,22 +157,27 @@ internal sealed class SqliteAccountCargoItemTable(SqliteDatabase database) : IAc
         database.ReadAllAsync(
             """
             SELECT held.item_uid, place.owner_id,
-                   place.list_type, place.slot_index, held.item_core
+                   place.list_type, place.slot_index, held.item_core, place.core_uid
             FROM item_slots place
-            JOIN items held ON held.item_uid = place.core_uid
+            LEFT JOIN items held ON held.item_uid = place.core_uid
             WHERE place.owner_scope = 'account' AND place.owner_id = @accountId
               AND place.list_type = 12
-            ORDER BY place.list_type, place.slot_index, held.item_uid;
+            ORDER BY place.list_type, place.slot_index, place.core_uid;
             """,
             SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@accountId", accountId.Value),
-            reader => new AccountCargoItemRow(
-                reader.GetInt64(0),
-                reader.GetInt32(1),
-                reader.GetInt32(2),
-                reader.GetInt32(3),
-                InventoryItemCore.Decode(
-                    SqliteCharacterItemTable.EntryCore(reader, 4, reader.GetInt64(0)))),
+            reader =>
+            {
+                var itemUid = SqliteCharacterItemTable.RequireHeldItemUid(reader, 0, "account",
+                    reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt64(5));
+                return new AccountCargoItemRow(
+                    itemUid,
+                    reader.GetInt32(1),
+                    reader.GetInt32(2),
+                    reader.GetInt32(3),
+                    InventoryItemCore.Decode(
+                        SqliteCharacterItemTable.EntryCore(reader, 4, itemUid)));
+            },
             cancellationToken);
 }
 
@@ -175,19 +197,24 @@ internal sealed class SqliteCharacterTitleBookTable(SqliteDatabase database)
     public ValueTask<IReadOnlyList<TitleBookRow>> ReadAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>
         database.ReadAllAsync(
-            "SELECT place.list_type, place.slot_index, held.item_core FROM item_slots place "
-            + "JOIN items held ON held.item_uid=place.core_uid "
+            "SELECT place.list_type, place.slot_index, held.item_core, held.item_uid, place.core_uid FROM item_slots place "
+            + "LEFT JOIN items held ON held.item_uid=place.core_uid "
             + "WHERE place.owner_scope='character' AND place.owner_id=@cid "
             + "AND place.list_type BETWEEN 19 AND 23 "
             + "ORDER BY place.list_type, place.slot_index",
             SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
-            reader => new TitleBookRow(
-                // Handed up as read. The category narrows to a byte only after it has been found
-                // to fit, so an out-of-range one reaches the refusal that names it rather than
-                // failing as a conversion on the way there.
-                reader.GetInt32(0) - FirstTitleBookContainer,
-                reader.GetInt32(1),
-                EntryBlob.Bounded(reader, 2, 82, "title book item core", false)),
+            reader =>
+            {
+                _ = SqliteCharacterItemTable.RequireHeldItemUid(reader, 3, "character",
+                    characterId.Value, reader.GetInt32(0), reader.GetInt32(1), reader.GetInt64(4));
+                return new TitleBookRow(
+                    // Handed up as read. The category narrows to a byte only after it has been found
+                    // to fit, so an out-of-range one reaches the refusal that names it rather than
+                    // failing as a conversion on the way there.
+                    reader.GetInt32(0) - FirstTitleBookContainer,
+                    reader.GetInt32(1),
+                    EntryBlob.Bounded(reader, 2, 82, "title book item core", false));
+            },
             cancellationToken);
 }

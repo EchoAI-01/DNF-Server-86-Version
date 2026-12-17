@@ -604,7 +604,7 @@ public sealed class SqliteInventoryEntryRepositoryTests
                 slot_index INTEGER NOT NULL,
                 kind TEXT NOT NULL,
                 id INTEGER NOT NULL,
-                core_uid INTEGER NOT NULL,
+                core_uid INTEGER NOT NULL REFERENCES items(item_uid),
                 count INTEGER NOT NULL);
             CREATE TABLE character_container_state(
                 character_id INTEGER NOT NULL,
