@@ -114,6 +114,8 @@ async def run(kind, name):
             PVF_ARCHIVE_PATH=str(pvf),
             **({"INVENTORY_DATABASE_PATH": str(work / "Data/inventory.db")} if upstream else {}),
             **json.loads(os.getenv("SERVER_ENV", "{}")),
+            # Diagnostics (profiling/ExceptionCensus): a startup hook for our server only, never the client.
+            **({"DOTNET_STARTUP_HOOKS": os.environ["LAB_SERVER_HOOK"]} if os.getenv("LAB_SERVER_HOOK") and not upstream else {}),
         ),
         start_new_session=True,
     )

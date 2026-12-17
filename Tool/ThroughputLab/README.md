@@ -39,6 +39,7 @@ lab=$PWD/Tool/ThroughputLab
 2. `profiling/labrun.sh <Build> refs/lab/<name> <label>`：发布该引用并跑一轮 1280 人、8 频道、45 秒、tempo 100、pace 60、spread 0 的混合负载，不开采样器，运行时配置保持默认。客户端结果写在 `run.log` 打印的 `compare-*` 目录；服务端统计写在 `$LAB_RUNS/<label>`（默认 `JP86-Benchmark/testoutput/lab-runs/<label>`）。准备目录由 `LAB_PREPARED` 指定。
 3. `profiling/sat.sh <label>...`：饱和窗口（执行器忙碌 ≥95%）的作业速率与单次耗时，以及执行器时间最多的命令类型。
 4. `profiling/latdist.py dist|actions <run 目录>...`：客户端全部动作与 core 动作的分位数、超过 100 ms 与 1 秒的比例、失败数，或按动作的分位数。run 目录是 `compare-*/lab/N1280C8On<label>0jp`。
+5. `profiling/ExceptionCensus`：启动钩子，按“异常类型 + 调用栈”给本服务端的托管异常计数。先 `dotnet build profiling/ExceptionCensus -c Release -o <out>`，跑压测时传 `LAB_SERVER_HOOK=<out>/ExceptionCensus.dll`（只注入本服务端，不进客户端和上游），结果每 5 秒写到各 run 目录的 `server/exception-census.txt`，覆盖整个进程生命周期，含启动与停服；收到 SIGTERM/SIGINT 之后抛出的带 `[stop]` 前缀，停服时的取消属正常。`profiling/ExceptionCensus/census.py <文件>...` 按类型和第一个业务帧汇总，多轮并列成列。钩子本身会拖慢抛异常的路径，计数轮次不参与性能对照。
 
 `LabStats.patch` 基于第一阶段代码生成；改动执行器或账本后若补丁打不上，按新代码重做补丁，统计列保持不变。
 
