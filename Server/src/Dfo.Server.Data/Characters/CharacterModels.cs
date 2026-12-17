@@ -455,7 +455,11 @@ public sealed record CharacterQuestEntryState(
     IReadOnlyList<CharacterQuestProgressState> ActiveQuests,
     IReadOnlyList<int> ClearedQuestIds,
     IReadOnlyList<int> NotificationQuestIds,
-    byte[] VisibilityFlags);
+    QuestClearFlags ClearFlags)
+{
+    /// <summary>The client's quest table of <see cref="QuestClearFlags.TableLength"/> bytes, made when first asked for.</summary>
+    public byte[] VisibilityFlags => ClearFlags.Table;
+}
 
 public sealed record CharacterDungeonProgressState(
     int DungeonId,
@@ -633,6 +637,11 @@ public sealed record CharacterFeaturesEntryState(
     CharacterExpertJobEntryState ExpertJob,
     CharacterMailboxEntryState Mailbox,
     IReadOnlyList<CharacterPvpMissionEntryState> PvpMissions);
+
+/// <summary>What others are shown of a character's entry: its public state and its pets.</summary>
+public sealed record CharacterPublicView(
+    CharacterPublicEntryState Public,
+    IReadOnlyList<CharacterPetRuntimeState> Pets);
 
 public sealed record CharacterEntryState(
     CharacterId CharacterId,

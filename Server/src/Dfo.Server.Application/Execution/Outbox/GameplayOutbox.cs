@@ -16,6 +16,8 @@ public sealed class GameplayOutboxes
     internal const string RegisterEntry = "GameplayOutbox.Register";
 
     private readonly GameplayJobSlot<GameplayOutbox> slot = new();
+    // Made once: every registration asks for the outbox.
+    private readonly Func<GameplayOutbox> create;
     private readonly IOutboundSender? sender;
     private readonly GameplayCloseCauses? causes;
     private readonly ILogger<GameplayOutbox> logger;
@@ -23,13 +25,13 @@ public sealed class GameplayOutboxes
     private readonly GhostSessionMailbox? mailbox;
 
     /// <summary>Without a sender (a container without networking) flushed entries are dropped as stale.</summary>
-    public GameplayOutboxes(ILogger<GameplayOutbox> logger) => this.logger = logger;
-
-    public GameplayOutboxes(IOutboundSender sender, ILogger<GameplayOutbox> logger)
+    public GameplayOutboxes(ILogger<GameplayOutbox> logger)
     {
-        this.sender = sender;
         this.logger = logger;
+        create = Create;
     }
+
+    public GameplayOutboxes(IOutboundSender sender, ILogger<GameplayOutbox> logger) : this(logger) => this.sender = sender;
 
     internal GameplayOutboxes(GameplayCloseCauses causes, ILogger<GameplayOutbox> logger)
         : this(logger) => this.causes = causes;
@@ -54,12 +56,12 @@ public sealed class GameplayOutboxes
         get
         {
             GameplayWriteAssertion.Writing(RegisterEntry);
-            return slot.GetOrCreate(RegisterEntry, Create);
+            return slot.GetOrCreate(RegisterEntry, create);
         }
     }
 
     /// <summary>The running job's outbox, or null off the executor; for what is not a registration.</summary>
-    internal GameplayOutbox? CurrentOrNull => GameplayJob.IsOnExecutor ? slot.GetOrCreate(RegisterEntry, Create) : null;
+    internal GameplayOutbox? CurrentOrNull => GameplayJob.IsOnExecutor ? slot.GetOrCreate(RegisterEntry, create) : null;
 
     private GameplayOutbox Create()
     {
@@ -253,8 +255,15 @@ public sealed class GameplayOutbox
     }
 
     /// <summary>Whether <paramref name="entry"/> is a close this CMD asked for, which makes it the teardown's cause.</summary>
-    internal bool IsCausedClose(OutboundEntry entry) =>
-        entry.IsClose && !slots.Exists(slot => slot.WithoutCause && ReferenceEquals(slot.Entry, entry));
+    internal bool IsCausedClose(OutboundEntry entry)
+    {
+        if (!entry.IsClose)
+            return false;
+        foreach (var slot in slots)
+            if (slot.WithoutCause && ReferenceEquals(slot.Entry, entry))
+                return false;
+        return true;
+    }
 
     /// <summary>
     /// Registers entries composed per recipient. Inside a unit they are composed when it commits;
@@ -418,7 +427,8 @@ public sealed class GameplayOutbox
             ordered = null;
     }
 
-    private sealed record Slot(GameplayOutboxUnit? Unit, OutboundEntry? Entry, IOutboxComposition? Composition, GroupMark? Group,
+    // A value: every registration adds one, and a job registers many.
+    private readonly record struct Slot(GameplayOutboxUnit? Unit, OutboundEntry? Entry, IOutboxComposition? Composition, GroupMark? Group,
         SelectedSessionBinding? Binding = null, bool WithoutCause = false);
 
     private readonly record struct GroupMark(OutboundOrderGroup Group, OutboundDelivery Delivery);

@@ -93,6 +93,8 @@ public sealed class QuestEnemyDropDomainServiceTests
 
         Assert.Empty(await fixture.Service.DrawAsync(
             Kill(fixture.Run, monsterCode: 65601), new MonsterDropParticipant(Account, Leader), CancellationToken.None));
+        // The bag only caps a carried quest's rewards; with none carried it is not read at all.
+        Assert.Equal(0, fixture.Bag.Reads);
     }
 
     [Fact]
@@ -474,8 +476,13 @@ public sealed class QuestEnemyDropDomainServiceTests
         public ContainerShape Shape => new(Type, 56);
         public bool IsRemovable => false;
 
-        public ValueTask<IReadOnlyList<ItemReference>> GetAllAsync(
-            CancellationToken cancellationToken) => ValueTask.FromResult(this.items);
+        public int Reads { get; private set; }
+
+        public ValueTask<IReadOnlyList<ItemReference>> GetAllAsync(CancellationToken cancellationToken)
+        {
+            this.Reads++;
+            return ValueTask.FromResult(this.items);
+        }
 
         public ValueTask<ItemReference?> GetAsync(int slotIndex, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

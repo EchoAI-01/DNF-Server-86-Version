@@ -18,6 +18,7 @@ internal sealed class SqliteAccountTable(SqliteDatabase database) : IAccountTabl
 {
     public async ValueTask<int> ExtraCharacterSlotsAsync(AccountId accountId, CancellationToken cancellationToken) =>
         await database.ReadFirstAsync("SELECT extra_character_slots FROM accounts WHERE account_id=@aid",
+            SqliteOwner.Account(accountId.Value),
             p => p.AddWithValue("@aid", accountId.Value), reader => (object)reader.GetInt32(0), cancellationToken)
             .ConfigureAwait(false) is int value ? value : 0;
 
@@ -27,6 +28,7 @@ internal sealed class SqliteAccountTable(SqliteDatabase database) : IAccountTabl
 
     public async ValueTask<int?> FindSeriaLuckAsync(AccountId accountId, CancellationToken cancellationToken) =>
         await database.ReadFirstAsync("SELECT seria_luck_value FROM accounts WHERE account_id=@aid",
+            SqliteOwner.Account(accountId.Value),
             p => p.AddWithValue("@aid", accountId.Value), reader => (object)reader.GetInt32(0), cancellationToken)
             .ConfigureAwait(false) is int value ? value : null;
 
@@ -78,6 +80,7 @@ internal sealed class SqliteAccountTable(SqliteDatabase database) : IAccountTabl
             SELECT cera,token_cera,happy_token_cera,lucky_star,honor_exp,growth_capsule_exp
             FROM accounts WHERE account_id=@aid;
             """,
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@aid", accountId.Value),
             Wallet,
             cancellationToken);
@@ -86,6 +89,7 @@ internal sealed class SqliteAccountTable(SqliteDatabase database) : IAccountTabl
         AccountId accountId, CancellationToken cancellationToken) =>
         await database.ReadFirstAsync(
             "SELECT lucky_star FROM accounts WHERE account_id=@aid",
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@aid", accountId.Value),
             reader => (object)reader.GetInt32(0),
             cancellationToken).ConfigureAwait(false) is int luckyStar ? luckyStar : null;
@@ -105,6 +109,7 @@ internal sealed class SqliteAccountTable(SqliteDatabase database) : IAccountTabl
         AccountId accountId, CancellationToken cancellationToken) =>
         database.ReadFirstAsync(
             "SELECT honor_exp,growth_capsule_exp FROM accounts WHERE account_id=@aid",
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@aid", accountId.Value),
             reader => new AccountExperienceRow(reader.GetInt64(0), reader.GetInt64(1)),
             cancellationToken);
@@ -160,6 +165,7 @@ internal sealed class SqliteAccountSettingsTable(SqliteDatabase database) : IAcc
             SELECT main_game_option,quickchat_bank0,quickchat_bank1,hotkey_key_type,hotkey_slots
             FROM account_settings WHERE account_id=@aid;
             """,
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@aid", accountId.Value),
             Settings,
             cancellationToken);
@@ -224,6 +230,7 @@ internal sealed class SqliteAccountPremiumTable(SqliteDatabase database) : IAcco
         database.ReadAllAsync(
             "SELECT premium_type,end_time FROM account_premiums WHERE account_id=@aid "
             + "ORDER BY premium_type",
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@aid", accountId.Value),
             reader => reader.GetInt64(1) >= 0
                 ? new AccountPremiumRow(reader.GetInt32(0), reader.GetInt64(1))
@@ -243,6 +250,7 @@ internal sealed class SqliteAccountLotteryProgressTable(SqliteDatabase database)
             SELECT item_template_id,reward_index FROM account_increase_chance_lottery_progress
             WHERE account_id=@aid ORDER BY item_template_id,reward_index
             """,
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@aid", accountId.Value),
             Row,
             cancellationToken).ConfigureAwait(false);

@@ -30,11 +30,11 @@ internal sealed partial class SqliteItemDomainStoreSession : IGuildWarehouseCust
 
         await Mutate(async () =>
         {
-            await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-            command.CommandText = """
+            await using var commandLease = await owner.LeaseAsync("""
                 UPDATE guild_warehouse_items SET item_count=@total
                 WHERE guild_id=@guild AND slot_index=@slot AND kind='stackable' AND item_count=@held AND item_id=@item
-                """;
+                """, ct).ConfigureAwait(false);
+            var command = commandLease.Command;
             command.Parameters.AddWithValue("@guild", (long)guild.Value);
             command.Parameters.AddWithValue("@slot", slot);
             command.Parameters.AddWithValue("@total", checked(occupied.Count + record.Snapshot.Count));

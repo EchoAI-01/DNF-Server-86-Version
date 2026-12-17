@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Abstractions.Achievements;
 using Dfo.Server.Abstractions.Content;
@@ -68,29 +69,97 @@ internal sealed class AchievementRuleService(IAchievementDefinitionSource source
         "weapon" => 0, "coat" => 2, "shoulder" => 3, "pants" => 4, "shoes" => 5, "waist" => 6,
         "amulet" => 7, "wrist" => 8, "ring" => 9, "support" => 10, "magic stone" => 11, _ => null,
     };
-    public IReadOnlyList<AchievementDefinition> Catalog() => source.Load();
+    public IReadOnlyList<AchievementDefinition> Catalog() => Index().Catalog;
+    public bool IsKnown(int achievementId) => Index().Known.Contains(achievementId);
+    public IReadOnlyList<AchievementDefinition> ClearQuestRules() => Index().ClearQuests;
+
     public IReadOnlySet<int> CompletedFromFacts(IReadOnlyList<AchievementProgress> progress,
         IReadOnlySet<int> clearedQuests, IReadOnlySet<int> activatedTitles)
     {
-        var catalog = Catalog();
-        var known = catalog.Select(x => x.Id).ToHashSet();
-        var stored = progress.Where(x => x.Completed && known.Contains(x.AchievementId))
-            .Select(x => x.AchievementId).ToHashSet();
-        var confirmed = activatedTitles.Where(known.Contains).ToHashSet();
-        confirmed.UnionWith(catalog.Where(x => stored.Contains(x.Id)
-            && x.Condition.Type is not ("clear quest" or "clearquest")).Select(x => x.Id));
+        var index = Index();
+        var known = index.Known;
+        var stored = new HashSet<int>();
+        foreach (var row in progress)
+            if (row.Completed && known.Contains(row.AchievementId)) stored.Add(row.AchievementId);
+        var confirmed = new HashSet<int>();
+        foreach (var id in activatedTitles)
+            if (known.Contains(id)) confirmed.Add(id);
+        if (stored.Count == 0) return confirmed;
+        foreach (var d in index.Catalog)
+            if (stored.Contains(d.Id) && !IsClearQuest(d)) confirmed.Add(d.Id);
         // Task IDs use the real cleared log, never obsolete automatic achievement rows.
-        for (var pass = 0; pass < catalog.Count; pass++)
+        for (var pass = 0; pass < index.Catalog.Count; pass++)
         {
             var before = confirmed.Count;
-            foreach (var d in catalog.Where(x => stored.Contains(x.Id)
-                && x.Condition.Type is "clear quest" or "clearquest"))
-                if (d.SupportedRestrictions && d.Condition.Values.Count > 0
-                    && d.Condition.Values.All(id => id > 0 && (known.Contains(id)
-                        ? confirmed.Contains(id) : clearedQuests.Contains(id)))) confirmed.Add(d.Id);
+            foreach (var d in index.ClearQuests)
+                if (stored.Contains(d.Id) && d.SupportedRestrictions && d.Condition.Values.Count > 0
+                    && AllCleared(d.Condition.Values)) confirmed.Add(d.Id);
             if (before == confirmed.Count) break;
         }
         return confirmed;
+
+        bool AllCleared(IReadOnlyList<int> quests)
+        {
+            foreach (var id in quests)
+                if (id <= 0 || !(known.Contains(id) ? confirmed.Contains(id) : clearedQuests.Contains(id))) return false;
+            return true;
+        }
+    }
+
+    internal static bool IsClearQuest(AchievementDefinition d) => d.Condition.Type is "clear quest" or "clearquest";
+
+    private CatalogIndex? index;
+
+    /// <summary>What every reading derives from the catalog, derived once per catalog the source hands out.</summary>
+    private CatalogIndex Index()
+    {
+        var catalog = source.Load();
+        var kept = this.index;
+        if (kept is not null && ReferenceEquals(kept.Catalog, catalog)) return kept;
+        return this.index = new CatalogIndex(catalog);
+    }
+
+    public IReadOnlyList<AchievementDefinition> ContributorsOf(CharacterGameplayFact fact)
+    {
+        var index = Index();
+        return fact.Kind switch
+        {
+            "monster.defeated" => index.HuntsByMonster.TryGetValue(fact.SubjectId, out var hunts) ? hunts : index.HuntsOfAnyMonster,
+            "item.used" or "material.consumed" => index.ItemUses,
+            "raid.phase-cleared" => index.RaidPhases,
+            "dungeon.cleared" => index.DungeonClears,
+            _ => [],
+        };
+    }
+
+    private sealed class CatalogIndex
+    {
+        public CatalogIndex(IReadOnlyList<AchievementDefinition> catalog)
+        {
+            Catalog = catalog;
+            Known = catalog.Select(x => x.Id).ToFrozenSet();
+            ClearQuests = catalog.Where(IsClearQuest).ToArray();
+            AchievementDefinition[] Of(params string[] types) =>
+                catalog.Where(x => types.Contains(x.Condition.Type)).ToArray();
+            // A hunt names its monster third; a negative one is any monster. Each monster's list keeps
+            // the any-monster hunts in their catalog places, so a kill reads one list either way.
+            var hunts = Of("hunt monster", "huntmonster").Where(x => x.Condition.Values.Count == 4).ToArray();
+            HuntsOfAnyMonster = hunts.Where(x => x.Condition.Values[2] < 0).ToArray();
+            HuntsByMonster = hunts.Select(x => x.Condition.Values[2]).Where(x => x >= 0).Distinct()
+                .ToFrozenDictionary(m => m, m => hunts.Where(x => x.Condition.Values[2] < 0 || x.Condition.Values[2] == m).ToArray());
+            ItemUses = Of("use item", "useitem");
+            RaidPhases = Of(RaidPhaseClearObjectives.Type);
+            DungeonClears = Of("condition under clear", "conditionunderclear");
+        }
+
+        public IReadOnlyList<AchievementDefinition> Catalog { get; }
+        public FrozenSet<int> Known { get; }
+        public IReadOnlyList<AchievementDefinition> ClearQuests { get; }
+        public FrozenDictionary<int, AchievementDefinition[]> HuntsByMonster { get; }
+        public AchievementDefinition[] HuntsOfAnyMonster { get; }
+        public AchievementDefinition[] ItemUses { get; }
+        public AchievementDefinition[] RaidPhases { get; }
+        public AchievementDefinition[] DungeonClears { get; }
     }
     public bool IsSupported(AchievementDefinition d) => d.SupportedRestrictions && d.Condition.Count is > 0 and <= ushort.MaxValue && (d.Condition.Type switch
     {
@@ -137,9 +206,40 @@ internal sealed class AchievementRuleService(IAchievementDefinitionSource source
 internal sealed class TitleBookRuleService(ITitleBookDefinitionSource source, IPackageOpeningDefinitionSource items) : ITitleBookRuleService
 {
     public IReadOnlyList<TitleBookCategoryDefinition> Catalog() => source.Load();
-    public IReadOnlySet<int> ActivatedAchievements(IReadOnlySet<(int Category, int Index)> unlockedSlots) =>
-        Catalog().SelectMany(x => x.Slots).Where(x => x.SlotType >= 0 && x.QuestId > 0)
-            .GroupBy(x => x.QuestId).Where(g => g.All(s => unlockedSlots.Contains((s.Category, s.Index))))
-            .Select(g => g.Key).ToHashSet();
+
+    /// <summary>The achievements whose every title slot is unlocked.</summary>
+    public IReadOnlySet<int> ActivatedAchievements(IReadOnlySet<(int Category, int Index)> unlockedSlots)
+    {
+        if (unlockedSlots.Count == 0) return FrozenSet<int>.Empty;
+        var activated = new HashSet<int>();
+        foreach (var (achievement, slots) in Index().Achievements)
+        {
+            var all = true;
+            foreach (var slot in slots)
+                if (!unlockedSlots.Contains(slot)) { all = false; break; }
+            if (all) activated.Add(achievement);
+        }
+        return activated;
+    }
+
+    private SlotIndex? index;
+
+    /// <summary>The title slots of each achievement, grouped once per catalog the source hands out.</summary>
+    private SlotIndex Index()
+    {
+        var catalog = source.Load();
+        var kept = this.index;
+        if (kept is not null && ReferenceEquals(kept.Catalog, catalog)) return kept;
+        return this.index = new SlotIndex(catalog);
+    }
+
+    private sealed class SlotIndex(IReadOnlyList<TitleBookCategoryDefinition> catalog)
+    {
+        public IReadOnlyList<TitleBookCategoryDefinition> Catalog { get; } = catalog;
+        public IReadOnlyList<(int Achievement, (int Category, int Index)[] Slots)> Achievements { get; } =
+            catalog.SelectMany(x => x.Slots).Where(x => x.SlotType >= 0 && x.QuestId > 0)
+                .GroupBy(x => x.QuestId)
+                .Select(g => (g.Key, g.Select(s => (s.Category, s.Index)).ToArray())).ToArray();
+    }
     public ValueTask<OpeningRewardItemDefinition?> RewardTemplateAsync(int itemId, CancellationToken ct) => items.GetRewardAsync(itemId, ct);
 }

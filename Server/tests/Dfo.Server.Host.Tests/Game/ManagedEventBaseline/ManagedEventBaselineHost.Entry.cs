@@ -48,7 +48,7 @@ internal sealed partial class ManagedEventBaselineHost
         var frames = await TestGameplay.RunAsync(Services, async () =>
         {
             var result = await ReadEntryAsync(Session.ListenerPort, withoutSnapshot);
-            return await Get<TownReturnProjection>().FramesAsync(Session, result, result.Character.Position, default);
+            return await Get<TownReturnProjection>().FramesAsync(Session, Dfo.Server.Data.World.TownReturnView.From(result), result.Character.Position, default);
         });
         return
         [
@@ -100,7 +100,7 @@ internal sealed partial class ManagedEventBaselineHost
             var progress = new CharacterProgressionEntryState([], 0, 255, 0, 0, 0, 0, 36, 1, false,
                 86, [], new byte[6], [], [new(0, 0, 0, 0, 0), new(1, 0, 0, 0, 0), new(2, 0, 0, 0, 0)], [], []);
             var entry = new CharacterEntryState(character, publicState, new([], [0], 3), skills,
-                new([], [], [], []), progress, new([], new(books, [], []), new(0, 0, 0, 0, 0, []), new(0, []), []));
+                new([], [], [], QuestClearFlags.Empty), progress, new([], new(books, [], []), new(0, 0, 0, 0, 0, []), new(0, []), []));
             InventoryContainerType[] types =
                 [InventoryContainerType.Main, InventoryContainerType.Avatar, InventoryContainerType.PersonalCargo, InventoryContainerType.Pet];
             return new(new(new(character, 0, "Baseline"u8.ToArray(), Job, 2), new(86, 0), new(188, 0), new(1, 0, 20, 20, 0), at),

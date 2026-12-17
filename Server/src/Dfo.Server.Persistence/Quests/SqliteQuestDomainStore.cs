@@ -39,7 +39,7 @@ internal sealed class SqliteQuestDomainStore : IQuestDomainStore
         ArgumentNullException.ThrowIfNull(transaction);
         var database = transaction.Enlist(
             this.StoreIdentity,
-            () => new SqliteDatabaseParticipant(this.connectionString));
+            () => new SqliteDatabaseParticipant(this.connectionString, transaction: transaction));
         return database.Facet(FacetKey, owner => new SqliteQuestDomainStoreSession(owner));
     }
 }
@@ -109,9 +109,9 @@ internal sealed class SqliteQuestDomainStoreSession : IQuestDomainStoreSession, 
     private async ValueTask RefuseUnlessOwnedAsync(
         OwnedCharacterId characterId, CancellationToken cancellationToken)
     {
-        await using var command = await this.owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "SELECT 1 FROM characters WHERE character_id=@character AND account_id=@account AND delete_flag=0;";
+        await using var commandLease = await this.owner.LeaseAsync(
+            "SELECT 1 FROM characters WHERE character_id=@character AND account_id=@account AND delete_flag=0;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", characterId.Character.Value);
         command.Parameters.AddWithValue("@account", characterId.Account.Value);
         if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
@@ -146,13 +146,12 @@ internal sealed class CarriedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask<IReadOnlyList<StoredActiveQuest>> ReadRowsAsync(
         OwnedCharacterId place, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            """
+        await using var commandLease = await this.Owner.LeaseAsync("""
             SELECT q.slot,q.quest_id,q.trigger_value,t.accepted_at_ticks FROM character_active_quests q
             LEFT JOIN character_quest_acceptance_times t ON t.character_id=q.character_id AND t.slot=q.slot
             WHERE q.character_id=@character;
-            """;
+            """, cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         var rows = new List<StoredActiveQuest>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -174,8 +173,7 @@ internal sealed class CarriedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask FillAsync(
         OwnedCharacterId place, StoredActiveQuest value, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText = value.ExpectedTriggerValue is null
+        await using var commandLease = await this.Owner.LeaseAsync(value.ExpectedTriggerValue is null
             ? """
                 INSERT INTO character_active_quests(character_id, slot, quest_id, trigger_value)
                 VALUES(@character, @slot, @quest, @trigger)
@@ -185,7 +183,8 @@ internal sealed class CarriedQuestSection(SqliteDatabaseParticipant owner)
                 UPDATE character_active_quests SET trigger_value=@trigger
                 WHERE character_id=@character AND slot=@slot AND quest_id=@quest
                   AND trigger_value=@expected;
-                """;
+                """, cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         command.Parameters.AddWithValue("@slot", value.Slot);
         command.Parameters.AddWithValue("@quest", value.QuestId);
@@ -201,27 +200,34 @@ internal sealed class CarriedQuestSection(SqliteDatabaseParticipant owner)
         }
         if (value.ExpectedTriggerValue is null)
         {
-            command.CommandText = """
+            await using var acceptedLease = await this.Owner.LeaseAsync("""
                 INSERT INTO character_quest_acceptance_times(character_id,slot,accepted_at_ticks)
                 VALUES(@character,@slot,@accepted)
                 ON CONFLICT(character_id,slot) DO UPDATE SET accepted_at_ticks=@accepted;
-                """;
-            command.Parameters.AddWithValue("@accepted", value.AcceptedAt.UtcTicks);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                """, cancellationToken).ConfigureAwait(false);
+            var accepted = acceptedLease.Command;
+            accepted.Parameters.AddWithValue("@character", place.Character.Value);
+            accepted.Parameters.AddWithValue("@slot", value.Slot);
+            accepted.Parameters.AddWithValue("@accepted", value.AcceptedAt.UtcTicks);
+            await accepted.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
     protected override async ValueTask EmptyAsync(
         OwnedCharacterId place, short key, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "DELETE FROM character_active_quests WHERE character_id=@character AND slot=@slot;";
+        await using var commandLease = await this.Owner.LeaseAsync(
+            "DELETE FROM character_active_quests WHERE character_id=@character AND slot=@slot;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         command.Parameters.AddWithValue("@slot", key);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText = "DELETE FROM character_quest_acceptance_times WHERE character_id=@character AND slot=@slot;";
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await using var acceptedLease = await this.Owner.LeaseAsync(
+            "DELETE FROM character_quest_acceptance_times WHERE character_id=@character AND slot=@slot;", cancellationToken).ConfigureAwait(false);
+        var accepted = acceptedLease.Command;
+        accepted.Parameters.AddWithValue("@character", place.Character.Value);
+        accepted.Parameters.AddWithValue("@slot", key);
+        await accepted.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }
 
@@ -267,9 +273,9 @@ internal sealed class ClearedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask<IReadOnlyList<StoredClearedQuest>> ReadRowsAsync(
         OwnedCharacterId place, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "SELECT slot_index, flag_value FROM character_invisible_flags WHERE character_id=@character;";
+        await using var commandLease = await this.Owner.LeaseAsync(
+            "SELECT slot_index, flag_value FROM character_invisible_flags WHERE character_id=@character;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         var rows = new List<StoredClearedQuest>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -292,12 +298,12 @@ internal sealed class ClearedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask FillAsync(
         OwnedCharacterId place, StoredClearedQuest value, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await this.Owner.LeaseAsync("""
             INSERT INTO character_invisible_flags(character_id, slot_index, flag_value)
             VALUES(@character, @quest, @mark)
             ON CONFLICT(character_id, slot_index) DO UPDATE SET flag_value=@mark;
-            """;
+            """, cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         command.Parameters.AddWithValue("@quest", value.QuestId);
         command.Parameters.AddWithValue("@mark", value.Mark);
@@ -307,9 +313,9 @@ internal sealed class ClearedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask EmptyAsync(
         OwnedCharacterId place, int key, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "DELETE FROM character_invisible_flags WHERE character_id=@character AND slot_index=@quest;";
+        await using var commandLease = await this.Owner.LeaseAsync(
+            "DELETE FROM character_invisible_flags WHERE character_id=@character AND slot_index=@quest;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         command.Parameters.AddWithValue("@quest", key);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -325,9 +331,9 @@ internal sealed class TrackedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask<IReadOnlyList<StoredTrackedQuest>> ReadRowsAsync(
         OwnedCharacterId place, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "SELECT slot_index, quest_id FROM character_quest_notify_selections WHERE character_id=@character;";
+        await using var commandLease = await this.Owner.LeaseAsync(
+            "SELECT slot_index, quest_id FROM character_quest_notify_selections WHERE character_id=@character;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         var rows = new List<StoredTrackedQuest>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -343,12 +349,12 @@ internal sealed class TrackedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask FillAsync(
         OwnedCharacterId place, StoredTrackedQuest value, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await this.Owner.LeaseAsync("""
             INSERT INTO character_quest_notify_selections(character_id, slot_index, quest_id)
             VALUES(@character, @slot, @quest)
             ON CONFLICT(character_id, slot_index) DO UPDATE SET quest_id=@quest;
-            """;
+            """, cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         command.Parameters.AddWithValue("@slot", value.SlotIndex);
         command.Parameters.AddWithValue("@quest", value.QuestId);
@@ -358,9 +364,9 @@ internal sealed class TrackedQuestSection(SqliteDatabaseParticipant owner)
     protected override async ValueTask EmptyAsync(
         OwnedCharacterId place, short key, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "DELETE FROM character_quest_notify_selections WHERE character_id=@character AND slot_index=@slot;";
+        await using var commandLease = await this.Owner.LeaseAsync(
+            "DELETE FROM character_quest_notify_selections WHERE character_id=@character AND slot_index=@slot;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         command.Parameters.AddWithValue("@slot", key);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

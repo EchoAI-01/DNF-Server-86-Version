@@ -1021,7 +1021,7 @@ internal static class SelectCharacterPayloadTestData
                 characterId,
                 null!, null!, null!,
                 new CharacterQuestEntryState(
-                    [new CharacterQuestProgressState(0, 55, 66)], [], [77], new byte[30_000]),
+                    [new CharacterQuestProgressState(0, 55, 66)], [], [77], QuestClearFlags.Empty),
                 null!, null!),
             inventory,
             new AccountInventoryEntryState(accountId,

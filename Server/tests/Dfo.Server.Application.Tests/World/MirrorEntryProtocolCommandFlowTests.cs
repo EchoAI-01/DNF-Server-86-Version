@@ -27,7 +27,7 @@ public sealed class MirrorEntryProtocolCommandFlowTests
             services.AddSingleton<IDungeonCellFactory, OrdinaryEntryCells>();
             services.AddSingleton<ISelectedCharacterCurrentViewDomainService, CurrentView>();
             services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create(
-                (_, args) => ValueTask.FromResult((SelectCharacterResult)args![0]!)));
+                (_, args) => args![0] is Dfo.Server.Data.World.DungeonEntryView view ? ValueTask.FromResult(view) : ValueTask.FromResult((SelectCharacterResult)args[0]!)));
         });
         f.SetLevel(60);
         f.Sql("INSERT INTO character_invisible_flags(character_id,slot_index,flag_value) VALUES(1,14395,1)");

@@ -17,6 +17,51 @@ namespace Dfo.Server.Protocol.Tests.Game.Party;
 public sealed class PartyTownProjectionDeliveryTests
 {
     [Fact]
+    public async Task CrossingMemberKeepsOwnPartyAndDoesNotRepublishItToBystanders()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var old = new PartyDirectoryScope(11, 1, 1);
+            var presence = new FixedPresence(
+                (Leader, (byte)1, (byte)1), (Member, (byte)1, (byte)2),
+                (Observer, (byte)1, (byte)1), (NoParty, (byte)1, (byte)2));
+            var bus = new RecordingNotificationBus();
+            var snapshot = Snapshot(revision: 3);
+            var delivery = new PartyTownProjectionDelivery(
+                new StubParties((Leader, snapshot)), presence, new FixedSelectedSessions(),
+                new TestCommandProjections(bus), new PartyProjectionStreamRegistry());
+
+            await delivery.RefreshMovedPartyAsync(Member, old, CancellationToken.None);
+
+            var members = Assert.Single(bus.Publications);
+            Assert.Equal([Leader, Member], Assert.IsType<NotificationAudience.TheseSessions>(members.Audience).Sessions);
+            Assert.False(Assert.IsType<PartyRosterChanged>(members.Notification).ClearsParty);
+        });
+    }
+
+    [Fact]
+    public async Task CrossingObserverClearsOnlyTheOldPublicPartyEvenWhenDestinationIsEmpty()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var old = new PartyDirectoryScope(11, 1, 1);
+            var presence = new FixedPresence(
+                (Leader, (byte)1, (byte)1), (Member, (byte)1, (byte)1), (Observer, (byte)1, (byte)2));
+            var bus = new RecordingNotificationBus();
+            var snapshot = Snapshot(revision: 3);
+            var delivery = new PartyTownProjectionDelivery(
+                new StubParties((Leader, snapshot)), presence, new FixedSelectedSessions(),
+                new TestCommandProjections(bus), new PartyProjectionStreamRegistry());
+
+            await delivery.RefreshMovedPartyAsync(Observer, old, CancellationToken.None);
+
+            var clear = Assert.Single(bus.Publications);
+            Assert.Equal([Observer], Assert.IsType<NotificationAudience.TheseSessions>(clear.Audience).Sessions);
+            Assert.Equal(snapshot.PartyId, Assert.IsType<PartyRosterChanged>(clear.Notification).ClearPartyId);
+        });
+    }
+
+    [Fact]
     public async Task A_leader_area_change_refreshes_members_and_clears_the_old_directory_observers()
     {
         await TestGameplay.RunAsync(async () =>

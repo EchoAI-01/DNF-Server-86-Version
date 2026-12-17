@@ -13,6 +13,8 @@ namespace Dfo.Server.Application.Quests;
 internal sealed class QuestAvailabilityRuleService(IQuestContentRuleService quests,
     ICreatureDefinitionSource creatures, IExpertJobRuleService expertJobs) : IQuestAvailabilityRuleService
 {
+    private OfferCandidates? candidates;
+
     internal async ValueTask<QuestOfferCandidates> EvaluateOffersAsync(
         WorldContentSubject subject,
         bool useDailyCycle,
@@ -32,11 +34,8 @@ internal sealed class QuestAvailabilityRuleService(IQuestContentRuleService ques
         var eligibleDailies = new List<QuestDefinition>();
         var carriedDailies = new List<QuestDefinition>();
         var hasManagedDailies = false;
-        var seenQuestIds = new HashSet<int>();
-        foreach (var quest in catalog)
+        foreach (var quest in this.CandidatesOf(catalog))
         {
-            if (quest.IsStoryBookChapter || quest.QuestId is <= 0 or > 29_999 || !seenQuestIds.Add(quest.QuestId))
-                continue;
             var usesDailyOffers = useDailyCycle && IsManagedDaily(quest);
             hasManagedDailies |= usesDailyOffers;
             if (subject.CarriedQuestIds.Contains(quest.QuestId))
@@ -69,6 +68,32 @@ internal sealed class QuestAvailabilityRuleService(IQuestContentRuleService ques
 
         return new(offerable, eligibleDailies, carriedDailies, hasManagedDailies);
     }
+
+    /// <summary>
+    /// The quests that could be offered to someone at all, in archive order: the first of each
+    /// id inside the offer range, outside the story book, of a grade the list may show.
+    /// </summary>
+    /// <remarks>
+    /// These depend on the quest alone and the catalog never changes once loaded, while every
+    /// offer list walks the whole archive, so they are settled once per catalog. Dropping a
+    /// grade here cannot hide a carried daily: managed dailies are of offerable grades.
+    /// </remarks>
+    private QuestDefinition[] CandidatesOf(IReadOnlyList<QuestDefinition> catalog)
+    {
+        if (this.candidates is { } kept && ReferenceEquals(kept.Catalog, catalog))
+            return kept.Quests;
+        var seen = new HashSet<int>();
+        var quests = new List<QuestDefinition>();
+        foreach (var quest in catalog)
+            if (!quest.IsStoryBookChapter && quest.QuestId is > 0 and <= 29_999 && seen.Add(quest.QuestId)
+                && (IsOfferableGrade(quest.Grade) || quest.Grade == QuestGrade.Wedding))
+                quests.Add(quest);
+        var settled = new OfferCandidates(catalog, [.. quests]);
+        this.candidates = settled;
+        return settled.Quests;
+    }
+
+    private sealed record OfferCandidates(IReadOnlyList<QuestDefinition> Catalog, QuestDefinition[] Quests);
 
     // Giant Dragon and other fixed dailies keep their own lifecycle policies.
     internal static bool IsManagedDaily(QuestDefinition quest) =>
@@ -126,20 +151,24 @@ internal sealed class QuestAvailabilityRuleService(IQuestContentRuleService ques
 
     private async ValueTask<bool> MeetsRequirementsAsync(QuestDefinition quest, WorldContentSubject subject,
         QuestJobRequirement job, IReadOnlyList<TrainingQuestAvailability> training, CreatureDefinition? creature,
-        CancellationToken cancellationToken) => (subject.RegisteredQuestOffers.TryGetValue(quest.QuestId, out var offered)
-        ? offered
-        : quest.IsExposedByNpc != false && quest.IsEventOnly != true)
-        && (!RoundTableQuestPolicy.Owns(quest) || subject.RoundTableQuestsOpen)
-        && (quest.QuestId != IGiantDragonCrystalExchangeDomainService.QuestId || subject.GiantDragonCrystalExchangeAvailable)
-        && (quest.QuestId != Dfo.Server.Abstractions.World.ISouthernDaleQuestDomainService.QuestId || subject.SouthernDaleQuestAvailable)
-        && await MatchesExpertJobAsync(quest, subject, cancellationToken).ConfigureAwait(false)
-        && MatchesTargetCharacter(quest.TargetCharacterRestriction, job)
-        && MatchesTrainingAvailability(quest, subject.Level, training)
-        && MatchesQuestProgress(quest, subject.ClearedQuestFlags)
-        && (quest.RequiredLevel is not { } level || level.Includes(subject.Level))
+        CancellationToken cancellationToken) =>
+        // Each condition is a plain question about the quest and the character, so their order
+        // decides only the cost. Level, job and grow type turn away most of the archive for any one
+        // character and cost nothing; every offer list asks this of the whole archive, so they go first.
+        (quest.RequiredLevel is not { } level || level.Includes(subject.Level))
         && (quest.JobRestriction is not { } restriction || restriction.IsValid
             && (restriction.IsExactAll || restriction.JobFamilies.Contains(job)))
         && MatchesGrowType(quest, subject.GrowType)
+        && MatchesTargetCharacter(quest.TargetCharacterRestriction, job)
+        && (subject.RegisteredQuestOffers.TryGetValue(quest.QuestId, out var offered)
+            ? offered
+            : quest.IsExposedByNpc != false && quest.IsEventOnly != true)
+        && (!RoundTableQuestPolicy.Owns(quest) || subject.RoundTableQuestsOpen)
+        && (quest.QuestId != IGiantDragonCrystalExchangeDomainService.QuestId || subject.GiantDragonCrystalExchangeAvailable)
+        && (quest.QuestId != Dfo.Server.Abstractions.World.ISouthernDaleQuestDomainService.QuestId || subject.SouthernDaleQuestAvailable)
+        && MatchesTrainingAvailability(quest, subject.Level, training)
+        && MatchesQuestProgress(quest, subject.ClearedQuestFlags)
+        && await MatchesExpertJobAsync(quest, subject, cancellationToken).ConfigureAwait(false)
         && await MatchesCreatureRestrictionAsync(quest, subject, creature, cancellationToken).ConfigureAwait(false);
 
     internal static bool MayBeExpertJobQuest(QuestDefinition quest) =>
@@ -181,8 +210,15 @@ internal sealed class QuestAvailabilityRuleService(IQuestContentRuleService ques
 
     internal static (bool Present, ExpertJobType? Type) ReadExpertJobReward(QuestDefinition quest)
     {
-        var rewards = quest.Rewards.Where(reward => reward.Kind == QuestRewardKind.ExpertJob).ToArray();
-        return (rewards.Length > 0, rewards is [{ Values: [>= 1 and <= 4] award }] ? (ExpertJobType)award[0] : null);
+        QuestReward? only = null;
+        var count = 0;
+        for (var index = 0; index < quest.Rewards.Count; index++)
+            if (quest.Rewards[index] is { Kind: QuestRewardKind.ExpertJob } reward)
+            {
+                only = reward;
+                count++;
+            }
+        return (count > 0, count == 1 && only is { Values: [>= 1 and <= 4] award } ? (ExpertJobType)award[0] : null);
     }
 
     private static bool DeclaresExpertJob(QuestDefinition quest) =>
@@ -206,9 +242,11 @@ internal sealed class QuestAvailabilityRuleService(IQuestContentRuleService ques
         if (quest.NpcIndex is not > 0)
             return false;
 
-        return availability.Any(level =>
-            level.CharacterLevel == characterLevel
-            && level.NpcIndexes.Contains(quest.NpcIndex.Value));
+        var npc = quest.NpcIndex.Value;
+        for (var index = 0; index < availability.Count; index++)
+            if (availability[index].CharacterLevel == characterLevel && availability[index].NpcIndexes.Contains(npc))
+                return true;
+        return false;
     }
 
     private async ValueTask<bool> MatchesCreatureRestrictionAsync(
@@ -282,28 +320,42 @@ internal sealed class QuestAvailabilityRuleService(IQuestContentRuleService ques
         QuestDefinition quest,
         IReadOnlyDictionary<int, int> clearedFlags)
     {
-        if (quest.CompletedQuestPrerequisiteGroups.Count > 0
-            && !quest.CompletedQuestPrerequisiteGroups.Any(
-                group => group.All(clearedFlags.ContainsKey)))
+        var groups = quest.CompletedQuestPrerequisiteGroups;
+        if (groups.Count > 0)
         {
-            return false;
+            var met = false;
+            for (var index = 0; index < groups.Count && !met; index++)
+                met = AllCleared(groups[index], clearedFlags);
+            if (!met)
+                return false;
         }
 
-        foreach (var requiredAnswer in quest.RequiredQuestAnswers)
+        var answers = quest.RequiredQuestAnswers;
+        for (var index = 0; index < answers.Count; index++)
         {
-            if (!clearedFlags.TryGetValue(requiredAnswer.QuestId, out var actualFlag)
-                || actualFlag != requiredAnswer.AnswerIndex + 1)
+            if (!clearedFlags.TryGetValue(answers[index].QuestId, out var actualFlag)
+                || actualFlag != answers[index].AnswerIndex + 1)
             {
                 return false;
             }
         }
 
-        if (quest.CollisionQuestIds.Any(clearedFlags.ContainsKey))
-            return false;
+        var collisions = quest.CollisionQuestIds;
+        for (var index = 0; index < collisions.Count; index++)
+            if (clearedFlags.ContainsKey(collisions[index]))
+                return false;
 
         // This standalone entry composition has no complete account-cleared quest state.
         // A declared account collision therefore cannot be decided and must fail closed.
         return quest.AccountCollisionQuestIds.Count == 0;
+    }
+
+    private static bool AllCleared(IReadOnlyList<int> questIds, IReadOnlyDictionary<int, int> clearedFlags)
+    {
+        for (var index = 0; index < questIds.Count; index++)
+            if (!clearedFlags.ContainsKey(questIds[index]))
+                return false;
+        return true;
     }
 
     /// <summary>

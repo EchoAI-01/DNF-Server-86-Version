@@ -20,7 +20,7 @@ internal sealed class SqliteCreatureDomainStore(string databasePath,
     public ICreatureDomainStoreSession SessionIn(IDomainTransaction transaction)
     {
         var scope = ItemLifecycleScope.In(transaction);
-        var database = transaction.Enlist(StoreIdentity, () => new SqliteDatabaseParticipant(connectionString));
+        var database = transaction.Enlist(StoreIdentity, () => new SqliteDatabaseParticipant(connectionString, transaction: transaction));
         return SqliteCreatureDomainStoreSession.In(database, scope, contentsEvents);
     }
 }
@@ -100,8 +100,8 @@ internal sealed class SqliteCreatureDomainStoreSession(SqliteDatabaseParticipant
     {
         foreach (var ((character, uid), (account, stomach, onlyDead)) in conditions)
         {
-            await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-            command.CommandText = "SELECT 1 FROM characters WHERE character_id=@owner AND (@account IS NULL OR account_id=@account) AND delete_flag=0";
+            await using var commandLease = await owner.LeaseAsync("SELECT 1 FROM characters WHERE character_id=@owner AND (@account IS NULL OR account_id=@account) AND delete_flag=0", ct).ConfigureAwait(false);
+            var command = commandLease.Command;
             command.Parameters.AddWithValue("@owner", character.Value);
             command.Parameters.AddWithValue("@account", account is null ? DBNull.Value : account.Value);
             if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
@@ -127,14 +127,14 @@ internal sealed class SqliteCreatureDomainStoreSession(SqliteDatabaseParticipant
     {
         scope.EnsureActive();
         var locations = new List<(InventoryContainerType Type, int Slot)>();
-        await using (var command = await owner.CommandAsync(ct).ConfigureAwait(false))
-        {
-            command.CommandText = """
+        await using (var lease = await owner.LeaseAsync("""
                 SELECT place.list_type, place.slot_index FROM item_slots place JOIN items held ON held.item_uid=place.core_uid
                 WHERE place.owner_scope='character' AND place.owner_id=@owner AND held.creature_field04 IS NOT NULL
                 AND (@uid IS NULL OR held.item_uid=@uid)
                 AND (@current=0 OR (place.list_type=3 AND place.slot_index=25)) ORDER BY held.item_uid
-                """;
+                """, ct).ConfigureAwait(false))
+        {
+            var command = lease.Command;
             command.Parameters.AddWithValue("@owner", character.Value);
             command.Parameters.AddWithValue("@uid", uid is null ? DBNull.Value : uid.Value);
             command.Parameters.AddWithValue("@current", currentOnly ? 1 : 0);

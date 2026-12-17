@@ -36,6 +36,12 @@ internal sealed class OnlineStateRegistry(IDomainTransactionAccessor transaction
     private readonly Dictionary<OnlineUserId, OnlineUser> byId = [];
     private readonly Dictionary<NetworkConnectionId, OnlineUserId> byConnection = [];
     private readonly Dictionary<AccountId, Selection> selections = [];
+    // Lookups over the selections above, changed only alongside them: each names the account whose
+    // selection carries that identity. Scanning every selection made each lookup grow with the
+    // number of players online, inside the lock every session check takes.
+    private readonly Dictionary<CharacterId, AccountId> selectionByCharacter = [];
+    private readonly Dictionary<ushort, AccountId> selectionByWireUser = [];
+    private readonly Dictionary<NetworkConnectionId, AccountId> selectionByConnection = [];
     private readonly Dictionary<GameSessionIdentity, SessionEndpointObservation> endpoints = [];
     private readonly Dictionary<int, (GameSessionIdentity Session, Guid Listener)> relayGrants = [];
     private readonly Dictionary<GameSessionIdentity, int> relayIdentities = [];
@@ -158,20 +164,29 @@ internal sealed class OnlineStateRegistry(IDomainTransactionAccessor transaction
         ArgumentNullException.ThrowIfNull(session);
         lock (sync)
         {
-            if (selections.Values.Any(value => value.Session.AccountId != session.AccountId
-                    && (value.Session.CharacterId == session.CharacterId
-                        || value.Session.WireUserId == session.WireUserId)))
+            if (HeldByOther(selectionByCharacter, session.CharacterId, session.AccountId)
+                || HeldByOther(selectionByWireUser, session.WireUserId, session.AccountId))
             {
                 throw new InvalidOperationException(
                     $"Character/wire identity {session.CharacterId}/{session.WireUserId} is already current.");
             }
+            // A connection authenticates as one account, so no two accounts' selections can name it.
+            if (HeldByOther(selectionByConnection, session.ConnectionId, session.AccountId))
+                throw new InvalidOperationException($"Connection {session.ConnectionId} already carries another account's selection.");
             selections.TryGetValue(session.AccountId, out var displaced);
             // Selecting the session that is already selected changes nothing, its stage included.
             if (displaced?.Session != session)
             {
-                if (displaced?.Connection is { } previous)
-                    bindings.Release(previous, displaced.Session);
+                if (displaced is not null)
+                {
+                    if (displaced.Connection is { } previous)
+                        bindings.Release(previous, displaced.Session);
+                    Unindex(displaced.Session);
+                }
                 selections[session.AccountId] = new Selection(session);
+                selectionByCharacter.Add(session.CharacterId, session.AccountId);
+                selectionByWireUser.Add(session.WireUserId, session.AccountId);
+                selectionByConnection.Add(session.ConnectionId, session.AccountId);
             }
             return displaced?.Session;
         }
@@ -231,6 +246,7 @@ internal sealed class OnlineStateRegistry(IDomainTransactionAccessor transaction
                 owner.Advance();
             if (selection.Connection is { } connection)
                 bindings.Release(connection, selection.Session);
+            Unindex(selection.Session);
             return selections.Remove(session.AccountId);
         }
     }
@@ -243,19 +259,19 @@ internal sealed class OnlineStateRegistry(IDomainTransactionAccessor transaction
     public SelectedSessionIdentity? FindByCharacter(CharacterId characterId)
     {
         lock (sync)
-            return selections.Values.SingleOrDefault(value => value.Session.CharacterId == characterId)?.Session;
+            return Holding(selectionByCharacter, characterId)?.Session;
     }
 
     public SelectedSessionIdentity? FindByWireUserId(ushort wireUserId)
     {
         lock (sync)
-            return selections.Values.SingleOrDefault(value => value.Session.WireUserId == wireUserId)?.Session;
+            return Holding(selectionByWireUser, wireUserId)?.Session;
     }
 
     public SelectedSessionIdentity? FindByConnection(NetworkConnectionId connectionId)
     {
         lock (sync)
-            return selections.Values.SingleOrDefault(value => value.Session.ConnectionId == connectionId)?.Session;
+            return Holding(selectionByConnection, connectionId)?.Session;
     }
 
     public IReadOnlyList<SelectedSessionIdentity> SnapshotSelections()
@@ -293,22 +309,37 @@ internal sealed class OnlineStateRegistry(IDomainTransactionAccessor transaction
     }
 
     public bool TryGetInWorld(CharacterId characterId, [NotNullWhen(true)] out SelectedSessionIdentity? session) =>
-        TryGetInWorld(value => value.CharacterId == characterId, out session);
+        TryGetInWorld(selectionByCharacter, characterId, out session);
 
     public bool TryGetInWorld(ushort wireUserId, [NotNullWhen(true)] out SelectedSessionIdentity? session) =>
-        TryGetInWorld(value => value.WireUserId == wireUserId, out session);
+        TryGetInWorld(selectionByWireUser, wireUserId, out session);
 
     public bool TryGetInWorld(NetworkConnectionId connectionId, [NotNullWhen(true)] out SelectedSessionIdentity? session) =>
-        TryGetInWorld(value => value.ConnectionId == connectionId, out session);
+        TryGetInWorld(selectionByConnection, connectionId, out session);
 
-    private bool TryGetInWorld(Func<SelectedSessionIdentity, bool> key, [NotNullWhen(true)] out SelectedSessionIdentity? session)
+    private bool TryGetInWorld<TKey>(Dictionary<TKey, AccountId> index, TKey key,
+        [NotNullWhen(true)] out SelectedSessionIdentity? session) where TKey : notnull
     {
         lock (sync)
         {
-            var selection = selections.Values.SingleOrDefault(value => key(value.Session));
+            var selection = Holding(index, key);
             session = selection is not null && InWorld(selection) ? selection.Session : null;
             return session is not null;
         }
+    }
+
+    private Selection? Holding<TKey>(Dictionary<TKey, AccountId> index, TKey key) where TKey : notnull =>
+        index.TryGetValue(key, out var account) ? selections[account] : null;
+
+    private static bool HeldByOther<TKey>(Dictionary<TKey, AccountId> index, TKey key, AccountId account)
+        where TKey : notnull =>
+        index.TryGetValue(key, out var holder) && holder != account;
+
+    private void Unindex(SelectedSessionIdentity session)
+    {
+        selectionByCharacter.Remove(session.CharacterId);
+        selectionByWireUser.Remove(session.WireUserId);
+        selectionByConnection.Remove(session.ConnectionId);
     }
 
     /// <summary>In the world, and still owned by the game connection it entered on.</summary>

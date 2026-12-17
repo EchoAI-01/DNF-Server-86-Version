@@ -31,7 +31,12 @@ internal static class TownMovementTestDriver
         new(new Driver(CreateHandler(sessions,views,online,areas,channels,towns,persistence,input)));
     internal static SetUserPositionHandler Position(ISelectedSessionDomainService sessions,IOnlineCharacterRuntimeDomainService online,
         ITownAreaDomainService areas,ProjectionInput input,ILogger<SetUserPositionHandler> logger) =>
-        new(new Driver(CreateHandler(sessions,input.Views,online,areas,null!,input.Towns,null!,input)));
+        new(new Driver(CreateHandler(sessions,input.Views,online,areas,null!,input.Towns,null!,input)), new ExecutorOnlyLane());
+    // These tests characterise the command body; the lane itself is tested against the location service.
+    private sealed class ExecutorOnlyLane:ITownStepLane
+    {
+        public TownStepOutcome TryStep<TState>(NetworkConnectionContext connection,short x,short y,byte direction,TState state,Func<ushort,TState,IServerNetworkMessage> compose)=>TownStepOutcome.Executor;
+    }
     private static GameTownMovementCommandHandler CreateHandler(ISelectedSessionDomainService sessions,ISelectedCharacterCurrentViewDomainService views,
         IOnlineCharacterRuntimeDomainService online,ITownAreaDomainService areas,IChannelEntryDomainService channels,
         ITownMovementDomainService towns,ICharacterLocationDomainService persistence,ProjectionInput input)

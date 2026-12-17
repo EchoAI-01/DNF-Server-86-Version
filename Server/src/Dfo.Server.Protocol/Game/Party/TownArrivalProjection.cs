@@ -56,7 +56,7 @@ internal static class TownArrivalProjection
         return entries.Select(entry =>
         {
             ArgumentNullException.ThrowIfNull(entry);
-            return new TownReturnRequest(entry.Session, entry.Runtime.World.Channel.ChannelId, entry.Position);
+            return new TownReturnRequest(entry.Session, entry.Runtime.ChannelId, entry.Position);
         }).ToArray();
     }
 
@@ -76,7 +76,8 @@ internal static class TownArrivalProjection
         ISelectedCharacterCurrentViewDomainService currentViews, IGameCommandOutbox outbox,
         IWeaknessDomainService weaknessState, bool projectWeakness, ICommandProjections projections,
         IPartyTownProjectionDelivery partyTown,
-        TownReturnProjection townReturn, List<TownAreaAdmission> admissions, CancellationToken token, bool ownState = true)
+        TownReturnProjection townReturn, List<TownAreaAdmission> admissions, CancellationToken token, bool ownState = true,
+        TownArrivalKind kind = TownArrivalKind.Reconcile)
     {
         var deliveries = await TownCaptureDeliveriesAsync(sessions, townAreas, currentViews, townReturn, admissions, token, ownState).ConfigureAwait(false);
         await TownProjectOwnersAsync(sessions, outbox, weaknessState, projectWeakness, deliveries, token).ConfigureAwait(false);
@@ -91,7 +92,7 @@ internal static class TownArrivalProjection
             await PublicUpgradeArrival.PublishAsync(projections, delivery.Admission.Entry.Session, token).ConfigureAwait(false);
         }
         await TownProjectPreviousAreasAsync(sessions, townAreas, projections, currentViews, admissions, token).ConfigureAwait(false);
-        await TownProjectPeersAsync(sessions, townAreas, projections, partyTown, admissions, deliveries, token).ConfigureAwait(false);
+        await TownProjectPeersAsync(projections, partyTown, admissions, deliveries, kind, token).ConfigureAwait(false);
         return deliveries.Count;
     }
 
@@ -155,39 +156,28 @@ internal static class TownArrivalProjection
 
     }
 
-    internal static async ValueTask TownProjectPeersAsync(ISelectedSessionDomainService sessions, ITownAreaDomainService townAreas, ICommandProjections projections, IPartyTownProjectionDelivery partyTown, List<TownAreaAdmission> admissions, List<TownReturnDelivery> deliveries, CancellationToken cancellationToken)
+    private static async ValueTask TownProjectPeersAsync(
+        ICommandProjections projections, IPartyTownProjectionDelivery partyTown,
+        List<TownAreaAdmission> admissions, List<TownReturnDelivery> deliveries,
+        TownArrivalKind kind, CancellationToken cancellationToken)
     {
-        var returningCharacters = admissions
-            .Select(value => value.Entry.Session.CharacterId)
-            .ToHashSet();
+        var returning = admissions.Select(value => value.Entry.Session.CharacterId).ToHashSet();
+        // A21 binds a party roster slot only when its UID changes. Publish every returning
+        // character before a leader can introduce its party to an observer.
         foreach (var delivery in deliveries)
         {
-            await TownArrivalProjection.TownPublishTownReturnCoreAsync(sessions, townAreas, projections, partyTown, 
-                delivery.Admission,
-                delivery.Area,
-                delivery.Peers,
-                returningCharacters,
-                cancellationToken).ConfigureAwait(false);
-        }
-    }
+            var admission = delivery.Admission;
+            if (admission.Change.Kind == TownAreaMembershipChangeKind.Unchanged)
+                continue;
+            var own = delivery.Area.Members.Single(member => member.Session == admission.Entry.Session);
+            if (!own.SharesTownPresence)
+                continue;
+            var observers = delivery.Peers.Select(peer => peer.Session)
+                .Where(session => !returning.Contains(session.CharacterId)).ToArray();
+            if (observers.Length == 0)
+                continue;
 
-    internal static async ValueTask TownPublishTownReturnCoreAsync(ISelectedSessionDomainService sessions, ITownAreaDomainService townAreas, ICommandProjections projections, IPartyTownProjectionDelivery partyTown, 
-        TownAreaAdmission admission,
-        TownAreaSnapshot current,
-        IReadOnlyList<(SelectedSessionIdentity Session, TownParticipantEntryState Participant)> peers,
-        IReadOnlySet<CharacterId> returningCharacters,
-        CancellationToken cancellationToken)
-    {
-        // Returning owners already received their full town entry. Keep them in the area
-        // roster sent to existing observers, because AREA_USERS replaces the entire roster.
-        var peerSessions = peers.Select(candidate => candidate.Session)
-            .Where(session => !returningCharacters.Contains(session.CharacterId)).ToArray();
-        var own = current.Members.Single(member => member.Session == admission.Entry.Session);
-        if (admission.Change.Kind != TownAreaMembershipChangeKind.Unchanged
-            && own.SharesTownPresence
-            && peerSessions.Length > 0)
-        {
-            var newcomer = TownReturnProjection.Participant(admission.Entry.Runtime, own.Position);
+            var newcomer = admission.Entry.Runtime.Display.At(own.Position);
             // A return can carry a character snapshot captured before dungeon exit.
             if (newcomer.Public.Identity is { } identity)
             {
@@ -199,43 +189,41 @@ internal static class TownArrivalProjection
                     },
                 };
             }
+            // Returning owners already received their full town entry. A reconcile keeps them in
+            // the roster sent to observers, because AREA_USERS replaces the entire roster.
             var state = new TownPresenceSynchronizationState(
-                own.Position.TownId,
-                own.Position.AreaId,
-                newcomer,
-                peers.Select(candidate => candidate.Participant).ToArray());
-            await TownArrivalProjection.TownPublishArrivalCoreAsync(townAreas, projections, partyTown, 
-                admission.Entry.Session, state, peerSessions, cancellationToken).ConfigureAwait(false);
+                own.Position.TownId, own.Position.AreaId, newcomer,
+                kind == TownArrivalKind.Reconcile
+                    ? delivery.Peers.Select(peer => peer.Participant).ToArray() : []);
+            await TownPublishArrivalCoreAsync(projections, partyTown, state, observers, kind, cancellationToken)
+                .ConfigureAwait(false);
         }
-        if (peerSessions.Length > 0)
+
+        foreach (var delivery in deliveries)
         {
-            await partyTown.RefreshObservedPartiesAsync( 
-                [admission.Entry.Session], cancellationToken).ConfigureAwait(false);
-        }
-        if (admission.Change.Kind != TownAreaMembershipChangeKind.Unchanged)
-        {
-            await partyTown.RefreshMovedPartyAsync( 
-                admission.Entry.Session, admission.PreviousScope, cancellationToken).ConfigureAwait(false);
+            var admission = delivery.Admission;
+            if (delivery.Peers.Any(peer => !returning.Contains(peer.Session.CharacterId)))
+                await partyTown.RefreshObservedPartiesAsync([admission.Entry.Session], cancellationToken)
+                    .ConfigureAwait(false);
+            if (admission.Change.Kind != TownAreaMembershipChangeKind.Unchanged)
+                await partyTown.RefreshMovedPartyAsync(admission.Entry.Session, admission.PreviousScope, cancellationToken)
+                    .ConfigureAwait(false);
         }
     }
 
-    internal static async ValueTask TownPublishArrivalCoreAsync(ITownAreaDomainService townAreas, ICommandProjections projections, IPartyTownProjectionDelivery partyTown, 
-        SelectedSessionIdentity newcomer,
-        TownPresenceSynchronizationState state,
-        IReadOnlyList<SelectedSessionIdentity> peerSessions,
-        CancellationToken cancellationToken,
-        bool isAreaTransfer = false)
+    internal static async ValueTask TownPublishArrivalCoreAsync(
+        ICommandProjections projections, IPartyTownProjectionDelivery partyTown,
+        TownPresenceSynchronizationState state, IReadOnlyList<SelectedSessionIdentity> peerSessions,
+        TownArrivalKind kind, CancellationToken cancellationToken)
     {
         var publication = await PartyExactNotificationDelivery.PublishWithRetryAsync(
-            projections,
-            peerSessions,
-            new TownParticipantPublished(state) { IsAreaTransfer = isAreaTransfer },
+            projections, peerSessions, new TownParticipantPublished(state) { Kind = kind },
             cancellationToken).ConfigureAwait(false);
-        if (!publication.Registered.IsEmpty)
-        {
-            await partyTown.RefreshObservedPartiesAsync( 
-                publication.Registered, cancellationToken).ConfigureAwait(false);
-        }
+        // Only a roster reconcile repairs observers' directories. A crossing or a dungeon return
+        // leaves them as they are; RefreshMovedPartyAsync publishes the party whose leader moved.
+        if (kind == TownArrivalKind.Reconcile && !publication.Registered.IsEmpty)
+            await partyTown.RefreshObservedPartiesAsync(publication.Registered, cancellationToken)
+                .ConfigureAwait(false);
     }
 
     internal static async ValueTask TownPublishCurrentRosterCoreAsync(ISelectedSessionDomainService sessions, ITownAreaDomainService townAreas, ICommandProjections projections, ISelectedCharacterCurrentViewDomainService currentViews, 
@@ -246,53 +234,34 @@ internal static class TownArrivalProjection
         if (snapshot is null)
             return;
 
-        // A roster redraw may project the same occupant to every viewer. Keep the
-        // current view only for this redraw and for this exact session generation.
-        var areaStates = new Dictionary<SelectedSessionIdentity, byte?>();
-
-        foreach (var member in snapshot.Members.Where(candidate => candidate.SharesTownPresence))
+        // Every viewer sharing town presence sees the same occupants; only who leads the list differs.
+        // Each occupant's exact session and area state is resolved once for this redraw. Resolved per
+        // viewer, the session lookups grew with the square of the area's population on every departure.
+        var sharing = snapshot.Members.Where(candidate => candidate.SharesTownPresence).ToArray();
+        var present = new (SelectedSessionIdentity? Exact, AreaUserPresence? User)[sharing.Length];
+        for (var index = 0; index < sharing.Length; index++)
         {
-            var recipient = TownArrivalProjection.TownExactSession(sessions, member);
-            if (recipient is null)
+            var occupant = sharing[index];
+            var exact = TownArrivalProjection.TownExactSession(sessions, occupant);
+            var areaState = exact is null ? null
+                : await currentViews.TryReadAreaStateAsync(exact, cancellationToken).ConfigureAwait(false);
+            present[index] = (exact, exact is not null && areaState is { } state
+                ? new AreaUserPresence(exact.WireUserId, occupant.Position.X, occupant.Position.Y,
+                    occupant.Position.Direction, state)
+                : null);
+        }
+
+        for (var own = 0; own < sharing.Length; own++)
+        {
+            if (present[own].Exact is not { } recipient)
                 continue;
-            var visible = snapshot.VisibleTo(member.CharacterId);
-            var ownIndex = visible.ToList().FindIndex(candidate =>
-                candidate.CharacterId == member.CharacterId);
-            if (ownIndex < 0)
-                continue;
-
-            var ordered = new List<TownAreaMember>(visible.Count) { visible[ownIndex] };
-            for (var index = 0; index < visible.Count; index++)
+            var users = new List<AreaUserPresence>(sharing.Length);
+            if (present[own].User is { } self)
+                users.Add(self);
+            for (var index = 0; index < sharing.Length; index++)
             {
-                if (index != ownIndex)
-                    ordered.Add(visible[index]);
-            }
-
-            var users = new List<AreaUserPresence>(ordered.Count);
-            foreach (var occupant in ordered)
-            {
-                var exact = TownArrivalProjection.TownExactSession(sessions, occupant);
-                if (exact is null)
-                    continue;
-
-                if (!areaStates.TryGetValue(exact, out var areaState))
-                {
-                    var runtime = await currentViews.TryLoadAsync(exact, cancellationToken)
-                        .ConfigureAwait(false);
-                    areaState = runtime?.World?.Channel?.Spawn is { } spawn
-                        ? spawn.AreaState
-                        : null;
-                    areaStates.Add(exact, areaState);
-                }
-                if (areaState is not { } state)
-                    continue;
-
-                users.Add(new AreaUserPresence(
-                    exact.WireUserId,
-                    occupant.Position.X,
-                    occupant.Position.Y,
-                    occupant.Position.Direction,
-                    state));
+                if (index != own && present[index].User is { } user)
+                    users.Add(user);
             }
 
             await projections.ProjectAsync(
@@ -322,13 +291,13 @@ internal static class TownArrivalProjection
         TownTryCreateParticipantAsync(ISelectedSessionDomainService sessions, ISelectedCharacterCurrentViewDomainService currentViews, TownAreaMember member, CancellationToken cancellationToken)
     {
         var session = TownArrivalProjection.TownExactSession(sessions, member);
-        var runtime = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (session is null || runtime is null)
+        var participant = session is null ? null
+            : await currentViews.TryReadParticipantAsync(session, cancellationToken).ConfigureAwait(false);
+        if (session is null || participant is null)
         {
             return (null, null);
         }
-        return (session, TownReturnProjection.Participant(runtime, member.Position));
+        return (session, participant.At(member.Position));
     }
 
     internal static SelectedSessionIdentity? TownExactSession(ISelectedSessionDomainService sessions, TownAreaMember member)

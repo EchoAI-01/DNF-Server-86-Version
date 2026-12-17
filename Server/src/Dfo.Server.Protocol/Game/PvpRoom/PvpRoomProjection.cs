@@ -451,7 +451,7 @@ internal sealed class PvpRoomProjector(
             var session = admitted.Request.Session;
             if (await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false) is not { } view)
                 continue;
-            admissions.Add(new TownAreaAdmission(new TownAreaEntry(session, view, admitted.Request.Position), admitted.Change,
+            admissions.Add(new TownAreaAdmission(new TownAreaEntry(session, TownReturnView.From(view), admitted.Request.Position), admitted.Change,
                 admitted.Previous is { SharesTownPresence: true } previous ? TownArrivalProjection.TownScope(previous.Area) : null));
         }
         if (admissions.Count > 0)

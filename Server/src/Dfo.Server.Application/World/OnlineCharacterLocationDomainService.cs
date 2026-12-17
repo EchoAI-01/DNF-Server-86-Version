@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Data.Characters;
@@ -88,7 +89,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             if (Owned(session) is not { Standing: { } standing } current)
                 return null;
             var previous = Unstand(standing);
-            byCharacter[session.CharacterId] = current with { Area = null };
+            byCharacter[session.CharacterId] = current.Away();
             return new TownAreaMembershipChange(
                 TownAreaMembershipChangeKind.Left, session.CharacterId, previous, null, reason);
         }
@@ -161,9 +162,94 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
                 return null;
             }
 
-            byCharacter[session.CharacterId] = current with { Position = position };
-            return new TownAreaMovement(session.CharacterId, position, Snapshot(AreaRequired(before.Area)));
+            byCharacter[session.CharacterId] = current.MovedTo(position);
+            var area = AreaRequired(before.Area);
+            area.Moved();
+            return new TownAreaMovement(session.CharacterId, position, Snapshot(area));
         }
+    }
+
+    /// <summary>
+    /// The town step lane's move, off the executor: moves the character within the area it stands in and, still
+    /// holding every area, hands <paramref name="send"/> the peers it is shown to.
+    /// </summary>
+    /// <remarks>
+    /// Sending inside the lock is what orders the step against membership: a member leaving after it, and so
+    /// everything that member's job sends, comes after the step's submission. A peer whose own arrival is still
+    /// in its job (its roster not yet with the sender) is left out, and a mover in that state is refused, so no
+    /// client hears of a step before it has the area the step is in. Only short, non-blocking work belongs in
+    /// <paramref name="send"/>: it holds the lock the executor reads every position under.
+    /// </remarks>
+    internal TownLaneStep StepFromLane<TState>(SelectedSessionIdentity session, short x, short y, byte direction,
+        TState state, TownLaneSend<TState> send)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(send);
+        lock (sync)
+        {
+            if (Owned(session) is not { Standing: { } before } current)
+                return TownLaneStep.NotStanding;
+            if (!Settled(current))
+                return TownLaneStep.Arriving;
+            var area = AreaRequired(before.Area);
+            var position = current.Position;
+            if (position.X != x || position.Y != y || position.Direction != direction)
+            {
+                position = position with { X = x, Y = y, Direction = direction };
+                byCharacter[session.CharacterId] = current = current.MovedTo(position);
+                area.Moved();
+            }
+
+            if (!current.SharesTownPresence)
+            {
+                send(state, current.Standing!, []);
+                return TownLaneStep.Moved;
+            }
+
+            var audience = Audience(area);
+            var peers = laneBuffer is { } buffer && buffer.Length >= audience.Length
+                ? buffer
+                : laneBuffer = new SelectedSessionIdentity[Math.Max(audience.Length, 64)];
+            var count = 0;
+            foreach (var id in audience)
+            {
+                if (id == session.CharacterId) continue;
+                var peer = byCharacter[id];
+                if (Settled(peer)) peers[count++] = peer.Session;
+            }
+            try
+            {
+                send(state, current.Standing!, peers.AsSpan(0, count));
+            }
+            finally
+            {
+                // The buffer outlives the call; it must not keep ended sessions alive.
+                Array.Clear(peers, 0, count);
+            }
+            return TownLaneStep.Moved;
+        }
+    }
+
+    // A record stood by a job counts once that job has handed its outbox to the sender; the job is then forgotten.
+    private static bool Settled(Location location)
+    {
+        if (location.StoodBy is not { } job) return true;
+        if (!GameplayJob.HasEnded(job)) return false;
+        location.StoodBy = null;
+        return true;
+    }
+
+    // One per thread: the lane's sends run on receive threads, one step at a time each, and never re-enter.
+    [ThreadStatic] private static SelectedSessionIdentity[]? laneBuffer;
+
+    // Members sharing town presence, kept until the membership changes: a step does not change who sees it.
+    private CharacterId[] Audience(TownArea area)
+    {
+        if (area.Audience is { } kept) return kept;
+        var ids = new List<CharacterId>(area.Count);
+        foreach (var id in area)
+            if (byCharacter[id].SharesTownPresence) ids.Add(id);
+        return area.Audience = [.. ids];
     }
 
     /// <summary>Where this session's character is, in town or away, or null when it owns no record.</summary>
@@ -257,7 +343,7 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         var visitId = before is not null && before.Session == member.Session && before.Area == member.Area
             && before.SharesTownPresence == member.SharesTownPresence ? before.VisitId : ++nextVisitId;
         var next = new Location(member.Session, member.Position, member.Area, member.SharesTownPresence, visitId,
-            channelId);
+            channelId, GameplayJob.RunningJob);
 
         if (before is not null && before.Area == member.Area)
         {
@@ -307,25 +393,60 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
             ? area
             : throw new InvalidDataException("The character index points to a missing town area.");
 
-    private TownAreaSnapshot Snapshot(TownArea area) => new(
-        area.Key,
-        area.MembershipRevision,
-        [.. area.Members.OrderBy(id => id.Value).Select(id => byCharacter[id].Standing!)]);
+    /// <remarks>
+    /// Kept on the area until one of its members moves or the membership changes: arrivals and
+    /// the party directory read an area far more often than it changes. Being shared, it hands out
+    /// its members read-only.
+    /// </remarks>
+    private TownAreaSnapshot Snapshot(TownArea area)
+    {
+        if (area.Kept is { } kept)
+            return kept;
+        var members = new TownAreaMember[area.Count];
+        var at = 0;
+        foreach (var id in area)
+            members[at++] = byCharacter[id].Standing!;
+        Array.Sort(members, static (left, right) => left.CharacterId.Value.CompareTo(right.CharacterId.Value));
+        return area.Kept = new(area.Key, area.MembershipRevision, ImmutableCollectionsMarshal.AsImmutableArray(members));
+    }
 
     /// <summary>
     /// One played character's position; it stands in <see cref="Area"/>, or in none while away.
     /// <see cref="ChannelId"/> is the channel the session entered on and outlives <see cref="Area"/>.
     /// </summary>
-    private sealed record Location(
-        SelectedSessionIdentity Session,
-        CharacterPositionState Position,
-        TownAreaKey? Area,
-        bool SharesTownPresence,
-        long VisitId,
-        int ChannelId)
+    private sealed class Location
     {
-        public TownAreaMember? Standing =>
-            Area is { } area ? new TownAreaMember(Session, area, Position, SharesTownPresence) { VisitId = VisitId } : null;
+        public Location(SelectedSessionIdentity session, CharacterPositionState position, TownAreaKey? area,
+            bool sharesTownPresence, long visitId, int channelId, object? stoodBy)
+        {
+            StoodBy = stoodBy;
+            Session = session;
+            Position = position;
+            Area = area;
+            SharesTownPresence = sharesTownPresence;
+            VisitId = visitId;
+            ChannelId = channelId;
+            // Every snapshot of the area carries this member, so each record makes it once.
+            Standing = area is { } key
+                ? new TownAreaMember(session, key, position, sharesTownPresence) { VisitId = visitId }
+                : null;
+        }
+
+        public SelectedSessionIdentity Session { get; }
+        public CharacterPositionState Position { get; }
+        public TownAreaKey? Area { get; }
+        public bool SharesTownPresence { get; }
+        public long VisitId { get; }
+        public int ChannelId { get; }
+        public TownAreaMember? Standing { get; }
+
+        /// <summary>The job that stood the record in its area, until the lane sees it ended; written under the lock.</summary>
+        public object? StoodBy { get; set; }
+
+        public Location MovedTo(CharacterPositionState position) =>
+            new(Session, position, Area, SharesTownPresence, VisitId, ChannelId, StoodBy);
+
+        public Location Away() => new(Session, Position, null, SharesTownPresence, VisitId, ChannelId, null);
     }
 
     /// <summary>Which characters stand in one area; their positions stay on their records.</summary>
@@ -336,21 +457,50 @@ internal sealed class OnlineCharacterLocationDomainService : ITownAreaDomainServ
         public TownAreaKey Key { get; } = key;
         public long MembershipRevision { get; private set; }
         public int Count => members.Count;
-        public IEnumerable<CharacterId> Members => members;
+        public HashSet<CharacterId>.Enumerator GetEnumerator() => members.GetEnumerator();
+
+        /// <summary>The snapshot of the area as it stands, until anything in it changes.</summary>
+        public TownAreaSnapshot? Kept { get; set; }
+
+        /// <summary>The members sharing town presence, until the membership changes.</summary>
+        public CharacterId[]? Audience { get; set; }
 
         public void Add(CharacterId characterId)
         {
             members.Add(characterId);
             MembershipRevision++;
+            Kept = null;
+            Audience = null;
         }
 
-        public void Replace() => MembershipRevision++;
+        public void Replace()
+        {
+            MembershipRevision++;
+            Kept = null;
+            Audience = null;
+        }
+
+        /// <summary>A member moved within the area: the membership stands, the snapshot does not.</summary>
+        public void Moved() => Kept = null;
 
         public void Remove(CharacterId characterId)
         {
             if (!members.Remove(characterId))
                 throw new InvalidDataException("The character index points to a missing area member.");
             MembershipRevision++;
+            Kept = null;
+            Audience = null;
         }
     }
+}
+
+/// <summary>Sends a lane step: the mover as it now stands, and the peers settled in its area.</summary>
+internal delegate void TownLaneSend<in TState>(TState state, TownAreaMember own, ReadOnlySpan<SelectedSessionIdentity> peers);
+
+internal enum TownLaneStep
+{
+    Moved,
+    NotStanding,
+    /// <summary>The mover's own arrival is still in the job that made it.</summary>
+    Arriving,
 }

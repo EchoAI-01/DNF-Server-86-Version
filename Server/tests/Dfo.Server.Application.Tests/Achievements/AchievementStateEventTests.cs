@@ -58,7 +58,7 @@ public sealed partial class AchievementTitleBookTests
                 var s = f.Services.GetRequiredService<IItemDomainStore>().SessionIn(f.Scope.Current!);
                 await s.PutAsync(container, 65, await s.CreateAsync(Material(7463, 1000), default), default);
             }
-            Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM domain_events"));
+            Assert.Empty(f.Followed.Facts);
             Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM item_slots"));
             await f.WriteAsync(async () =>
             {
@@ -68,11 +68,15 @@ public sealed partial class AchievementTitleBookTests
                 var current = (await s.GetAsync(container, 65, default))!;
                 await s.UpdateAsync(current, x => x with { Count = 1001 }, default);
             });
-            Assert.Equal(1, f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='inventory.contents-changed'"));
+            var fact = Assert.Single(f.Followed.Facts);
+            Assert.Equal(container, fact.Container);
+            Assert.Equal([7463], fact.ChangedItemIds.ToArray());
+            Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='inventory.contents-changed'"));
             var before = f.Scalar("SELECT COUNT(*) FROM domain_events");
             _ = await f.Achievements.GetAsync(Character, default);
             _ = await f.Titles.GetAsync(Character, default);
             Assert.Equal(before, f.Scalar("SELECT COUNT(*) FROM domain_events"));
+            Assert.Single(f.Followed.Facts);
         });
     }
 
@@ -180,9 +184,8 @@ public sealed partial class AchievementTitleBookTests
         });
         await f.DrainAsync();
         Assert.Equal(0, (await f.Achievements.GetAsync(Character, default)).Single().P1);
-        Assert.Equal(2, f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='inventory.contents-changed'"));
-        Assert.Equal(2, f.Scalar("SELECT json_array_length(payload_json,'$.ChangedItemIds') FROM domain_events WHERE event_type='inventory.contents-changed' ORDER BY rowid DESC LIMIT 1"));
-        Assert.Equal(2, f.Scalar("SELECT COUNT(*) FROM domain_events e, json_each(e.payload_json,'$.ChangedItemIds') j WHERE e.event_type='inventory.contents-changed' AND e.rowid=(SELECT MAX(rowid) FROM domain_events WHERE event_type='inventory.contents-changed') AND j.value IN(63022,63000)"));
+        Assert.Equal(2, f.Followed.Facts.Count);
+        Assert.Equal([63000, 63022], f.Followed.Facts[^1].ChangedItemIds.Order().ToArray());
     }
 
     private static ItemSnapshot Material(int id, int count) => new()

@@ -9,6 +9,7 @@ internal sealed class SqliteConsumableUsageTable(SqliteDatabase database) : ICon
     private static string Key(int itemId) => "consumable_used_" + itemId.ToString(System.Globalization.CultureInfo.InvariantCulture);
     public async ValueTask<ConsumableUsageRow?> ReadAsync(CharacterId id, int itemId, CancellationToken token) =>
         (await database.ReadAllAsync("SELECT value,last_consumed_at FROM character_daily_counters WHERE character_id=@id AND counter_key=@key",
+            SqliteOwner.Character(id.Value).With(itemId),
             p => { p.AddWithValue("@id", id.Value); p.AddWithValue("@key", Key(itemId)); },
             r => new ConsumableUsageRow(r.GetInt32(0), r.IsDBNull(1) ? null : DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(1))),
             token).ConfigureAwait(false)).SingleOrDefault();

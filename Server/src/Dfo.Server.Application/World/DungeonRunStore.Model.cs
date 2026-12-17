@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Dfo.Server.Abstractions.Creatures;
@@ -25,6 +26,10 @@ internal sealed partial class DungeonRunStore
         // Fixed to the entrants at entry; only each entrant's progress changes.
         private readonly ImmutableDictionary<CharacterId, ParticipantProgress> progressByCharacter;
         private readonly List<DungeonKillRecord> kills = [];
+        private ImmutableArray<DungeonKillRecord>? killsView;
+        private PartyMembershipSnapshot? membershipSeen;
+        private ImmutableArray<DungeonRunParticipant> participantsSeen;
+        private CellFacts? cellFacts;
         private int nextGroundItemNumber = 1;
         private readonly DropMaterializationRule materialization;
 
@@ -93,13 +98,23 @@ internal sealed partial class DungeonRunStore
                 var membership = this.parties.FindByKey(this.PartyKey);
                 if (membership is null)
                     return [];
-                return [.. membership.Members
-                    .Where(member => this.entryRoster.ContainsKey(member.CharacterId))
-                    .Select(member => this.entryRoster[member.CharacterId] with
-                    {
-                        Slot = member.Slot,
-                        IsLeader = member.CharacterId == membership.LeaderCharacterId,
-                    })];
+                // Only who is in which slot and who leads shape the answer, and parties change
+                // far less often than runs are viewed.
+                if (this.membershipSeen is { } seen
+                    && seen.LeaderCharacterId == membership.LeaderCharacterId
+                    && seen.Members.AsSpan().SequenceEqual(membership.Members.AsSpan()))
+                    return this.participantsSeen;
+                var members = ImmutableArray.CreateBuilder<DungeonRunParticipant>(membership.Members.Length);
+                foreach (var member in membership.Members)
+                    if (this.entryRoster.TryGetValue(member.CharacterId, out var entered))
+                        members.Add(entered with
+                        {
+                            Slot = member.Slot,
+                            IsLeader = member.CharacterId == membership.LeaderCharacterId,
+                        });
+                this.participantsSeen = members.DrainToImmutable();
+                this.membershipSeen = membership;
+                return this.participantsSeen;
             }
         }
         public int EntryParticipantCount => this.entryParticipants.Length;
@@ -151,9 +166,11 @@ internal sealed partial class DungeonRunStore
 
         public void RecordKill(DungeonKillRecord kill)
         {
-            if (this.kills.Any(existing => existing.Actor == kill.Actor))
-                throw new InvalidOperationException("One dungeon actor cannot die twice.");
+            foreach (var existing in this.kills)
+                if (existing.Actor == kill.Actor)
+                    throw new InvalidOperationException("One dungeon actor cannot die twice.");
             this.kills.Add(kill);
+            this.killsView = null;
         }
 
         public IReadOnlyList<DungeonCardSelection> PublishedCardSelections() =>
@@ -161,6 +178,7 @@ internal sealed partial class DungeonRunStore
 
         private IReadOnlyList<DungeonCardSelection> PublishedCardSelections(
             ImmutableArray<DungeonRunParticipant> members) =>
+            this.CardSelections.Count == 0 || this.RevealedCardKinds.Count == 0 ? [] :
             [.. this.CardSelections
                 .Where(selection => this.RevealedCardKinds.Contains(selection.Kind)
                     && members.Any(member => member.CharacterId == selection.CharacterId))
@@ -197,10 +215,58 @@ internal sealed partial class DungeonRunStore
                     .OrderBy(participant => participant.Slot)
                     .Select(participant => participant.CharacterId)]);
 
+        /// <remarks>
+        /// Asked of every view and the same for all of them, so it is kept while no room changed and
+        /// no room was added, replaced or removed; checking costs a walk over the rooms.
+        /// </remarks>
+        private CellFacts CellFactsNow()
+        {
+            if (this.cellFacts is { } kept && kept.Seen.Length == this.Cells.Count)
+            {
+                var index = 0;
+                var same = true;
+                foreach (var cell in this.Cells.Values)
+                {
+                    var (seen, version) = kept.Seen[index++];
+                    if (!ReferenceEquals(seen, cell) || version != cell.Version) { same = false; break; }
+                }
+                if (same) return kept;
+            }
+
+            var seenNow = new (DungeonCellAggregate, long)[this.Cells.Count];
+            var cleared = ImmutableHashSet.CreateBuilder<MazeCell>();
+            var clearedMaps = ImmutableHashSet.CreateBuilder<int>();
+            var destroyed = ImmutableArray.CreateBuilder<int>();
+            var hellDefeated = false;
+            var at = 0;
+            foreach (var (key, cell) in this.Cells)
+            {
+                seenNow[at++] = (cell, cell.Version);
+                if (cell.IsCleared)
+                {
+                    cleared.Add(key);
+                    clearedMaps.Add(cell.MapId);
+                }
+                hellDefeated |= cell.HellPartyDefeated;
+                cell.AddDestroyedObjectCodes(destroyed);
+            }
+            return this.cellFacts = new CellFacts(seenNow, cleared.ToImmutable(), hellDefeated,
+                destroyed.ToImmutable(), clearedMaps.ToImmutable());
+        }
+
         public DungeonRunState ViewFor(CharacterId characterId)
         {
             var progress = this.ProgressFor(characterId);
             var members = this.Participants;
+            DungeonRunParticipant? viewer = null;
+            foreach (var member in members)
+            {
+                if (member.CharacterId != characterId) continue;
+                if (viewer is not null) throw new InvalidOperationException("A run member appears twice.");
+                viewer = member;
+            }
+            var facts = this.CellFactsNow();
+            var current = this.Cells[this.CurrentCell];
             return new DungeonRunState(
                 this.Layout,
                 this.CurrentCell,
@@ -212,36 +278,51 @@ internal sealed partial class DungeonRunStore
                 progress.ClearRewardCards,
                 this.RunId,
                 this.RoomVersion,
-                members.Single(participant => participant.CharacterId == characterId),
+                viewer ?? throw new InvalidOperationException("The viewer is not a member of this run."),
                 members,
                 this.EntryRevision,
-                this.ReadyParticipants.ToImmutableHashSet(),
-                this.Cells[this.CurrentCell].ClearOpen,
+                Frozen(this.ReadyParticipants),
+                current.ClearOpen,
                 this.RuntimeRevision,
                 this.PublishedCardSelections(members),
                 progress.CardLayoutOpen,
-                this.Cells[this.CurrentCell].Snapshot())
+                current.Snapshot())
             {
                 PartyKey = this.PartyKey,
-                DeadParticipants = this.DeadParticipants.ToImmutableHashSet(),
-                RevivalCounts = this.RevivalCounts.ToImmutableDictionary(),
-                RevivalCoinPayments = this.RevivalCoinPayments.ToImmutableDictionary(),
+                DeadParticipants = Frozen(this.DeadParticipants),
+                RevivalCounts = Frozen(this.RevivalCounts),
+                RevivalCoinPayments = Frozen(this.RevivalCoinPayments),
                 EntryPurposeOwner = this.entryParticipants.Single(participant => participant.IsLeader),
-                Kills = this.kills.ToImmutableArray(),
+                Kills = this.killsView ??= [.. this.kills],
                 ClearedAt = this.ClearedAt,
                 SecretShop = !progress.Released && this.SecretShopNpcId is { } shopNpc && !progress.SecretShopItems.IsEmpty
                     ? new(shopNpc, progress.SecretShopItems) : null,
                 ClearParticipants = this.ClearParticipants,
-                ClearedCells = this.Cells.Where(x => x.Value.IsCleared).Select(x => x.Key).ToImmutableHashSet(),
-                HellPartyDefeated = this.Cells.Values.Any(cell => cell.HellPartyDefeated),
+                ClearedCells = facts.ClearedCells,
+                HellPartyDefeated = facts.HellPartyDefeated,
                 EpicPieceShopAvailable = this.HasEpicPieceShop && progress.EpicPieceOffer is not { Completed: true },
-                DestroyedObjectCodes = this.Cells.Values.SelectMany(cell => cell.DestroyedObjectCodes).ToImmutableArray(),
-                ClearedRoomMapIds = this.Cells.Values.Where(cell => cell.IsCleared).Select(cell => cell.MapId).ToImmutableHashSet(),
+                DestroyedObjectCodes = facts.DestroyedObjectCodes,
+                ClearedRoomMapIds = facts.ClearedRoomMapIds,
                 KillExperience = this.KillExperiences.GetValueOrDefault(characterId) ?? new(),
                 ModeState = this.ModeState,
             };
         }
     }
+
+    /// <summary>What every view of a run says about all its rooms, as of the rooms' versions.</summary>
+    private sealed record CellFacts(
+        (DungeonCellAggregate Cell, long Version)[] Seen,
+        ImmutableHashSet<MazeCell> ClearedCells,
+        bool HellPartyDefeated,
+        ImmutableArray<int> DestroyedObjectCodes,
+        ImmutableHashSet<int> ClearedRoomMapIds);
+
+    private static ImmutableHashSet<T> Frozen<T>(HashSet<T> set) =>
+        set.Count == 0 ? ImmutableHashSet<T>.Empty : set.ToImmutableHashSet();
+
+    private static ImmutableDictionary<TKey, TValue> Frozen<TKey, TValue>(Dictionary<TKey, TValue> map)
+        where TKey : notnull =>
+        map.Count == 0 ? ImmutableDictionary<TKey, TValue>.Empty : map.ToImmutableDictionary();
 
     /// <summary>Reservations and deadlines that exist only while this run does.</summary>
     private sealed class RunClaims
@@ -276,8 +357,27 @@ internal sealed partial class DungeonRunStore
     private sealed class DungeonCellAggregate
     {
         private readonly DungeonCellObjectState[] objects;
-        public IReadOnlyList<DungeonRoomMechanismState> Mechanisms { get; set; } = [];
-        public bool MechanismBlocksClear { get; set; }
+        private IReadOnlyList<DungeonRoomMechanismState> mechanisms = [];
+        private bool mechanismBlocksClear;
+        private long revision;
+        private bool clearOpen;
+
+        // The published snapshot, built once per state: every view of the run carries it, and a
+        // kill alone asks for it several times over. Whatever the snapshot shows changes only
+        // through this class, and each change drops it.
+        private DungeonCellState? snapshot;
+
+        public IReadOnlyList<DungeonRoomMechanismState> Mechanisms
+        {
+            get => this.mechanisms;
+            set { this.mechanisms = Sealed(value); this.Changed(); }
+        }
+
+        public bool MechanismBlocksClear
+        {
+            get => this.mechanismBlocksClear;
+            set { this.mechanismBlocksClear = value; this.Changed(); }
+        }
         public readonly Dictionary<int, long> ObjectReservations = [];
         public readonly Dictionary<int, Queue<int>> ObjectQueues;
         private readonly Dictionary<ushort, DungeonCellActorState> actors;
@@ -295,16 +395,16 @@ internal sealed partial class DungeonRunStore
             this.drawMultipliers = seed.DrawMultipliers;
             this.MechanismBlocksClear = seed.MechanismBlocksClear;
             this.Mechanisms = seed.Mechanisms.Select(definition => new DungeonRoomMechanismState(definition)).ToArray();
-            this.objects = seed.Objects.Select(obj => obj with { PendingLoot = obj.PendingLoot.ToArray() }).ToArray();
+            this.objects = seed.Objects.Select(obj => obj with { PendingLoot = Sealed(obj.PendingLoot) }).ToArray();
             this.ObjectQueues = this.objects.Select((value, index) => (value, index))
                 .Where(entry => !entry.value.IsConsumed)
                 .GroupBy(entry => entry.value.Object.Code)
                 .ToDictionary(group => group.Key, group => new Queue<int>(group.Select(entry => entry.index)));
             this.actors = seed.Actors.ToDictionary(
                 actor => actor.Sequence,
-                actor => actor with { PendingLoot = actor.PendingLoot.ToArray() });
+                actor => actor with { PendingLoot = Sealed(actor.PendingLoot) });
             this.hellGroups = seed.HellGroups.ToDictionary(group => group.GroupIndex,
-                group => group with { ActorSequences = group.ActorSequences.ToArray(), PendingLoot = group.PendingLoot.ToArray() });
+                group => group with { ActorSequences = Sealed(group.ActorSequences), PendingLoot = Sealed(group.PendingLoot) });
             foreach (var group in this.hellGroups.Values)
                 if (group.ActorSequences.Count == 0 || group.ActorSequences.Distinct().Count() != group.ActorSequences.Count
                     || group.ActorSequences.Any(sequence => !this.actors.TryGetValue(sequence, out var actor)
@@ -329,13 +429,57 @@ internal sealed partial class DungeonRunStore
 
         public MazeCell Cell { get; }
         public int MapId { get; }
-        public bool HellPartyDefeated => this.hellGroups.Count > 0 && this.hellGroups.Values.All(group => group.IsSettled);
+        public bool HellPartyDefeated
+        {
+            get
+            {
+                if (this.hellGroups.Count == 0) return false;
+                foreach (var group in this.hellGroups.Values)
+                    if (!group.IsSettled) return false;
+                return true;
+            }
+        }
+
         public ushort FirstActorSequence { get; }
-        public long Revision { get; set; }
-        public bool ClearOpen { get; set; }
-        public IEnumerable<int> DestroyedObjectCodes =>
-            this.objects.Where(state => state.IsConsumed).Select(state => state.Object.Code);
-        public bool IsCleared => !this.MechanismBlocksClear && this.actors.Values.Where(x => x.BlocksClear).All(x => x.IsDead);
+
+        public long Revision
+        {
+            get => this.revision;
+            set { this.revision = value; this.Changed(); }
+        }
+
+        public bool ClearOpen
+        {
+            get => this.clearOpen;
+            set { this.clearOpen = value; this.Changed(); }
+        }
+
+        /// <summary>Counts every change to what <see cref="Snapshot"/> shows, including those that
+        /// leave <see cref="Revision"/> alone.</summary>
+        public long Version { get; private set; }
+
+        public void AddDestroyedObjectCodes(ImmutableArray<int>.Builder codes)
+        {
+            foreach (var state in this.objects)
+                if (state.IsConsumed) codes.Add(state.Object.Code);
+        }
+
+        public bool IsCleared
+        {
+            get
+            {
+                if (this.MechanismBlocksClear) return false;
+                foreach (var actor in this.actors.Values)
+                    if (actor.BlocksClear && !actor.IsDead) return false;
+                return true;
+            }
+        }
+
+        private void Changed()
+        {
+            this.snapshot = null;
+            this.Version++;
+        }
         public bool WillClearAfterDeath(ushort sequence, IReadOnlyList<ushort> suppressed) =>
             !this.MechanismBlocksClear && this.actors.Values.All(actor => !actor.BlocksClear || actor.IsDead
                 || actor.Sequence == sequence || suppressed.Contains(actor.Sequence));
@@ -357,7 +501,7 @@ internal sealed partial class DungeonRunStore
 
         public void AddActors(IReadOnlyList<DungeonCellActorState> additions)
         {
-            foreach (var actor in additions) this.actors.Add(actor.Sequence, actor);
+            foreach (var actor in additions) this.actors.Add(actor.Sequence, actor with { PendingLoot = Sealed(actor.PendingLoot) });
             this.Revision++;
         }
 
@@ -430,6 +574,7 @@ internal sealed partial class DungeonRunStore
         {
             foreach (var sequence in sequences)
                 this.actors[sequence] = this.actors[sequence] with { IsDead = true, PendingLoot = [], LostLandBonus = null };
+            this.Changed();
         }
 
         public IReadOnlyList<DungeonGroundItem> AppendGroundItems(
@@ -458,27 +603,47 @@ internal sealed partial class DungeonRunStore
 
             foreach (var item in added)
                 this.groundItems.Add(item.Number, item);
+            this.Changed();
             return added;
         }
 
-        public DungeonCellState Snapshot() => new(
-            this.Cell,
-            this.MapId,
-            this.Revision,
-            this.FirstActorSequence,
-            [.. this.actors.Values.OrderBy(actor => actor.Sequence)
-                .Select(actor => actor with { PendingLoot = actor.PendingLoot.ToArray() })],
-            [.. this.groundItems.Values.OrderBy(item => item.Number)],
-            this.ClearOpen)
+        /// <remarks>
+        /// One snapshot is shared by every view until the room changes, so nothing in it may be
+        /// writable: the records are immutable and only ever replaced, every list inside them was
+        /// sealed on the way in, and the snapshot's own arrays are handed out read-only.
+        /// </remarks>
+        public DungeonCellState Snapshot() => this.snapshot ??= this.BuildSnapshot();
+
+        private DungeonCellState BuildSnapshot()
         {
-            FatigueBurnedBy = this.fatigueBurnedBy,
-            DrawMultipliers = this.drawMultipliers,
-            MechanismBlocksClear = this.MechanismBlocksClear,
-            Mechanisms = this.Mechanisms.ToArray(),
-            Objects = this.objects.Select(obj => obj with { PendingLoot = obj.PendingLoot.ToArray() }).ToArray(),
-            HellGroups = this.hellGroups.Values.OrderBy(group => group.GroupIndex)
-                .Select(group => group with { ActorSequences = group.ActorSequences.ToArray(), PendingLoot = group.PendingLoot.ToArray() }).ToArray(),
-        };
+            var actors = new DungeonCellActorState[this.actors.Count];
+            this.actors.Values.CopyTo(actors, 0);
+            Array.Sort(actors, static (left, right) => left.Sequence.CompareTo(right.Sequence));
+            var ground = new DungeonGroundItem[this.groundItems.Count];
+            this.groundItems.Values.CopyTo(ground, 0);
+            Array.Sort(ground, static (left, right) => left.Number.CompareTo(right.Number));
+            var groups = new DungeonCellHellGroupState[this.hellGroups.Count];
+            this.hellGroups.Values.CopyTo(groups, 0);
+            Array.Sort(groups, static (left, right) => left.GroupIndex.CompareTo(right.GroupIndex));
+            return new(this.Cell, this.MapId, this.Revision, this.FirstActorSequence,
+                ImmutableCollectionsMarshal.AsImmutableArray(actors),
+                ImmutableCollectionsMarshal.AsImmutableArray(ground), this.ClearOpen)
+            {
+                FatigueBurnedBy = this.fatigueBurnedBy,
+                DrawMultipliers = this.drawMultipliers,
+                MechanismBlocksClear = this.MechanismBlocksClear,
+                Mechanisms = this.Mechanisms,
+                Objects = ImmutableArray.Create(this.objects),
+                HellGroups = ImmutableCollectionsMarshal.AsImmutableArray(groups),
+            };
+        }
+
+        // A caller's list may be an array or list it still holds; a sealed copy cannot be cast back
+        // and written, which a snapshot shared by every view depends on.
+        private static IReadOnlyList<T> Sealed<T>(IReadOnlyList<T> list) =>
+            list is ImmutableArray<T> ? list
+            : list.Count == 0 ? Array.Empty<T>()
+            : ImmutableArray.CreateRange(list);
     }
 
     private sealed class ParticipantProgress

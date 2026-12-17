@@ -16,8 +16,11 @@ public sealed class GameplayJobSlot<T> where T : class
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
         ArgumentNullException.ThrowIfNull(create);
         var token = GameplayJob.Active ?? throw new GameplayOffExecutorException(operation);
-        return values.GetValue(token, _ => create());
+        // Asked on every registration; only the first in a job creates, so only it builds the callback.
+        return values.TryGetValue(token, out var value) ? value : Create(token, create);
     }
+
+    private T Create(GameplayJobToken token, Func<T> create) => values.GetValue(token, _ => create());
 }
 
 /// <summary>The reverse of <see cref="GameplayJob.AssertNotOnExecutor"/>: the operation needs a running job.</summary>

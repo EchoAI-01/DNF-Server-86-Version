@@ -59,16 +59,14 @@ internal static class QuestsRegistration
         services.AddDomainEvent<ColorlessSkillCostPaid>("inventory.colorless-skill-cost-paid", 1);
         services.AddDomainEvent<FirstAwakeningUsed>("quest.first-awakening-used", 1);
         services.AddDomainSubscriber<Dfo.Server.Abstractions.World.DungeonClearSettled, DailyChallengeProgressSubscriber>("quest.daily-challenge-clear", DomainEventDeliveryPolicy.Reliable);
-        services.AddDomainSubscriber<Dfo.Server.Abstractions.Achievements.MonsterDefeated, DailyChallengeProgressSubscriber>(
-            "quest.daily-challenge-kill", DomainEventDeliveryPolicy.Reliable);
+        services.AddRuntimeEventSubscriber<Dfo.Server.Abstractions.Achievements.MonsterDefeated, DailyChallengeProgressSubscriber>();
         services.AddDomainSubscriber<EquipmentDisjointedAtMachine, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-disjoint", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<ColorlessSkillCostPaid, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-colorless-skill", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<FirstAwakeningUsed, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-first-awakening", DomainEventDeliveryPolicy.Reliable);
-        services.AddDomainSubscriber<Dfo.Server.Abstractions.Inventory.InventoryContentsChanged, DailyChallengeProgressSubscriber>(
-            "quest.daily-challenge-collection", DomainEventDeliveryPolicy.Reliable);
+        services.AddRuntimeEventSubscriber<Dfo.Server.Abstractions.Inventory.InventoryContentsChanged, DailyChallengeProgressSubscriber>();
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Achievements.QuestCompleted, DailyChallengeProgressSubscriber>(
             "quest.daily-challenge-quest", DomainEventDeliveryPolicy.Reliable);
         services.AddDomainSubscriber<DailyChallengeChanged, DailyChallengeNotificationSubscriber>(

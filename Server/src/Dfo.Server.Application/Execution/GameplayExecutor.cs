@@ -298,7 +298,7 @@ public sealed class GameplayExecutor(ILogger<GameplayExecutor> logger) : Gamepla
                     // Still on the job: its outbox goes to the sender before anyone sees the result
                     // (RQ-005), and a failed or cancelled job closes its source last (RQ-031(c)).
                     var hookError = executor.RunEndHooks(token,
-                        new GameplayJobEnd(failure is not null || cancelled, work.Source));
+                        new GameplayJobEnd(failure is not null || cancelled, work.Source, executor.queue.Reader.Count));
                     if (executor.ProgramErrorOf(token) is { } lateError && failure is null)
                         failure = lateError;
                     if (hookError is not null && failure is null && !cancelled)

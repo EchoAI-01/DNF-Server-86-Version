@@ -76,7 +76,7 @@ evidence:
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/A21-party-directory-server-integration-audit.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/组队70差距修正方案-20261108.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/组队与社交功能盘点-20261107.md
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # 组队、匹配与 P2P
@@ -175,6 +175,10 @@ updated: 2026-12-13
 | **城镇“查找队伍”主目录** | `IntegratePartyListWindow`（窗口 `0x11`） | **派生视图**：`flushPartyList` 枚举 `CNUserManager`（`NOTI 0x0002`）中可见的队长角色，再沿其 `CParty*` 读取 `NOTI 0x0009`；**完全不读 `NOTI 0x023C`** | **已实现**：通过 `PartyTownProjectionDelivery` 随 `0x0002` 可见域（`VisibleTownArea`）投递 `0x0009`，与成员投影共用 `PartyProjectionStreamRegistry` 顺序门 |
 | **候补窗 / 整合目录** | `IntegratePartyListWindow` 候补簇（窗口 `0x14`） | `NOTI 0x023C EXPECT_PARTY_LIST`（mode `0` 全量 / `1` 追加不去重 / `2` 删除）联表 `0x0009`；需满足客户端 matching-info 门 | **按产品范围撤出**（#403），不实现 `0x023C` codec 与 `C2S 0x0183` |
 | **地下城入口“快速组队”** | `CNRDQuickPartyManager`（窗口 `0x2DB`） | `CMD 0x01BC/0x01BD/0x01BE` + `NOTI 0x017F/0x0180/0x0181`，成功后衔接 `CNEntryDungeonPartyManager`（`0x02C2/0x02C3` + `NOTI 0x0293/0x0294`）与断线重进（`0x02E0/0x02E1` + `NOTI 0x02A9/0x02AA`）；仅在队列离队处复用 `CMD 0x000D` | **未合入主线**：快速组队由 #402 跟踪（待成团至首房 A21 实帧）；普通图重入 #404 已撤出 |
+
+选角入城和普通跨区只向新到者同步可见目录。会话结束时角色清理会离开未租约的队伍，入城角色不带公共队伍，原地观察者的目录不因登录变化。跨区者还会收到原共享区域内其他公共队伍的删除通知，自己的队伍保留。原地观察者只在队长可见域变化时接收相应队伍的增删，普通成员换区仍同步队内名册。同区重发区域或可见性不变时不重发目录。建队、解散、成员及设置变化按原有队伍通知路径投递，显式名册对账（决斗场、街头争霸回城）仍为原地观察者重建目录。
+
+副本回城时，本人保留完整区域名册，先看到同区角色再同步队伍。原地玩家只接收回城角色的资料、就绪、可见性、位置及必要的外观刷新。队长可见域变化仍通过 `RefreshMovedPartyAsync` 更新对应队伍。同批角色先全部登记，再处理队伍，避免名册先于成员到达。登录、换区、街头争霸和决斗场保留各自的名册规则。陌生单人回城时的多队显示仍待 A21 实机验证。
 
 > **常见命名空间撞号排雷**：
 > 1. `C2S 0x023C` 是 `PVPSelectModeWindow` 的 PVP 模式人数上报（且 `NOTI 0x0009` 会级联触发它），与队伍目录无关。

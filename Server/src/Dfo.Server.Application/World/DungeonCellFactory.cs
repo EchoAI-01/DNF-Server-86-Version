@@ -206,18 +206,19 @@ internal sealed class DungeonCellFactory(
             hellGroups.Add(new(group.Key, group.Select(x => x.Sequence).ToArray(), pending.ToArray()));
         }
 
+        var objectRequests = contents.Objects.Select(declared => new QuestEnemyDropRequest(
+            QuestEnemyType.PassiveObject, declared.Code, declared.Id.RandomIdentity, context.Layout.DungeonId,
+            context.Difficulty, context.Layout.Seed, context.Cell.X, context.Cell.Y, context.MapId)).ToArray();
+        var objectDrops = objectRequests.Select(_ => new List<RolledDrop>()).ToArray();
+        if (context.Layout.Mode is not DungeonRunMode.AntonRaid && objectRequests.Length != 0)
+            foreach (var participant in participants)
+            {
+                var drawn = await questLoot.DrawEachAsync(objectRequests, participant, cancellationToken).ConfigureAwait(false);
+                for (var index = 0; index < objectDrops.Length; index++) objectDrops[index].AddRange(drawn[index]);
+            }
         var objects = new List<DungeonCellObjectState>(contents.Objects.Count);
-        foreach (var declared in contents.Objects)
-        {
-            var request = new QuestEnemyDropRequest(QuestEnemyType.PassiveObject, declared.Code,
-                declared.Id.RandomIdentity, context.Layout.DungeonId, context.Difficulty,
-                context.Layout.Seed, context.Cell.X, context.Cell.Y, context.MapId);
-            var pending = new List<RolledDrop>();
-            if (context.Layout.Mode is not DungeonRunMode.AntonRaid)
-                foreach (var participant in participants)
-                    pending.AddRange(await questLoot.DrawAsync(request, participant, cancellationToken).ConfigureAwait(false));
-            objects.Add(new(declared, pending.ToArray()));
-        }
+        for (var index = 0; index < objectRequests.Length; index++)
+            objects.Add(new(contents.Objects[index], objectDrops[index].ToArray()));
 
         if (extras.Count != 0)
         {

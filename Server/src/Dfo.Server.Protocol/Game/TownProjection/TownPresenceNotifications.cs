@@ -10,14 +10,22 @@ using Dfo.Server.Protocol.Game.StreetAssault;
 
 namespace Dfo.Server.Protocol.Game.TownProjection;
 
+/// <summary>How an arrival reaches observers already in the area.</summary>
+/// <remarks>
+/// A reconcile redraws the whole roster with the newcomer. An area transfer and a dungeon return
+/// add only the newcomer: observers keep their roster, and a dungeon return leaves their party
+/// directory to the moved-party refresh.
+/// </remarks>
+internal enum TownArrivalKind { Reconcile, AreaTransfer, DungeonReturn }
+
 /// <summary>A character has become visible in the recipients' town area.</summary>
 public sealed record TownParticipantPublished(TownPresenceSynchronizationState State)
     : INotification<TownParticipantPublished>
 {
-    internal bool IsAreaTransfer { get; init; }
+    internal TownArrivalKind Kind { get; init; }
 }
 
-/// <summary>A character left the recipients' area while remaining in town.</summary>
+/// <summary>A character left the recipients' area without ending its session.</summary>
 internal sealed record TownParticipantTransferred(UserAreaNotification Destination)
     : INotification<TownParticipantTransferred>;
 
@@ -61,7 +69,7 @@ internal sealed class TownParticipantPublishedHandler(IStreetAssaultTownObservat
     {
         ArgumentNullException.ThrowIfNull(notification);
         var messages = TownPresenceMessages.ForExistingCharacter(notification.State, recipient.CharacterId,
-            includeRoster: !notification.IsAreaTransfer && !TownPresenceMessages.IsInPublicUpgrade(publicUpgrade, recipient));
+            includeRoster: notification.Kind == TownArrivalKind.Reconcile && !TownPresenceMessages.IsInPublicUpgrade(publicUpgrade, recipient));
         return ValueTask.FromResult(TownPresenceMessages.PreserveObservedFighters(observation, recipient, messages));
     }
 }

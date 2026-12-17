@@ -74,11 +74,6 @@ internal sealed class CharacterSkillQuestEntryProjection : ICharacterSkillQuestE
             .Select(value => new CharacterQuestProgressState(
                 value.Slot, value.QuestId, value.TriggerValue))
             .ToArray();
-        var visibility = new byte[30_000];
-        foreach (var flag in quests.ClearFlags)
-        {
-            visibility[flag.SlotIndex] = flag.Value;
-        }
 
         return (
             new CharacterSkillsEntryState(
@@ -92,7 +87,7 @@ internal sealed class CharacterSkillQuestEntryProjection : ICharacterSkillQuestE
                 quests.ClearFlags.Where(value => value.Value != 0)
                     .Select(value => value.SlotIndex).Order().ToArray(),
                 quests.NotificationQuestIds.Order().ToArray(),
-                visibility));
+                QuestClearFlags.From(quests.ClearFlags)));
     }
 }
 
@@ -252,6 +247,11 @@ internal sealed class CharacterEntryStateDomainService(
     ICharacterBusinessInventoryDomainService inventory, GuildMedalRuleService medals,
     TimeProvider clock) : ICharacterEntryStateDomainService
 {
+    /// <remarks>The entry carries these two from storage unchanged; nothing here projects over them.</remarks>
+    public ValueTask<(int Progress1, int Progress2)> ReadRosterProgressAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken) =>
+        repository.ReadRosterProgressAsync(accountId, characterId, cancellationToken);
+
     private static readonly BusinessSlot WornMedal = A21InventoryLayout.ToBusinessSlot(A21InventoryLayout.WornGuildMedal);
 
     private async ValueTask<GuildMedalAura?> ActiveMedalAuraAsync(CharacterId character, Guild? guild, CancellationToken ct)
@@ -277,15 +277,61 @@ internal sealed class CharacterEntryStateDomainService(
             throw new InvalidDataException("Character entry storage returned a different owner.");
         }
 
+        var (publicState, settings, membership) = await BuildPublicAsync(
+            accountId, characterId, storage.Profile, storage.Quest.ClearFlags, cancellationToken).ConfigureAwait(false);
+        var skillQuest = skillQuests.Build(storage.Skill, storage.Quest);
+        var featureState = features.Build(storage.Features) with
+        {
+            Pets = await LoadPetsAsync(characterId, cancellationToken).ConfigureAwait(false),
+        };
+        return new CharacterEntryState(
+            characterId,
+            publicState,
+            settings with
+            {
+                VisibilityBits = publicState.VisibilityBits,
+                SeenNotices = await notices.GetSeenAsync(NoticeOwner.ForCharacter(characterId), NoticeGroup.Secondary, cancellationToken),
+            },
+            skillQuest.Skills,
+            skillQuest.Quests,
+            progression.Build(storage.Progression),
+            featureState)
+        {
+            GuildMember = membership?.Member,
+        };
+    }
+
+    public async ValueTask<CharacterPublicView> LoadPublicAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var storage = await repository.LoadPublicAsync(accountId, characterId, cancellationToken)
+            .ConfigureAwait(false);
+        if (storage.AccountId != accountId || storage.CharacterId != characterId)
+        {
+            throw new InvalidDataException("Character entry storage returned a different owner.");
+        }
+
+        var (publicState, _, _) = await BuildPublicAsync(
+            accountId, characterId, storage.Profile, storage.QuestClearFlags, cancellationToken).ConfigureAwait(false);
+        return new CharacterPublicView(publicState, await LoadPetsAsync(characterId, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>The public state both loads share, with the settings and guild membership the whole entry also carries.</summary>
+    private async ValueTask<(CharacterPublicEntryState Public, CharacterSettingsEntryState Settings, GuildMembership? Membership)> BuildPublicAsync(
+        AccountId accountId,
+        CharacterId characterId,
+        CharacterProfileStorageRecord storedProfile,
+        IReadOnlyList<(int SlotIndex, byte Value)> clearFlags,
+        CancellationToken cancellationToken)
+    {
         var stats = await characters.Get(characterId).BaseStatsAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Character no longer exists while building entry state.");
-        var profile = profiles.Build(storage.Profile with
+        var profile = profiles.Build(storedProfile with
         {
-            DerivedStats = CharacterBaseStatProjection.Apply(storage.Profile.DerivedStats, stats),
+            DerivedStats = CharacterBaseStatProjection.Apply(storedProfile.DerivedStats, stats),
         });
-        var skillQuest = skillQuests.Build(storage.Skill, storage.Quest);
         var specialRewardQuestIds = new List<int>();
-        foreach (var clearFlag in storage.Quest.ClearFlags.Where(value => value.Value != 0))
+        foreach (var clearFlag in clearFlags.Where(value => value.Value != 0))
         {
             var definition = await questDefinitions.FindAsync(clearFlag.SlotIndex, cancellationToken)
                 .ConfigureAwait(false);
@@ -350,27 +396,14 @@ internal sealed class CharacterEntryStateDomainService(
             }
             publicState = publicState with { Extras = publicState.Extras with { Dimensions = dimensions } };
         }
-        var featureState = features.Build(storage.Features);
+        return (publicState, profile.Settings, membership);
+    }
+
+    private async ValueTask<IReadOnlyList<CharacterPetRuntimeState>> LoadPetsAsync(
+        CharacterId characterId, CancellationToken cancellationToken)
+    {
         var creatureStates = await stores.ReadAsync(creatureStore,
             pets => pets.ReadAllAsync(characterId, cancellationToken)).ConfigureAwait(false);
-        featureState = featureState with
-        {
-            Pets = creatureStates.Select(CreatureRuntimeProjection.Build).ToArray()
-        };
-        return new CharacterEntryState(
-            characterId,
-            publicState,
-            profile.Settings with
-            {
-                VisibilityBits = publicState.VisibilityBits,
-                SeenNotices = await notices.GetSeenAsync(NoticeOwner.ForCharacter(characterId), NoticeGroup.Secondary, cancellationToken),
-            },
-            skillQuest.Skills,
-            skillQuest.Quests,
-            progression.Build(storage.Progression),
-            featureState)
-        {
-            GuildMember = membership?.Member,
-        };
+        return creatureStates.Select(CreatureRuntimeProjection.Build).ToArray();
     }
 }

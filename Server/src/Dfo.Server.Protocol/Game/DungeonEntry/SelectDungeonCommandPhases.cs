@@ -32,8 +32,10 @@ internal sealed partial class DungeonEntryCoordinator
         CancellationToken cancellationToken)
     {
         var session = sessions.FindByConnection(context.Connection.ConnectionId);
+        // Entry sends support characters only outside practice; the ordinary entry reuses this view.
         var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
+            : await currentViews.TryLoadDungeonAsync(session, includeSupport: message.PracticeMode == 0, cancellationToken)
+                .ConfigureAwait(false);
         if (session is null || result is null)
         {
             logger.LogWarning(

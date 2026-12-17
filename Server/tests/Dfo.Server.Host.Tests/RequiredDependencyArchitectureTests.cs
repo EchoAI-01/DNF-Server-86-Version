@@ -40,6 +40,8 @@ public sealed class RequiredDependencyArchitectureTests
         ["Dfo.Server.Application.Execution.Outbox.OutboxNetworkMessageSender"] =
             [typeof(Dfo.Server.Abstractions.Networking.INetworkConnectionContexts), typeof(Dfo.Server.Abstractions.Execution.IOutboundMessageEncoder)],
         ["Dfo.Server.Application.Notifications.NotificationBus"] = [typeof(Dfo.Server.Abstractions.Networking.INetworkConnectionContexts)],
+        ["Dfo.Server.Application.World.TownStepLane"] = [typeof(Dfo.Server.Abstractions.Networking.INetworkConnectionContexts),
+            typeof(Dfo.Server.Abstractions.Execution.IOutboundMessageEncoder), typeof(Dfo.Server.Abstractions.Execution.IOutboundSender)],
     };
 
     [Fact]

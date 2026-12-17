@@ -43,6 +43,7 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
         database.ReadAllAsync(
             "SELECT page_index,slot,skill_id,level FROM character_skills "
             + "WHERE character_id=@cid AND mode=@mode",
+            SqliteOwner.Character(characterId.Value).With((long)group),
             parameters =>
             {
                 parameters.AddWithValue("@cid", characterId.Value);
@@ -57,6 +58,7 @@ internal sealed class SqliteCharacterSkillTable(SqliteDatabase database) : IChar
         database.ReadAllAsync(
             "SELECT page_index, slot, skill_id, level, extra_values FROM character_skills "
             + "WHERE character_id=@cid AND mode=@mode ORDER BY page_index, slot",
+            SqliteOwner.Character(characterId.Value).With((long)group),
             parameters =>
             {
                 parameters.AddWithValue("@cid", characterId.Value);

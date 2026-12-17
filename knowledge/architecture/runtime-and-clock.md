@@ -84,11 +84,26 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 - **请求上下文与调用链**：`CommandExecutionContext.Request` 仅属于本次作业（封闭状态：`ProtocolNonEffect` / `ProtocolEffectRejected` / `ProtocolEffectSelected` / `TrustedInternal`），严禁经 DI/静态/AsyncLocal 取回请求权限。调用深度上限 `GameplayCallDepth.Limit = 32`，超限拒入队并记录完整调用链。
 - **口令哈希隔离**：密码哈希只经 `PasswordComputationLimiter` 在执行器外计算，结果作为作业输入传入。
 
+### 执行器外车道
+
+协议 handler 可注入继承 `IOffExecutorLane` 的具名车道，在接收回调里、执行器之外先处理消息，车道不接手时再发 CMD。车道是单执行器的例外，只开给高频、只动自有内存状态、不需要事务的消息。当前只有一条：
+
+- **城镇区内移动车道**（`ITownStepLane` / `TownStepLane`，`0x0023`）：
+  - **触碰范围**：读会话注册表、连接栅栏与登录顶替、运行态的“首次位置已确认”；在位置服务自己的锁内移动角色；编码后把回显（`Required`）与旁观帧（`BestEffort`）直接交给 `IOutboundSender`。不开事务、不写库、不登记作业发件箱。位置服务的 `StepFromLane` 是写入口表里这条车道唯一的豁免写入口（豁免行“城镇区内移动车道”）。
+  - **交回执行器**：会话的首次位置上报（要确认入场并可能读库发成长胶囊）、移动者自己的入区作业尚未结束、未接网络或非 Game 端点。连接已被栅栏隔离、已被顶替或角色不在城镇时静默忽略，与 CMD 的结果相同。
+  - **顺序保证**：
+    - 同一连接：接收回调逐条等待，车道步进与该连接的 CMD 保持上报顺序；跨区 `0x0024` 的作业交付完毕后才处理下一条位置。
+    - 离开区域：提交在位置锁内完成，成员变化只能排在已提交的步进之后，离开者先收到此前的步进，再收到自己作业发出的离开帧。
+    - 进入区域：成员被某个作业放进区域后，要等该作业结束（其发件箱已交给发送端）才进入车道受众。在此之前它收不到车道步进，自己的步进也走执行器，排在入区作业之后。
+  - **已知局限**：入区作业运行期间别人走出的一步不会发给入区者，入区者按名册里较早的坐标显示此人，直到此人再走一步。回显与旁观帧之间不保证先后；客户端不消费本人回显的坐标（[NOTI-0x0016](../../protocol/game/server-to-client/NOTI-0x0016.md)）。
+  - **编码共享**：同端点的接收者共享一次编码；编码器开启逐帧 Debug 日志（`LogsEachFrame`）时改为逐个编码，保证每个连接的出站帧都有日志。
+  - **不逐个复核接收者会话**：区域成员资格加“入区作业已结束”已经足够。正在关闭的连接可能多收到一帧位置，发送队列会丢弃它或在关闭前送达，均无害。
+
 ### 显式工作单元与领域事务
 
 - **无自动事务**：每段事务必须通过具名 `CommandWorkUnitDeclaration`（`WriteAsync` / `ReadOnlyAsync`）显式划分，并声明真实保护参与者（精确会话/物理连接）。禁止嵌套 dispatch。
 - **单可失败提交者**：事务参与者按 identity 去重，执行 `全部 Prepare → 唯一 CommitCanFail Commit → 其余 Commit`；一次事务只允许注册一个 `CommitCanFail` 参与者。
-- **SQLite 一库一参与者**：identity 为连接字符串，物品、角色、任务、暗骑页是同一 SQLite 参与者的四个 `ISqliteStoreFacet`，同一事务内可互读未提交写。
+- **SQLite 一库一参与者**：identity 为连接字符串，物品、角色、任务、暗骑页是同一 SQLite 参与者的四个 `ISqliteStoreFacet`，同一事务内可互读未提交写。执行器上的写用例是账本批事务里的保存点，按批提交；落盘时机、`RequireDurable()` 屏障与读缓存见[执行器数据库路径规范](executor-persistence.md)。
 - **结果语义**：`Committed`、`ConfirmedRollback`、`Uncertain` 三态分明，不得由 `IsSettled` 推断成功。提交后编码失败、scope 释放失败、未请求取消或结果不明时，默认保护已声明参与者并关闭精确来源连接，不追加失败 ACK。
 
 ### 会话生命周期协调
@@ -148,7 +163,10 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 |---|---|---|
 | `EnqueueAsync<TEvent>` | 在当前可写事务内落库事件与匹配订阅的 `delivery`；提交后唤醒，回滚不投递 | Reliable 订阅（独立事务消费、幂等完成、失败退避重试）与 LiveOnly 订阅（仅本进程新鲜事件、失败不补播） |
 | `DirectAsync<TEvent>` | 不入队、继承调用方当前事务，同步等待运行时订阅者 | 同事务扣次订阅、马战阶段变化 |
+| `DomainEventFollowUps.Follow<TEvent>`（Application 内部） | 不落库；当前可写事务提交后，在同一作业内逐个运行时订阅者各开一笔事务调用；回滚则不调用；订阅者失败只回滚它自己的事务、记日志并丢弃这次进度，不重试 | 高频低价值事实：`MonsterDefeated`（成就击杀、每日挑战击杀）与 `InventoryContentsChanged`（成就收集、每日挑战收集、任务收集） |
 | `ProjectAsync<TNotification>` | 在当前作业内即时组装协议投影并登记发件箱；**禁止在未提交可写事务内调用** | 登录、队伍、库存等即时投影 |
+
+- **高频事实走跟进而非出件箱**：击杀和背包变动每人每秒多次，经出件箱时每条要写事件行、每个订阅者一行投递，再各跑一个领取、完成投递行的作业，这些记账占了执行器在这两类事实上的大部分开销；它们喂给的成就、每日挑战、任务收集进度属于可丢的低价值档。在提交后另开事务而不是在原事务里用保存点：订阅者看到的是发布用例的最终状态（与出件箱时一致），失败时用普通回滚撤回它自己的全部状态，保存点撤不回参与者的内存状态。执行器上跟进事务与原事务进同一批账本提交（原事务要求落盘时除外），崩溃时两者同存同失。背包事实按容器每事务一条，随事务内后续变动扩充物品号。跟进再产生跟进时最多嵌套 4 层。需要不丢、可重放的事实仍用 `EnqueueAsync`。
 
 - **受众以角色表达**：`NotificationAudience` 隔离领域与连接，领域服务不得为扇出通知去查目标角色的 `ConnectionId`（操作主体自身离开通知除外）。通知处理器只读，仅允许注入 `*DomainService`（由 `NotificationHandlerArchitectureTests` 守护），且必须在 `ProtocolModule` 注册并加入 `AddNotificationCatalog`。
 - **唯一通关领域事件**：`DungeonClearSettled`（`dungeon.clear-settled`）在通关发放事务内记录，每日挑战与各托管活动通过 `ManagedEventClearProgressSubscriber<TEvent>` 独立事务幂等消费。

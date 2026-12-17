@@ -84,7 +84,7 @@ internal sealed class StreetAssaultBattleProjection(ISelectedSessionDomainServic
                 : [new StreetAssaultEnded(), close];
             await StreetAssaultParticipantDelivery.PublishAsync(projections, [session], frames, ct).ConfigureAwait(false);
             if (await views.TryLoadAsync(session, ct).ConfigureAwait(false) is { } view)
-                admissions.Add(new(new TownAreaEntry(session, view, admitted.Request.Position), admitted.Change, null));
+                admissions.Add(new(new TownAreaEntry(session, TownReturnView.From(view), admitted.Request.Position), admitted.Change, null));
         }
 
         if (admissions.Count > 0)

@@ -42,7 +42,7 @@ internal sealed class SqliteCharacterDomainStore : ICharacterDomainStore
         var scope = ItemLifecycleScope.In(transaction);
         var database = transaction.Enlist(
             this.StoreIdentity,
-            () => new SqliteDatabaseParticipant(this.connectionString));
+            () => new SqliteDatabaseParticipant(this.connectionString, transaction: transaction));
         return database.Facet(FacetKey, owner => new SqliteCharacterDomainStoreSession(owner, scope));
     }
 }
@@ -74,9 +74,9 @@ internal sealed class SqliteCharacterDomainStoreSession : ICharacterDomainStoreS
     public async ValueTask<bool> HoldsAsync(
         OwnedCharacterId characterId, CancellationToken cancellationToken)
     {
-        await using var command = await this.owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "SELECT 1 FROM characters WHERE character_id=@character AND account_id=@account AND delete_flag=0;";
+        await using var commandLease = await this.owner.LeaseAsync(
+            "SELECT 1 FROM characters WHERE character_id=@character AND account_id=@account AND delete_flag=0;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", characterId.Character.Value);
         command.Parameters.AddWithValue("@account", characterId.Account.Value);
         return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null;
@@ -90,12 +90,12 @@ internal sealed class SqliteCharacterDomainStoreSession : ICharacterDomainStoreS
             return staged;
         }
 
-        await using var command = await this.owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await this.owner.LeaseAsync("""
             SELECT town_id, area_id, pos_x, pos_y, direction
             FROM characters
             WHERE character_id = @character AND account_id = @account AND delete_flag = 0;
-            """;
+            """, cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", characterId.Character.Value);
         command.Parameters.AddWithValue("@account", characterId.Account.Value);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken)
@@ -135,13 +135,13 @@ internal sealed class SqliteCharacterDomainStoreSession : ICharacterDomainStoreS
         CharacterPositionState position,
         CancellationToken cancellationToken)
     {
-        await using var command = await this.owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await this.owner.LeaseAsync("""
             UPDATE characters
             SET town_id=@town, area_id=@area, pos_x=@x, pos_y=@y, direction=@direction, area_state=3,
                 last_inn_town_id=COALESCE(@inn, last_inn_town_id)
             WHERE character_id=@character AND account_id=@account AND delete_flag=0;
-            """;
+            """, cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@town", position.TownId);
         command.Parameters.AddWithValue("@inn", this.innTowns.TryGetValue(characterId, out var inn) ? inn : DBNull.Value);
         command.Parameters.AddWithValue("@area", position.AreaId);

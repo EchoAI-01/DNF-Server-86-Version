@@ -29,8 +29,6 @@ public sealed class QuestInventoryEventTests
     private static int Trigger(LearningFixture f, int quest = 2001, int character = 71) =>
         f.Scalar($"SELECT trigger_value FROM character_active_quests WHERE character_id={character} AND quest_id={quest}");
     private static int Notifications(LearningFixture f) => f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='quest.progress-changed'");
-    private static async Task Drain(LearningFixture f) =>
-        await f.Services.GetRequiredService<DomainEventDispatcher>().DrainOnceAsync("quest.inventory");
     private static async Task Write(LearningFixture f, Func<IItemDomainStoreSession, ValueTask> write, bool commit = true)
     {
         await TestGameplay.RunAsync(f.Services, async () =>
@@ -53,25 +51,21 @@ public sealed class QuestInventoryEventTests
         await f.SeedAsync();
         f.Sql("INSERT INTO character_active_quests VALUES(71,0,2001,10),(71,1,2002,99)");
         await Write(f, items => Put(items, Bag, 121, 1000, 4));
-        await Drain(f);
         Assert.Equal(6, Trigger(f));
         Assert.Equal(99, Trigger(f, 2002)); // Deliberately stale unrelated row must not be calibrated.
         await Write(f, items => Put(items, Bag, 121, 1000, 6));
-        await Drain(f);
         Assert.Equal(0, Trigger(f));
         await Write(f, async items => await items.DeleteItemAsync(
             await items.TakeAsync((await items.GetAsync(Bag, 121, default))!, 1, default), default));
-        await Drain(f);
         Assert.Equal(1, Trigger(f));
         Assert.Equal(3, Notifications(f));
         await Write(f, items => Put(items, Bag, 122, 3000, 2));
-        await Drain(f);
         Assert.Equal(99, Trigger(f, 2002));
         Assert.Equal(3, Notifications(f));
     }
 
     [Fact]
-    public async Task Multiple_changed_ids_are_not_lost_and_same_item_moves_or_replays_do_not_notify()
+    public async Task Multiple_changed_ids_are_not_lost_and_same_item_moves_do_not_notify()
     {
         var content = Content();
         content.Others.Add(content.Quest with { QuestId = 2002, SeekingItems = [new(2000, 2)] });
@@ -85,9 +79,7 @@ public sealed class QuestInventoryEventTests
             var current = (await items.GetAsync(Bag, 121, default))!;
             await items.UpdateAsync(current, x => x with { Count = 11 }, default);
         });
-        Assert.Equal(2, f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='inventory.contents-changed'"));
-        Assert.Equal(2, f.Scalar("SELECT COUNT(DISTINCT j.value) FROM domain_events e, json_each(e.payload_json,'$.ChangedItemIds') j WHERE e.event_type='inventory.contents-changed'"));
-        await Drain(f);
+        Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='inventory.contents-changed'"));
         Assert.Equal(0, Trigger(f));
         Assert.Equal(0, Trigger(f, 2002));
         var before = Notifications(f);
@@ -96,9 +88,6 @@ public sealed class QuestInventoryEventTests
             var item = await items.TakeAsync((await items.GetAsync(Bag, 121, default))!, null, default);
             await items.PutAsync(Bag, 123, item, default);
         });
-        await Drain(f);
-        f.Sql("UPDATE domain_event_deliveries SET state=0 WHERE subscriber_id='quest.inventory'");
-        await Drain(f);
         Assert.Equal(before, Notifications(f));
         Assert.Equal(11, f.Scalar("SELECT count FROM item_slots WHERE owner_id=71 AND slot_index=123"));
     }
@@ -112,7 +101,6 @@ public sealed class QuestInventoryEventTests
         await f.SeedAsync();
         f.Sql("INSERT INTO characters(character_id,account_id,slot_index,name,job,level) VALUES(73,1,1,'same account',12,85); INSERT INTO character_active_quests VALUES(71,0,2001,10),(72,0,2001,10),(73,0,2001,10)");
         await Write(f, items => Put(items, ContainerId.ForAccount(new(1), InventoryContainerType.SharedMaterial), 0, 3034, 10));
-        await Drain(f);
         Assert.Equal(0, Trigger(f));
         Assert.Equal(0, Trigger(f, character: 73));
         Assert.Equal(10, Trigger(f, character: 72));
@@ -120,70 +108,56 @@ public sealed class QuestInventoryEventTests
     }
 
     [Fact]
-    public async Task Rollback_produces_no_fact_restart_recovers_queued_changes_and_settled_quests_stay_removed()
+    public async Task Rollback_follows_up_nothing_and_settled_quests_stay_removed()
     {
         var content = Content();
         await using var f = new LearningFixture(configure: s => s.AddSingleton<IQuestContentRuleService>(content));
         await f.SeedAsync();
         f.Sql("INSERT INTO character_active_quests VALUES(71,0,2001,10)");
         await Write(f, items => Put(items, Bag, 121, 1000, 10), commit: false);
+        Assert.Equal(10, Trigger(f));
         Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM domain_events"));
         await Write(f, items => Put(items, Bag, 121, 1000, 10));
-        await using var restarted = new LearningFixture(existing: f.Path, configure: s => s.AddSingleton<IQuestContentRuleService>(content));
-        await Drain(restarted);
         Assert.Equal(0, Trigger(f));
         f.Sql("DELETE FROM character_active_quests WHERE character_id=71; INSERT INTO character_invisible_flags(character_id,slot_index,flag_value) VALUES(71,2001,1)");
-        await Write(restarted, async items => await items.DeleteItemAsync(
+        await Write(f, async items => await items.DeleteItemAsync(
             await items.TakeAsync((await items.GetAsync(Bag, 121, default))!, null, default), default));
-        await Drain(restarted);
         Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM character_active_quests"));
         Assert.Equal(1, Notifications(f));
     }
 
     [Fact]
-    public async Task Failed_consumption_rolls_back_progress_and_retries_with_a_single_notification()
+    public async Task A_failing_follow_up_keeps_the_item_change_and_drops_its_progress_until_the_next_change()
     {
-        var clock = new AdvanceableTimeProvider(DateTimeOffset.UtcNow);
-        await using var f = new LearningFixture(configure: s =>
-        {
-            s.AddSingleton<IQuestContentRuleService>(Content());
-            s.AddSingleton<TimeProvider>(clock);
-        });
+        await using var f = new LearningFixture(configure: s => s.AddSingleton<IQuestContentRuleService>(Content()));
         await f.SeedAsync();
         f.Sql("INSERT INTO character_active_quests VALUES(71,0,2001,10)");
-        await Write(f, items => Put(items, Bag, 121, 1000, 10));
         f.Sql("CREATE TRIGGER fail_inventory_quest BEFORE UPDATE ON character_active_quests BEGIN SELECT RAISE(ABORT,'test failure'); END;");
-        await Drain(f);
+        await Write(f, items => Put(items, Bag, 121, 1000, 6));
+        Assert.Equal(6, f.Scalar("SELECT count FROM item_slots WHERE owner_id=71 AND slot_index=121"));
         Assert.Equal(10, Trigger(f));
         Assert.Equal(0, Notifications(f));
-        Assert.Equal(1, f.Scalar("SELECT attempt_count FROM domain_event_deliveries WHERE subscriber_id='quest.inventory'"));
         f.Sql("DROP TRIGGER fail_inventory_quest");
-        clock.Advance(TimeSpan.FromMinutes(1));
-        await Drain(f);
+        // Progress is derived from what is held, so the next relevant change brings it back.
+        await Write(f, items => Put(items, Bag, 122, 1000, 4));
         Assert.Equal(0, Trigger(f));
         Assert.Equal(1, Notifications(f));
     }
 
     [Fact]
-    public async Task Legacy_payload_without_item_ids_uses_full_material_check_while_warehouse_changes_are_ignored()
+    public async Task A_fact_without_item_ids_checks_every_material_while_warehouse_changes_are_ignored()
     {
         await using var f = new LearningFixture(configure: s => s.AddSingleton<IQuestContentRuleService>(Content()));
         await f.SeedAsync();
         f.Sql("INSERT INTO character_active_quests VALUES(71,0,2001,99)");
         await Write(f, items => Put(items, ContainerId.ForCharacter(new(71), InventoryContainerType.PersonalCargo), 0, 1000, 10));
-        await Drain(f);
         Assert.Equal(99, Trigger(f));
         await TestGameplay.RunAsync(f.Services, async () =>
         {
-            await using (var tx = f.Scope.Begin())
-            {
-                await f.Services.GetRequiredService<IEventService>().EnqueueAsync(new InventoryContentsChanged(Bag));
-                await tx.CommitAsync(default);
-            }
+            await using var tx = f.Scope.Begin();
+            f.Services.GetRequiredService<DomainEventFollowUps>().Follow(new InventoryContentsChanged(Bag));
+            await tx.CommitAsync(default);
         });
-        // Reproduce the old persisted JSON contract, not just a new payload with an empty array.
-        f.Sql("UPDATE domain_events SET payload_json=json_remove(payload_json,'$.ChangedItemIds') WHERE event_type='inventory.contents-changed'");
-        await Drain(f);
         Assert.Equal(10, Trigger(f));
         Assert.Equal(1, Notifications(f));
     }
@@ -208,7 +182,6 @@ public sealed class QuestInventoryEventTests
             Assert.Equal(10, f.Count(1000));
         });
         var dispatcher = f.Services.GetRequiredService<DomainEventDispatcher>();
-        await dispatcher.DrainOnceAsync("quest.inventory");
         await dispatcher.DrainOnceAsync("quest.progress-notification");
         var registrations = f.Services.GetServices<ServerMessageEncoderRegistration>();
         var frames = f.Sender.Messages.SelectMany(message =>
@@ -246,8 +219,7 @@ public sealed class QuestInventoryEventTests
                 await tx.CommitAsync(default);
             }
         });
-        Assert.Equal(10, f.Scalar("SELECT trigger_value FROM character_active_quests WHERE character_id=71"));
-        await f.Services.GetRequiredService<DomainEventDispatcher>().DrainOnceAsync();
+        // Followed up right after the commit, in the same job.
         Assert.Equal(0, f.Scalar("SELECT trigger_value FROM character_active_quests WHERE character_id=71"));
         Assert.Equal(1, f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='quest.progress-changed'"));
     }

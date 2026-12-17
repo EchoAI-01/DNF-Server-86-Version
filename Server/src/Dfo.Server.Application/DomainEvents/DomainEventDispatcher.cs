@@ -20,7 +20,10 @@ internal sealed class DomainEventWakeups(DomainEventRegistry registry)
             AllowSynchronousContinuations = false
         }), StringComparer.Ordinal);
     public ChannelReader<byte> Reader(string subscriberId) => channels[subscriberId].Reader;
-    public void WakeAll() { foreach (var channel in channels.Values) channel.Writer.TryWrite(0); }
+    public void Wake(IEnumerable<string> subscriberIds)
+    {
+        foreach (var id in subscriberIds) channels[id].Writer.TryWrite(0);
+    }
 }
 
 /// <summary>Each subscriber ID is serial; retries can be overtaken by later due facts.</summary>
@@ -155,6 +158,9 @@ internal sealed class DomainEventDispatcher(DomainEventRegistry registry, IServi
             try
             {
                 while (reader.TryRead(out _)) { }
+                // A wake comes when the publisher's use case commits, and the deliveries this loop just
+                // consumed were committed the same way; both may not be readable here yet.
+                await Persistence.WaitCommittedAsync(stoppingToken).ConfigureAwait(false);
                 if (await DrainOnceAsync(subscriberId, stoppingToken).ConfigureAwait(false) != 0)
                 {
                     await Task.Yield();

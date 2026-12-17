@@ -206,12 +206,36 @@ public sealed record CharacterEntryStorageRecord(
     CharacterProgressionStorageRecord Progression,
     CharacterFeatureStorageRecord Features);
 
+/// <summary>The stored rows a character's public state is made from, and nothing else.</summary>
+public sealed record CharacterPublicStorageRecord(
+    AccountId AccountId,
+    CharacterId CharacterId,
+    CharacterProfileStorageRecord Profile,
+    IReadOnlyList<(int SlotIndex, byte Value)> QuestClearFlags);
+
 public interface ICharacterEntryStateRepository
 {
     ValueTask<CharacterEntryStorageRecord> LoadAsync(
         AccountId accountId,
         CharacterId characterId,
         CancellationToken cancellationToken, DateTimeOffset? premiumAt = null);
+
+    /// <summary>The stored progress counters the loaded profile would carry, without loading the rest of it.</summary>
+    async ValueTask<(int Progress1, int Progress2)> ReadRosterProgressAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var stats = (await LoadAsync(accountId, characterId, cancellationToken).ConfigureAwait(false)).Profile.DerivedStats;
+        return (stats.Progress1, stats.Progress2);
+    }
+
+    /// <summary>The stored rows <see cref="ICharacterEntryStateDomainService.LoadPublicAsync"/> needs,
+    /// read and refused exactly as <see cref="LoadAsync"/> reads and refuses them.</summary>
+    async ValueTask<CharacterPublicStorageRecord> LoadPublicAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var storage = await LoadAsync(accountId, characterId, cancellationToken).ConfigureAwait(false);
+        return new(storage.AccountId, storage.CharacterId, storage.Profile, storage.Quest.ClearFlags);
+    }
 }
 
 public interface ICharacterProfileEntryProjection
@@ -243,4 +267,30 @@ public interface ICharacterEntryStateDomainService
         AccountId accountId,
         CharacterId characterId,
         CancellationToken cancellationToken, DateTimeOffset? premiumAt = null);
+
+    /// <summary>The two progress counters the in-game roster shows for a character on the account.</summary>
+    /// <remarks>
+    /// The roster in a character's view lists every character on the account. These two counters
+    /// were all it took from the others, and loading each one's whole entry for them made every view
+    /// cost as many entry loads as the account has characters.
+    /// </remarks>
+    async ValueTask<(int Progress1, int Progress2)> ReadRosterProgressAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var stats = (await LoadAsync(accountId, characterId, cancellationToken).ConfigureAwait(false)).Public.DerivedStats;
+        return (stats.Progress1, stats.Progress2);
+    }
+
+    /// <summary>What others are shown of the character, equal to the same parts of <see cref="LoadAsync"/>.</summary>
+    /// <remarks>
+    /// Everyone in a town is drawn for each character arriving there, and drawing one takes only its
+    /// public state and pets. Loading its whole entry for that -- skills, quests, mail, daily
+    /// challenges -- was most of what an arrival cost.
+    /// </remarks>
+    async ValueTask<CharacterPublicView> LoadPublicAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var entry = await LoadAsync(accountId, characterId, cancellationToken).ConfigureAwait(false);
+        return new(entry.Public, entry.Features.Pets);
+    }
 }

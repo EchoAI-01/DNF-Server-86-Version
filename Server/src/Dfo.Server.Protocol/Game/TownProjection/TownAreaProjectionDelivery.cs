@@ -20,21 +20,13 @@ namespace Dfo.Server.Protocol.Game.TownProjection;
 /// <summary>One selected character asking the area service to enter its current town location.</summary>
 public sealed record TownAreaEntry(
     SelectedSessionIdentity Session,
-    SelectCharacterResult Runtime,
+    TownReturnView Runtime,
     Dfo.Server.Data.Characters.CharacterPositionState Position,
     bool ProjectWeaknessBeforeTown = false);
 
 internal sealed record TownAreaAdmission(
     TownAreaEntry Entry,
     TownAreaMembershipChange Change,
-    PartyDirectoryScope? PreviousScope);
-
-/// <summary>A committed departure whose roster and party projections are still pending.</summary>
-public sealed record TownAreaDeparture(
-    SelectedSessionIdentity Session,
-    TownAreaMembershipChange Change,
-    TownAreaKey PreviousArea,
-    bool SharedTownPresence,
     PartyDirectoryScope? PreviousScope);
 
 /// <summary>The area boundary that commits town membership changes and projects their latest state.</summary>

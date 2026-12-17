@@ -32,13 +32,18 @@ internal abstract class GameMessageEncoder<TMessage>(GameMessageClass messageCla
     : ServerMessageEncoder<TMessage>
     where TMessage : class, IGameServerMessage
 {
-    protected sealed override IReadOnlyList<byte[]> EncodeMessage(TMessage message) =>
-        [.. EncodePayloads(message).Select(payload => GameServerFrameEncoder.Encode(
-            (byte)messageClass,
-            payload.Type,
-            payload.Body.Span,
-            payload.Checksum,
-            payload.Reserved))];
+    protected sealed override IReadOnlyList<byte[]> EncodeMessage(TMessage message)
+    {
+        var payloads = EncodePayloads(message);
+        var frames = new byte[payloads.Count][];
+        for (var index = 0; index < frames.Length; index++)
+        {
+            var payload = payloads[index];
+            frames[index] = GameServerFrameEncoder.Encode(
+                (byte)messageClass, payload.Type, payload.Body.Span, payload.Checksum, payload.Reserved);
+        }
+        return frames;
+    }
 
     protected abstract IReadOnlyList<GameMessagePayload> EncodePayloads(TMessage message);
 

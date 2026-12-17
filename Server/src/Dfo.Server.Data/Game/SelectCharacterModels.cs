@@ -55,6 +55,10 @@ public sealed record SelectCharacterResult(
     public IReadOnlyList<NpcFavorSnapshotEntry> NpcFavor { get; init; } = [];
     public IReadOnlyList<MercenaryRosterEntry> Mercenaries { get; init; } = [];
     public IReadOnlyList<AccountCompatibilityEntryState>? PurchaseRestrictions { get; init; }
+
+    /// <summary>The selected character as others draw it, at the spawn this view carries.</summary>
+    public TownParticipantEntryState ToParticipant() =>
+        TownParticipantEntryState.Of(Character, CharacterEntry, CharacterInventory, World.Channel.Spawn);
 }
 
 public sealed record SelectCharacterQuestSynchronization(

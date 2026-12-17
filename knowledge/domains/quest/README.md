@@ -128,7 +128,7 @@ PVF `[grade]` 映射为 `QuestGrade`（`QuestContent.cs`），服务端按分类
 | `QuestEnemyDefeated` | 地下城服务端确认并占用的死亡事务 | 统一读取 `QuestDefinition.KillObjectives`（单次遍历所有通道）：普通四字段 `[副本, 难度, 怪物选择器, 数量]`（最低难度）、区域五字段 `[-2, 世界地图ID, 难度, 怪物选择器, 数量]`（最低难度）、`hunt enemy` 五字段 `[副本, 难度, 对象编号, 对象类型, 数量]`（精确难度）；怪物选择器 `-1/-2/-3` 分别对应普通/精英/Boss。同次击杀合并为一次 `NOTI-0x023F`。 |
 | `QuestDungeonCleared` | Boss 房最终 Boss 确认死亡 | 匹配已解析的 subtype 6 `condition under clear`；不含队伍证据，不处理 subtype 5，不由后到 `BOSS_DIE_CHECK` 触发。 |
 | `DungeonMapCleared` | 异步 Reliable Outbox（普通房首清或塔层首清，随死亡事务入队） | 冻结 `RunId`、副本/难度/地图 ID、清房时间与参与者；跳过清房后才接取的任务；推进 `clear map`（单值/双值首项为目标地图，如觉醒 975 → 地图 30030）与 subtype 5 通关（副本/难度/1–4 最少人数），以及镜像任务；提交后发 `NOTI-0x023F`。 |
-| `InventoryContentsChanged` | 异步 Reliable Outbox（角色 `Main` 与账号 `SharedMaterial` 容器持久化变更） | 筛选 `SeekingItems` 与变化物品 ID 相交的已接任务（共享材料检查该账号全部角色），按持久化库存与金币重算 `trigger`；材料移走或丢弃可令 `trigger` 从 0 回退；无实际变化不写库不发包，有变化发 `NOTI-0x023F`。 |
+| `InventoryContentsChanged` | 提交后跟进（`DomainEventFollowUps`，同一作业内独立事务，失败丢弃不重试；见 [运行时规范 §3](../../architecture/runtime-and-clock.md)）；角色 `Main` 与账号 `SharedMaterial` 容器持久化变更 | 筛选 `SeekingItems` 与变化物品 ID 相交的已接任务（共享材料检查该账号全部角色），按持久化库存与金币重算 `trigger`；材料移走或丢弃可令 `trigger` 从 0 回退；无实际变化不写库不发包，有变化发 `NOTI-0x023F`。 |
 | `QuestHoldingsChanged` | 拾取、击杀直发任务物、起始物品、交任务奖励、NPC 购买、丢弃同步校准 | 同事务按当前持有量重算 `seeking`，有变化发 `NOTI-0x023F`（与异步路径幂等去重）。 |
 | `QuestCleared` | 任务正式交付事务成功 | 重算仍未完成的 `clear quest` 依赖及奖励引起的持有量变化；在 `CMD 0x0022` 回复后若有其他任务变化，追加一次 `NOTI-0x023F`。 |
 

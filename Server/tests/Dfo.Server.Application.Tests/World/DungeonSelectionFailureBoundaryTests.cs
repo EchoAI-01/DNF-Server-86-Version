@@ -35,7 +35,7 @@ public sealed partial class BossTowerDomainServiceTests
         {
             probe.Configure(services);
             services.AddSingleton<ISelectedCharacterCurrentViewDomainService>(p => new SelectionFailureProbe.CompleteView(p));
-            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => ValueTask.FromResult((SelectCharacterResult)args![0]!)));
+            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => args![0] is Dfo.Server.Data.World.DungeonEntryView view ? ValueTask.FromResult(view) : ValueTask.FromResult((SelectCharacterResult)args[0]!)));
             services.AddSingleton<IDungeonVisitDomainService>(TownMovementProtocolCommandFlowTests.Proxy<IDungeonVisitDomainService>.Create((name, _) => name == "DefersSelectionState" ? true : throw new NotSupportedException(name)));
         });
         SelectedSessionIdentity peer = null!;

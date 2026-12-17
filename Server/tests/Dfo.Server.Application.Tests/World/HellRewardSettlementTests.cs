@@ -31,7 +31,8 @@ public sealed class HellRewardSettlementTests
             { HellGroups = [new(136, [1, 2], [reward])] };
             var service = Start(seed);
             // Published state cannot be mutated through the seed arrays or query arrays.
-            ((ushort[])service.Find(Character)!.CurrentCellState!.HellGroups[0].ActorSequences)[0] = 999;
+            Assert.Throws<NotSupportedException>(() =>
+                ((IList<ushort>)service.Find(Character)!.CurrentCellState!.HellGroups[0].ActorSequences)[0] = 999);
             var firstClaim = service.TryClaimActorDeath(Character, (ushort)first)!;
             Assert.NotNull(firstClaim);
             var firstChange = service.CommitActorDeathChange(firstClaim)!;

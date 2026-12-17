@@ -14,9 +14,9 @@ namespace Dfo.Server.Protocol.Game.TownProjection;
 /// <remarks>
 /// Only when the frames after the completion marker are sent and publication planned a town presence. Each part
 /// goes out only while the session is still in the world: the newcomer's own town frames, the parties it observes,
-/// then the town peers' arrival notice with the exact-recipient retry and the refresh of the parties those peers
-/// observe. The party refreshes use the projection helpers over the coordinator's projections, so they register at
-/// once like everything else here.
+/// then the town peers' arrival notice with the exact-recipient retry. A session leaves its party when it ends, so a
+/// newcomer leads no party and the peers' directories are unchanged by its login. The party refresh uses the
+/// projection helpers over the coordinator's projections, so it registers at once like everything else here.
 /// </remarks>
 internal sealed class TownPresenceEntryParticipant(ISelectedSessionDomainService sessions, ITownAreaDomainService townAreas,
     IPartyProjectionStateDomainService projectionState, IPartyService parties) : ISessionEntryParticipant
@@ -45,10 +45,7 @@ internal sealed class TownPresenceEntryParticipant(ISelectedSessionDomainService
         await PartyTownProjection.PartyTownRefreshObservedPartiesAsync(townAreas, projections, projectionState, parties, [session],
             cancellationToken).ConfigureAwait(false);
         if (!sessions.IsInWorld(session)) return;
-        var registered = await PartyExactNotificationDelivery.PublishWithRetryAsync(projections, publication.Audience,
+        await PartyExactNotificationDelivery.PublishWithRetryAsync(projections, publication.Audience,
             new TownParticipantPublished(publication.State), cancellationToken).ConfigureAwait(false);
-        if (!registered.Registered.IsEmpty)
-            await PartyTownProjection.PartyTownRefreshObservedPartiesAsync(townAreas, projections, projectionState, parties,
-                registered.Registered, cancellationToken).ConfigureAwait(false);
     }
 }

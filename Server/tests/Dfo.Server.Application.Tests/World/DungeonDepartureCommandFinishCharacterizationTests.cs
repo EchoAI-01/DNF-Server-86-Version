@@ -433,6 +433,15 @@ public sealed class DungeonDepartureCommandFinishCharacterizationTests
                 owner.BeforeFailure?.Invoke(provider);
                 throw new InvalidOperationException("Characterization: the entry delivery preparation failed.");
             }
+
+            public ValueTask<Dfo.Server.Data.World.DungeonEntryView> RefreshDungeonAsync(
+                Dfo.Server.Data.World.DungeonEntryView view, CancellationToken cancellationToken)
+            {
+                if (!owner.Armed) return inner.RefreshDungeonAsync(view, cancellationToken);
+                owner.Armed = false;
+                owner.BeforeFailure?.Invoke(provider);
+                throw new InvalidOperationException("Characterization: the entry delivery preparation failed.");
+            }
         }
     }
 

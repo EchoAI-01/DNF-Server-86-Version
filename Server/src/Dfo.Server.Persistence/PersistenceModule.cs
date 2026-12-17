@@ -87,8 +87,10 @@ public sealed class PersistenceModule : IServerModule
             : Path.Combine(AppContext.BaseDirectory, configuredDatabasePath);
         // The database first: it is what every table below reaches through, and it is what
         // puts the file in shape.
+        // Kept connections hold the file open between use cases, so they are the host's choice.
+        var keepConnections = bool.TryParse(configuration["Database:ResidentConnections"], out var resident) && resident;
         services.TryAddSingleton(provider => new SqliteDatabase(
-            databasePath, provider.GetRequiredService<IDomainTransactionAccessor>()));
+            databasePath, provider.GetRequiredService<IDomainTransactionAccessor>(), keepConnections));
         services.TryAddSingleton<Dfo.Server.Abstractions.Marriage.IMarriageProposalDomainStore, Dfo.Server.Persistence.Marriage.SqliteMarriageProposalDomainStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Characters.IMercenaryExpeditionDomainStore,
             Dfo.Server.Persistence.Characters.SqliteMercenaryExpeditionDomainStore>();
@@ -230,6 +232,8 @@ public sealed class PersistenceModule : IServerModule
             provider => new SqliteCharacterDailyCounterTable(provider.GetRequiredService<SqliteDatabase>()));
         services.TryAddSingleton<ICharacterEntryTable>(
             provider => new SqliteCharacterEntryTable(provider.GetRequiredService<SqliteDatabase>()));
+        services.TryAddSingleton<IStoredOwnerChanges>(
+            provider => new SqliteStoredOwnerChanges(provider.GetRequiredService<SqliteDatabase>()));
         services.TryAddSingleton<ICharacterHotkeyTable>(
             provider => new SqliteCharacterHotkeyTable(provider.GetRequiredService<SqliteDatabase>()));
         services.TryAddSingleton<ICharacterDimensionTable>(

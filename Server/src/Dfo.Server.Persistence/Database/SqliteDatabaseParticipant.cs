@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Transactions;
 using Microsoft.Data.Sqlite;
 
@@ -18,8 +19,17 @@ namespace Dfo.Server.Persistence.Database;
 /// Each kind of state contributes a <see cref="ISqliteStoreFacet"/>. Facets stage their own writes
 /// in their own vocabulary and are asked to flush during prepare; they never open a connection,
 /// begin a transaction, or commit.
+/// <para>
+/// On the gameplay executor, when the database keeps its connections, the participant does not own a
+/// connection or a transaction: it is one use of the <see cref="SqliteLedger"/>, a savepoint in the
+/// batch that commits many use cases at once. Its commit releases the savepoint; the batch reaches the
+/// disk later, or at once when <paramref name="transaction"/> requires durability.
+/// </para>
 /// </remarks>
-internal sealed class SqliteDatabaseParticipant(string connectionString, bool readOnly = false) : ITransactionParticipant, ITransactionFailureSource
+/// <param name="transaction">The use case this participant settles for; it says whether the outcome
+/// must reach the disk before the use case replies.</param>
+internal sealed class SqliteDatabaseParticipant(string connectionString, bool readOnly = false, IDomainTransaction? transaction = null)
+    : ITransactionParticipant, ITransactionFailureSource
 {
     public TransactionFailureFact? LastFailure { get; private set; }
     private InvalidOperationException Guard(string message, TransactionFailurePhase phase)
@@ -41,7 +51,15 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
 
     private SqliteConnection? connection;
 
+    /// <summary>The kept connection this use case took, when the database keeps them.</summary>
+    private SqliteResidentConnection? resident;
+
     private SqliteTransaction? pending;
+
+    /// <summary>The ledger this use case runs in on the executor, and its ticket there.</summary>
+    private SqliteLedger? ledger;
+
+    private long ticket;
 
     private bool prepared;
 
@@ -99,11 +117,68 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
         return command;
     }
 
+    /// <summary>
+    /// Like <see cref="CommandAsync"/>, carrying <paramref name="text"/>; on a kept connection the
+    /// statement stays compiled for the next use case. Disposing the lease hands it back.
+    /// </summary>
+    internal async ValueTask<SqliteStatementLease> LeaseAsync(string text, CancellationToken cancellationToken)
+    {
+        var link = await this.OpenAsync(cancellationToken).ConfigureAwait(false);
+        this.pending ??= link.BeginTransaction(deferred: true);
+        if (this.resident is { } kept) return new(this, text, kept.Rent(text, this.pending));
+        var command = link.CreateCommand();
+        command.CommandText = text;
+        command.Transaction = this.pending;
+        return new(this, text, command);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> on a lease of <paramref name="text"/>, or answers with what it
+    /// answered before for <paramref name="owner"/> while nothing it read has changed.
+    /// </summary>
+    /// <remarks>Only on the executor's ledger, which hears of every change; elsewhere it always
+    /// reads. The answer is shared with later reads, so whoever receives it must not change it; see
+    /// <see cref="SqliteOwnerCache"/>.</remarks>
+    internal async ValueTask<T> ReadAsync<T>(string text, SqliteOwner owner,
+        Func<SqliteCommand, CancellationToken, ValueTask<T>> read, CancellationToken cancellationToken)
+    {
+        await this.OpenAsync(cancellationToken).ConfigureAwait(false);
+        var cache = this.ledger?.Cache;
+        if (cache is not null && cache.TryGet<T>(text, owner, out var kept)) return kept;
+        var readAt = cache?.Now ?? 0;
+        T value;
+        await using (var lease = await this.LeaseAsync(text, cancellationToken).ConfigureAwait(false))
+            value = await read(lease.Command, cancellationToken).ConfigureAwait(false);
+        cache?.Keep(text, owner, readAt, value);
+        return value;
+    }
+
+    internal void Release(string text, SqliteCommand command)
+    {
+        if (this.resident is { } kept && ReferenceEquals(command.Connection, kept.Link)) kept.Return(text, command);
+        else command.Dispose();
+    }
+
     private async ValueTask<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
     {
         if (this.connection is not null)
         {
             return this.connection;
+        }
+
+        if (SqliteResidentConnections.For(connectionString) is { } kept)
+        {
+            if (GameplayJob.IsOnExecutor)
+            {
+                var shared = kept.Ledger;
+                this.ticket = shared.Enter(readOnly ? SqliteLedgerUse.ReadOnlyUseCase : SqliteLedgerUse.UseCase);
+                this.ledger = shared;
+                this.resident = shared.Connection;
+                this.pending = shared.Batch;
+                return this.connection = this.resident.Link;
+            }
+            this.resident = await kept.TakeAsync(readOnly, cancellationToken).ConfigureAwait(false);
+            return this.connection = this.resident.Link;
         }
 
         var link = new SqliteConnection(readOnly
@@ -181,6 +256,11 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
 
     private async ValueTask CompleteAsync(bool commit, CancellationToken cancellationToken)
     {
+        if (this.ledger is { } shared)
+        {
+            this.CompleteOnLedger(shared, commit);
+            return;
+        }
         Exception? operationFailure = null;
         var durableCommitted = false;
         try
@@ -207,7 +287,7 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
 
         try
         {
-            await this.SettleAsync().ConfigureAwait(false);
+            await this.SettleAsync(clean: operationFailure is null).ConfigureAwait(false);
         }
         catch (Exception cleanupFailure)
         {
@@ -222,9 +302,61 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             ExceptionDispatchInfo.Capture(operationFailure).Throw();
     }
 
+    /// <remarks>
+    /// Mirrors <see cref="CompleteAsync"/> with the savepoint in place of the transaction. The
+    /// ledger rolls a failed release back itself, so whatever happens the use is settled and the
+    /// connection stays the ledger's.
+    /// </remarks>
+    private void CompleteOnLedger(SqliteLedger shared, bool commit)
+    {
+        Exception? operationFailure = null;
+        var committed = false;
+        try
+        {
+            if (commit && !this.prepared && this.order.Any(facet => facet.HasStagedWork))
+            {
+                var refused = Guard("The database was committed before it was prepared, so it wrote nothing.", TransactionFailurePhase.FallibleCommit);
+                shared.Complete(this.ticket, commit: false, durable: false);
+                throw refused;
+            }
+            try { shared.Complete(this.ticket, commit, durable: commit && transaction?.IsDurableRequired == true); }
+            catch (SqliteException cause) when (commit)
+            { LastFailure = new(this, cause, TransactionFailurePhase.FallibleCommit, TransactionFailureKind.KnownStorage); throw; }
+            committed = commit;
+        }
+        catch (Exception failure)
+        {
+            operationFailure = failure;
+        }
+
+        List<Exception> failures = [];
+        this.pending = null;
+        this.prepared = false;
+        this.connection = null;
+        this.resident = null;
+        this.ledger = null;
+        foreach (var facet in this.order)
+        {
+            try { facet.Discard(); }
+            catch (Exception failure) { failures.Add(failure); }
+        }
+        if (failures.Count != 0)
+        {
+            var cleanupFailure = new AggregateException("Database settlement cleanup failed.", failures);
+            throw new TransactionOutcomeUncertainException(
+                committed
+                    ? TransactionUncertaintyReason.PostDurableCleanupFailure
+                    : TransactionUncertaintyReason.SettlementCleanupFailure,
+                "The database settlement could not release all of its resources reliably.",
+                operationFailure is null ? cleanupFailure : new AggregateException(operationFailure, cleanupFailure));
+        }
+        if (operationFailure is not null)
+            ExceptionDispatchInfo.Capture(operationFailure).Throw();
+    }
+
     // Try every cleanup even if one fails, and preserve every cause. In particular, a facet's
     // Discard must never hide the earlier commit/rollback or transaction disposal failure.
-    private async ValueTask SettleAsync()
+    private async ValueTask SettleAsync(bool clean)
     {
         List<Exception> failures = [];
         var transaction = this.pending;
@@ -241,8 +373,18 @@ internal sealed class SqliteDatabaseParticipant(string connectionString, bool re
             catch (Exception failure) { failures.Add(failure); }
         }
         var link = this.connection;
+        var kept = this.resident;
         this.connection = null;
-        if (link is not null)
+        this.resident = null;
+        // A kept connection goes back only from a settlement that went entirely as asked; after
+        // anything else nobody can say what state it was left in.
+        if (kept is not null && clean && failures.Count == 0
+            && SqliteResidentConnections.For(connectionString) is { } owner)
+        {
+            try { await owner.ReturnAsync(kept).ConfigureAwait(false); }
+            catch (Exception failure) { failures.Add(failure); }
+        }
+        else if (link is not null)
         {
             try { await link.DisposeAsync().ConfigureAwait(false); }
             catch (Exception failure) { failures.Add(failure); }
@@ -273,4 +415,16 @@ internal interface ISqliteStoreFacet
 
     /// <summary>Lets go of the staged writes, whatever became of them.</summary>
     void Discard();
+}
+
+/// <summary>A command from <see cref="SqliteDatabaseParticipant.LeaseAsync"/>; disposing it hands the command back.</summary>
+internal readonly struct SqliteStatementLease(SqliteDatabaseParticipant owner, string text, SqliteCommand command) : IAsyncDisposable
+{
+    public SqliteCommand Command => command;
+
+    public ValueTask DisposeAsync()
+    {
+        owner.Release(text, command);
+        return ValueTask.CompletedTask;
+    }
 }

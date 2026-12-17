@@ -89,6 +89,7 @@ internal sealed class DomainEventRegistry
             ? item : throw new InvalidDataException($"Unknown subscription '{subscriberId}' for '{type.Name}'.");
     public RuntimeSubscriberRegistration[] RuntimeFor(Type type) => runtime.TryGetValue(type, out var items)
         ? items : throw new InvalidOperationException($"Runtime event '{type.Name}' has no registered subscriber.");
+    public RuntimeSubscriberRegistration[] RuntimeOrNone(Type type) => runtime.TryGetValue(type, out var items) ? items : [];
 
     private static void ValidatePayloadType(Type type)
     {

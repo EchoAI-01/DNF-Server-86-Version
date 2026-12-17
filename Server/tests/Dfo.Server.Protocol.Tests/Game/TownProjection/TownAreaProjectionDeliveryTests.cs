@@ -108,7 +108,7 @@ public sealed class TownAreaProjectionDeliveryTests
                 positions.Begin(actor, new(2, 12, 100, 200, 5), 100);
                 ((ITownAreaDomainService)areas).Enter(Member(actor, new(11, 2, 12), 100));
             }
-            var delivery = global::Dfo.Server.Testing.ProtocolAlgorithmFixture.Create<global::Dfo.Server.Protocol.Game.TownProjection.TownAreaProjectionDelivery>(areas, sessions, views, new RecordingNotificationBus(), new NoopPartyProjection(), outbound.Game, SharedTownMovementDomainService.Instance);
+            var delivery = global::Dfo.Server.Testing.ProtocolAlgorithmFixture.Create<global::Dfo.Server.Protocol.Game.TownProjection.TownAreaProjectionDelivery>(areas, sessions, views, new RecordingNotificationBus(), new RecordingPartyProjection(), outbound.Game, SharedTownMovementDomainService.Instance);
             var room = new MarriageChurchRoom(7, Guid.NewGuid(), 11, 2, 12, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5));
             var church = new MarriageChurchSnapshot(room, groom.CharacterId, [1], [2], new(2, 12, 670, 330));
             var ceremony = new MarriageCeremony(room.CeremonyId, Guid.NewGuid(), bride, groom, 1, 0,
@@ -195,7 +195,7 @@ public sealed class TownAreaProjectionDeliveryTests
                 ((ITownAreaDomainService)areas).Enter(Member(session, new(11, 3, 6), 100));
             }
             var notifications = new RecordingNotificationBus(); var sender = new RecordingSender();
-            var projection = global::Dfo.Server.Testing.ProtocolAlgorithmFixture.Create<global::Dfo.Server.Protocol.Game.TownProjection.TownAreaProjectionDelivery>(areas, sessions, views, notifications, new NoopPartyProjection(), sender, SharedTownMovementDomainService.Instance);
+            var projection = global::Dfo.Server.Testing.ProtocolAlgorithmFixture.Create<global::Dfo.Server.Protocol.Game.TownProjection.TownAreaProjectionDelivery>(areas, sessions, views, notifications, new RecordingPartyProjection(), sender, SharedTownMovementDomainService.Instance);
             var room = new MarriageChurchRoom(7, Guid.NewGuid(), 11, 2, 12, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5));
             var handler = MarriageChurchTestDriver.Create(sessions, sender, positions, areas, views, notifications, room);
             foreach (var session in new[] { first, second })
@@ -242,12 +242,13 @@ public sealed class TownAreaProjectionDeliveryTests
             AwayFrom(areas, returning, key);
             var notifications = new RecordingNotificationBus();
             var sender = new RecordingSender();
-            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, notifications, new NoopPartyProjection(), sender, SharedTownMovementDomainService.Instance);
+            var parties = new RecordingPartyProjection();
+            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, notifications, parties, sender, SharedTownMovementDomainService.Instance);
 
             Assert.Equal(1, await delivery.EnterAsync(
                 [new TownAreaEntry(
                     returning,
-                    returningResult,
+                    TownReturnView.From(returningResult),
                     new CharacterPositionState(3, 6, 100, 200, 1))],
                 CancellationToken.None));
             var frames = Assert.Single(sender.Deliveries).Delivery.RequiredDirectMessages;
@@ -267,8 +268,24 @@ public sealed class TownAreaProjectionDeliveryTests
             var arrival = Assert.IsType<TownParticipantPublished>(publication.Notification);
             Assert.Equal(returning.CharacterId, arrival.State.Newcomer.Character.Identity.CharacterId);
             Assert.Equal(dungeonIdentity with { UserState = 0 }, arrival.State.Newcomer.Public.Identity);
-            Assert.Equal(existing.CharacterId,
-                Assert.Single(arrival.State.ExistingCharacters).Character.Identity.CharacterId);
+            Assert.Equal(TownArrivalKind.DungeonReturn, arrival.Kind);
+            Assert.Empty(arrival.State.ExistingCharacters);
+            Assert.Equal([returning], parties.Observed);
+            Assert.Equal([returning], parties.Moved);
+            Assert.Equal([returning.WireUserId, existing.WireUserId],
+                Assert.Single(frames.OfType<AreaUsersNotification>()).Users.Select(value => value.WireUserId));
+            var messages = await new TownParticipantPublishedHandler(
+                TownPresenceNotificationTests.NoStreetAssaultFlags(), TestRequired.DisabledPublicUpgrade)
+                .ComposeAsync(new NotificationRecipient(existing.CharacterId, existing.ConnectionId),
+                    arrival, CancellationToken.None);
+            Assert.Collection(messages,
+                message => Assert.IsType<CurrentUserStateMessage>(message),
+                message => Assert.IsType<TownReadyStateMessage>(message),
+                message => Assert.IsType<UserVisibilityMessage>(message),
+                message => Assert.Equal(returning.WireUserId,
+                    Assert.IsType<Dfo.Server.Protocol.Game.DungeonSelection.UserAreaNotification>(message).WireUserId),
+                message => Assert.Equal(returningResult.CharacterEntry.Public.Condition.MoodValue,
+                    Assert.IsType<CurrentUserStateMessage>(message).Public.Condition.MoodValue));
             Assert.Equal(
                 [returning.CharacterId, existing.CharacterId],
                 ((ITownAreaDomainService)areas).Find(key)!.Members
@@ -310,12 +327,12 @@ public sealed class TownAreaProjectionDeliveryTests
             AwayFrom(areas, returning, key);
             var notifications = new RecordingNotificationBus();
             var sender = new RecordingSender();
-            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, notifications, new NoopPartyProjection(), sender, new SharedTownMovement());
+            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, notifications, new RecordingPartyProjection(), sender, new SharedTownMovement());
 
             Assert.Equal(1, await delivery.EnterAsync(
                 [new TownAreaEntry(
                     returning,
-                    returningResult,
+                    TownReturnView.From(returningResult),
                     new CharacterPositionState(3, 6, 100, 200, 1))],
                 CancellationToken.None));
             var frames = Assert.Single(sender.Deliveries).Delivery.RequiredDirectMessages;
@@ -355,14 +372,28 @@ public sealed class TownAreaProjectionDeliveryTests
             AwayFrom(areas, first, key);
             AwayFrom(areas, second, key);
             var sender = new RecordingSender();
-            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, new RecordingNotificationBus(), new NoopPartyProjection(), sender, SharedTownMovementDomainService.Instance);
+            var notifications = new RecordingNotificationBus();
+            var parties = new RecordingPartyProjection
+            {
+                BeforePartyUpdate = () => Assert.Equal(2,
+                    notifications.Publications.Count(p => p.Notification is TownParticipantPublished)),
+            };
+            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews,
+                notifications, parties, sender, SharedTownMovementDomainService.Instance);
             Assert.Equal(2, await delivery.EnterAsync(
                 [new TownAreaEntry(
-                     first, firstResult, new CharacterPositionState(3, 6, 100, 200, 1)),
+                     first, TownReturnView.From(firstResult), new CharacterPositionState(3, 6, 100, 200, 1)),
                  new TownAreaEntry(
-                     second, secondResult, new CharacterPositionState(3, 6, 200, 200, 1))],
+                     second, TownReturnView.From(secondResult), new CharacterPositionState(3, 6, 200, 200, 1))],
                 CancellationToken.None));
 
+            Assert.Equal([first, second], parties.Observed);
+            Assert.Equal([first, second], parties.Moved);
+            var arrivals = notifications.Publications.Where(p => p.Notification is TownParticipantPublished).ToArray();
+            Assert.All(arrivals, p => Assert.Equal([existing],
+                Assert.IsType<NotificationAudience.TheseSessions>(p.Audience).Sessions));
+            Assert.Equal([first.CharacterId, second.CharacterId],
+                arrivals.Select(p => ((TownParticipantPublished)p.Notification).State.Newcomer.Character.Identity.CharacterId));
             var firstFrames = sender.Deliveries
                 .Single(value => value.ConnectionId == first.ConnectionId)
                 .Delivery.RequiredDirectMessages;
@@ -401,7 +432,7 @@ public sealed class TownAreaProjectionDeliveryTests
             var oldSnapshot = store.Enter(Member(first, key, 100)).CurrentArea!;
             store.Enter(Member(second, key, 200));
             var notifications = new RecordingNotificationBus();
-            var delivery = global::Dfo.Server.Testing.ProtocolAlgorithmFixture.Create<global::Dfo.Server.Protocol.Game.TownProjection.TownAreaProjectionDelivery>(areas, sessions, currentViews, notifications, new NoopPartyProjection(), new RecordingSender(), SharedTownMovementDomainService.Instance);
+            var delivery = global::Dfo.Server.Testing.ProtocolAlgorithmFixture.Create<global::Dfo.Server.Protocol.Game.TownProjection.TownAreaProjectionDelivery>(areas, sessions, currentViews, notifications, new RecordingPartyProjection(), new RecordingSender(), SharedTownMovementDomainService.Instance);
 
             await delivery.PublishRosterAsync(oldSnapshot, CancellationToken.None);
 
@@ -437,12 +468,12 @@ public sealed class TownAreaProjectionDeliveryTests
             var store = (ITownAreaDomainService)areas;
             var key = new TownAreaKey(11, 3, 6);
             store.Enter(Member(replacement, key, 300));
-            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, new RecordingNotificationBus(), new NoopPartyProjection(), new RecordingSender(), SharedTownMovementDomainService.Instance);
+            var delivery = new TownArrivalProjectionDriver(areas, sessions, currentViews, new RecordingNotificationBus(), new RecordingPartyProjection(), new RecordingSender(), SharedTownMovementDomainService.Instance);
 
             Assert.Equal(0, await delivery.EnterAsync(
                 [new TownAreaEntry(
                     old,
-                    Entry(old, 100),
+                    TownReturnView.From(Entry(old, 100)),
                     new CharacterPositionState(3, 6, 100, 200, 1))],
                 CancellationToken.None));
             Assert.Equal(replacement, store.Find(old.CharacterId)!.Session);
@@ -516,20 +547,37 @@ public sealed class TownAreaProjectionDeliveryTests
             CancellationToken cancellationToken)
         {
             Publications.Add(new Publication(audience, notification));
+            if (notification is TownParticipantPublished && audience is NotificationAudience.TheseSessions exact)
+                return ValueTask.FromResult(new NotificationDelivery([.. exact.Sessions.Select(session =>
+                    new NotificationAttempt(session.CharacterId, NotificationOutcome.Registered))]));
             return ValueTask.FromResult(new NotificationDelivery([]));
         }
     }
 
-    private sealed class NoopPartyProjection : IPartyTownProjectionDelivery
+    private sealed class RecordingPartyProjection : IPartyTownProjectionDelivery
     {
+        public Action? BeforePartyUpdate { get; init; }
+        public List<SelectedSessionIdentity> Observed { get; } = [];
+        public List<SelectedSessionIdentity> Moved { get; } = [];
+
         public ValueTask RefreshObservedPartiesAsync(
             IReadOnlyList<SelectedSessionIdentity> recipients,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            BeforePartyUpdate?.Invoke();
+            Observed.AddRange(recipients);
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask RefreshMovedPartyAsync(
             SelectedSessionIdentity mover,
             PartyDirectoryScope? previousScope,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            BeforePartyUpdate?.Invoke();
+            Moved.Add(mover);
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class SharedTownMovement : ITownMovementDomainService

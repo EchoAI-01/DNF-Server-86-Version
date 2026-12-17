@@ -38,6 +38,12 @@ internal sealed class CharacterInventoryEntryDomainService(ICharacterInventoryEn
         }
         return result;
     }
+
+    public async ValueTask<IReadOnlyList<InventoryItemState>> ReadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken) =>
+        InventoryEntryProjection.ProjectEquipment(
+            await repository.LoadEquipmentAsync(accountId, characterId, cancellationToken).ConfigureAwait(false),
+            characterId);
 }
 
 internal sealed class AccountInventoryEntryDomainService(IAccountInventoryEntryRepository repository,
@@ -114,6 +120,16 @@ internal static class InventoryEntryProjection
             equipmentLocks,
             rentals,
             stored.GoldLimits);
+    }
+
+    /// <summary>The equipment container <see cref="ProjectCharacter"/> would project from the same items.</summary>
+    public static IReadOnlyList<InventoryItemState> ProjectEquipment(
+        IReadOnlyList<ItemReference> stored, CharacterId characterId)
+    {
+        var items = NormalizeCharacterItems(stored, characterId);
+        if (items.Keys.Any(type => type != InventoryContainerType.Equipment))
+            throw new InvalidDataException("Character equipment storage contains items of another container.");
+        return items.TryGetValue(InventoryContainerType.Equipment, out var equipment) ? equipment : [];
     }
 
     public static AccountInventoryEntryState ProjectAccount(
@@ -218,7 +234,8 @@ internal static class InventoryEntryProjection
         var slots = new HashSet<(InventoryContainerType ContainerType, int SlotIndex)>();
         foreach (var item in source)
         {
-            if (!ownsItem(item) || item.SlotIndex < 0 || item.Snapshot is null)
+            // A reference always holds a snapshot: it copies the one it is made with.
+            if (!ownsItem(item) || item.SlotIndex < 0)
             {
                 throw new InvalidDataException($"The {sourceName} contains an invalid item.");
             }
@@ -241,7 +258,7 @@ internal static class InventoryEntryProjection
             : throw new InvalidDataException("Inventory item has an invalid container.");
 
     private static InventoryItemState ToItemState(ItemReference item) =>
-        new(item.ItemUid, item.SlotIndex, item.Snapshot.ToCore(), item.Snapshot.AvatarDetail);
+        new(item.ItemUid, item.SlotIndex, item.Core, item.AvatarDetail);
 
     private static IReadOnlyList<InventoryRuntimeValueState> NormalizeRuntimeValues(
         IReadOnlyList<InventoryRuntimeValueState> source)

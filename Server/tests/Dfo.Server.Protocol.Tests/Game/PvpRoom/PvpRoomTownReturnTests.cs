@@ -71,7 +71,7 @@ public sealed class PvpRoomTownReturnTests
     public async Task Only_the_duel_room_return_drops_the_own_state()
     {
         var session = PvpRooms.Session(1);
-        var view = InTown(session);
+        var view = Dfo.Server.Data.World.TownReturnView.From(InTown(session));
         var position = new CharacterPositionState(3, 6, 100, 200, 1);
         var projection = Dfo.Server.Testing.ProtocolAlgorithmFixture.Default<TownReturnProjection>();
         var dungeon = await projection.FramesAsync(session, view, position, default);

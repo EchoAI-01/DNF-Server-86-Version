@@ -44,7 +44,7 @@ internal sealed partial class ManagedEventBaselineHost
             {
                 CharacterEntry = snapshot.CharacterEntry with
                 {
-                    Quests = snapshot.CharacterEntry.Quests with { VisibilityFlags = new byte[30_000] },
+                    Quests = snapshot.CharacterEntry.Quests with { ClearFlags = QuestClearFlags.Empty },
                 },
                 Events = await events.ReadAtAsync(accountId, at, ct),
                 RosterEntry = new(24, 24, 0, 0, 0, 0, []),

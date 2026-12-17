@@ -47,7 +47,7 @@ updated: 2026-12-13
 | `Dfo.Server.Abstractions` | 接缝层：`IServerModule`、各领域服务/仓储/内容源/网络/配置契约 | 仅引用 `Data` |
 | `Dfo.Server.Application` | **领域编排核心**：玩法执行器、发件箱、命令总线、显式工作单元、消息分发、领域与规则服务 | 仅引用 `Abstractions`、`Data`；**严禁引用 `Protocol`/`Infrastructure`/`Persistence`/`Networking`** |
 | `Dfo.Server.Infrastructure` | PVF 内容源实现、频道脚本解析、启动配置快照 | 引用 `Dfo.Pvf`、`Abstractions`、`Data`；**不引用 `Persistence`** |
-| `Dfo.Server.Persistence` | SQLite 仓储/存储、`Schema/` 唯一建表归属、`Database/` 事务参与者 | 仅经 `Abstractions` 消费应用契约；**不引用 `Infrastructure` 与 `Dfo.Pvf`** |
+| `Dfo.Server.Persistence` | SQLite 仓储/存储、`Schema/` 唯一建表归属、`Database/` 事务参与者；执行器上的账本批提交、属主读缓存与常驻行及其接入条件见[执行器数据库路径规范](executor-persistence.md) | 仅经 `Abstractions` 消费应用契约；**不引用 `Infrastructure` 与 `Dfo.Pvf`** |
 | `Dfo.Server.Networking` | TouchSocket 传输、帧适配、发送队列、注册表（不含任何单协议知识） | 仅引用 `Abstractions`、`Data`；**不引用 `Application`/`Protocol`** |
 | `Dfo.Server.Protocol` | 协议纵向切片（消息、codec、decoder、encoder、薄 handler、协议 CMD 及注册） | 单向引用 `Abstractions`、`Application`、`Data`、`Networking` |
 | `Dfo.Server.HttpApi` | Kestrel、中间件、gate 接口（`/api/gate/v1/*`）、token 认证与限流 | 仅引用 `Abstractions`、`Application`、`Data` |

@@ -39,7 +39,11 @@ internal sealed class EventService(DomainEventRegistry registry, IServiceProvide
         {
             foreach (var target in targets) batch.Record(item.EventId, target.SubscriberId, publisher);
         }
-        transaction.RegisterAfterCommit(WakeupIdentity, _ => { wakeups.WakeAll(); return ValueTask.CompletedTask; });
+        // Only groups that gained a delivery have anything new to read; waking every group made each commit
+        // cost one due-query per registered subscriber.
+        foreach (var target in targets) batch.Woken.Add(target.SubscriberId);
+        if (batch.Woken.Count != 0)
+            transaction.RegisterAfterCommit(WakeupIdentity, _ => { wakeups.Wake(batch.Woken); return ValueTask.CompletedTask; });
         return item.EventId;
     }
 
@@ -93,6 +97,7 @@ internal sealed class EventService(DomainEventRegistry registry, IServiceProvide
     {
         private readonly List<(Guid EventId, string SubscriberId)> recorded = [];
         public Guid Id { get; } = Guid.NewGuid();
+        public HashSet<string> Woken { get; } = new(StringComparer.Ordinal);
         public bool CommitCanFail => false;
 
         public void Record(Guid eventId, string subscriberId, GameplayCallChain publisher)

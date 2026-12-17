@@ -55,6 +55,22 @@ internal static class PartyTownProjection
         ArgumentNullException.ThrowIfNull(mover);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // AREA_USERS replaces the scene, not the client's party table. A mover still in town that
+        // left a directory scope forgets that scope's public parties, even on an empty landing.
+        if (previousScope is not null
+            && townAreas.Find(mover.CharacterId) is { } presence && presence.Session == mover
+            && (!presence.SharesTownPresence || TownArrivalProjection.TownScope(presence.Area) != previousScope))
+        {
+            foreach (var old in parties.Query(new PartyDirectoryQuery(previousScope)))
+            {
+                if (IsMember(old, mover.CharacterId))
+                    continue;
+                await PartyExactNotificationDelivery.PublishWithRetryAsync(
+                    projections, [mover], PartyRosterChanged.Clear([mover.CharacterId], old.PartyId),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var character = new PartyCharacterSnapshot(
             mover.AccountId, mover.CharacterId, mover.WireUserId, null);
         var candidate = parties.FindParty(character);
@@ -162,6 +178,9 @@ internal static class PartyTownProjection
         if (exactRecipients.Length == 0)
             return;
 
+        // One directory per area serves every recipient standing there: telling a recipient about
+        // a party changes no party, so the directory read first is still the current one.
+        Dictionary<PartyDirectoryScope, IReadOnlyList<PartySnapshot>>? directories = null;
         foreach (var recipient in exactRecipients)
         {
             var currentPresence = townAreas.Find(recipient.CharacterId);
@@ -172,25 +191,22 @@ internal static class PartyTownProjection
                 continue;
             }
 
-            var query = new PartyDirectoryQuery(new PartyDirectoryScope(
+            var scope = new PartyDirectoryScope(
                 currentPresence.Area.ChannelId,
                 currentPresence.Area.TownId,
-                currentPresence.Area.AreaId, currentPresence.Area.Instance));
-            foreach (var candidate in parties.Query(query))
+                currentPresence.Area.AreaId, currentPresence.Area.Instance);
+            directories ??= [];
+            if (!directories.TryGetValue(scope, out var directory))
+                directories.Add(scope, directory = parties.Query(new PartyDirectoryQuery(scope)));
+            foreach (var current in directory)
             {
-                if (candidate.Members.Any(member => member.CharacterId == recipient.CharacterId))
+                if (IsMember(current, recipient.CharacterId))
                     continue;
 
-                var stream = projectionState.StreamOf(candidate.Generation);
-                var current = parties.Query(query).SingleOrDefault(snapshot =>
-                    snapshot.PartyId == candidate.PartyId
-                    && snapshot.Generation == candidate.Generation);
-                if (current is null
-                    || current.Revision < stream.LatestRevision
+                var stream = projectionState.StreamOf(current.Generation);
+                if (current.Revision < stream.LatestRevision
                     || stream.CurrentPartyId is { } projectedId
-                        && projectedId != current.PartyId
-                    || current.Members.Any(member =>
-                        member.CharacterId == recipient.CharacterId))
+                        && projectedId != current.PartyId)
                 {
                     continue;
                 }
@@ -204,6 +220,14 @@ internal static class PartyTownProjection
                     cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    private static bool IsMember(PartySnapshot party, CharacterId characterId)
+    {
+        foreach (var member in party.Members)
+            if (member.CharacterId == characterId)
+                return true;
+        return false;
     }
 
     internal static SelectedSessionIdentity? PartyTownExactSession(ISelectedSessionDomainService sessions, ITownAreaDomainService townAreas, CharacterId characterId)

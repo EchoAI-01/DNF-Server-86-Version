@@ -20,7 +20,7 @@ internal sealed class DungeonTownReturnProjection(ISelectedSessionDomainService 
     {
         if (!sessions.IsInWorld(session) || runs.Find(session.CharacterId) is not null)
             return false;
-        var view = await views.TryLoadAsync(session, ct).ConfigureAwait(false);
+        var view = await views.TryLoadReturnAsync(session, ct).ConfigureAwait(false);
         if (view is null)
             throw new InvalidOperationException($"Cannot prepare dungeon return for {session.CharacterId}.");
         if (replayExistingTown && towns.Find(session.CharacterId) is { } standing)
@@ -42,7 +42,8 @@ internal sealed class DungeonTownReturnProjection(ISelectedSessionDomainService 
         var admitted = await transit.ReturnToTownAsync(requests, ct).ConfigureAwait(false);
         var projected = await TownArrivalProjection.ProjectAsync(sessions, towns, views, outbox, weakness, true, projections,
             new PartyTownProjectionDelivery(parties, towns, sessions, projections, partyProjection),
-            townReturn, TownArrivalProjection.TownAdmissions(entries, requests, admitted), ct).ConfigureAwait(false);
+            townReturn, TownArrivalProjection.TownAdmissions(entries, requests, admitted), ct,
+            kind: TownArrivalKind.DungeonReturn).ConfigureAwait(false);
         return projected != 0;
     }
 }

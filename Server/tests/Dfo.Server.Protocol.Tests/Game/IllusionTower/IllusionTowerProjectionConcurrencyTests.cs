@@ -692,6 +692,8 @@ public sealed class IllusionTowerProjectionConcurrencyTests
     {
         public ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult result, CancellationToken cancellationToken) =>
             ValueTask.FromResult(result);
+        public ValueTask<Dfo.Server.Data.World.DungeonEntryView> RefreshDungeonAsync(
+            Dfo.Server.Data.World.DungeonEntryView view, CancellationToken cancellationToken) => ValueTask.FromResult(view);
     }
 
     private sealed class EntryParties(PartySnapshot snapshot) : IPartyService

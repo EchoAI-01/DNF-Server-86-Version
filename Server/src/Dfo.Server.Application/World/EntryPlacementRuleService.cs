@@ -25,10 +25,8 @@ internal sealed class EntryPlacementRuleService(
     ILogger<EntryPlacementRuleService> logger,
     TownAccessRuleTable townRules) : IEntryPlacementRuleService
 {
-    /// <summary>The facing and area state the legacy server assigns to every arrival.</summary>
+    /// <summary>The facing the legacy server assigns to every arrival.</summary>
     private const byte ArrivalDirection = 5;
-
-    private const byte ArrivalAreaState = 3;
 
     public async ValueTask<bool> CanRememberInnAsync(int townId, CancellationToken cancellationToken) =>
         CanUseInn(townId)
@@ -163,7 +161,7 @@ internal sealed class EntryPlacementRuleService(
             checked((short)gate.Operand1),
             checked((short)gate.Operand2),
             ArrivalDirection,
-            ArrivalAreaState,
+            EntrySpawnState.ArrivalAreaState,
             IsTransient: false,
             SharesTownPresence: SharesTownPresence(gate));
     }

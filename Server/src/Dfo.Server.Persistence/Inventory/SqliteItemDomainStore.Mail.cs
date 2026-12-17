@@ -66,8 +66,8 @@ internal sealed partial class SqliteItemDomainStoreSession : IMailItemCustodySes
                 : row.Payload;
             if (row.Kind == "stackable")
             {
-                await using var update = await owner.CommandAsync(ct).ConfigureAwait(false);
-                update.CommandText = "UPDATE mailbox_attachments SET detail_json=@payload WHERE attachment_id=@id AND claimed_flag=0";
+                await using var updateLease = await owner.LeaseAsync("UPDATE mailbox_attachments SET detail_json=@payload WHERE attachment_id=@id AND claimed_flag=0", ct).ConfigureAwait(false);
+                var update = updateLease.Command;
                 update.Parameters.AddWithValue("@payload", payload); update.Parameters.AddWithValue("@id", attachmentId);
                 if (await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
                     throw MailError(MailFailure.ConcurrentChange, "Attachment changed during receipt.");
@@ -120,15 +120,15 @@ internal sealed partial class SqliteItemDomainStoreSession : IMailItemCustodySes
 
         return await Mutate<IReadOnlyList<ItemRecord>>(async () =>
         {
-            await using var claim = await owner.CommandAsync(ct).ConfigureAwait(false);
-            claim.CommandText = """
+            await using var claimLease = await owner.LeaseAsync("""
                 UPDATE mailbox_attachments SET claimed_flag=1
                 WHERE attachment_id=@id AND claimed_flag=0 AND asset_kind=@kind
                   AND EXISTS(SELECT 1 FROM mailbox_messages m JOIN mailbox_recipients r ON r.message_id=m.message_id
                     JOIN characters c ON c.character_id=r.character_id
                     WHERE m.message_id=mailbox_attachments.message_id AND m.receiver_character_id=@recipient
                       AND r.character_id=@recipient AND r.folder=0 AND r.saved_flag=0 AND r.deleted_flag=0 AND c.delete_flag=0);
-                """;
+                """, ct).ConfigureAwait(false);
+            var claim = claimLease.Command;
             claim.Parameters.AddWithValue("@id", attachmentId); claim.Parameters.AddWithValue("@kind", row.Kind);
             claim.Parameters.AddWithValue("@recipient", recipient.Value);
             if (await claim.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
@@ -174,8 +174,7 @@ internal sealed partial class SqliteItemDomainStoreSession : IMailItemCustodySes
 
     private async ValueTask<MailCustodyRow?> ReadMailAsync(long attachmentId, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await owner.LeaseAsync("""
             SELECT a.attachment_id,a.asset_kind,a.source_item_uid,a.item_template_id,a.item_count,a.item_core,
                 a.detail_json,a.claimed_flag,m.receiver_character_id,
                 EXISTS(SELECT 1 FROM mailbox_recipients r JOIN characters c ON c.character_id=r.character_id
@@ -183,7 +182,8 @@ internal sealed partial class SqliteItemDomainStoreSession : IMailItemCustodySes
                         AND r.folder=0 AND r.saved_flag=0 AND r.deleted_flag=0 AND c.delete_flag=0),
                 m.unlimited_flag,m.expire_at
             FROM mailbox_attachments a JOIN mailbox_messages m ON m.message_id=a.message_id WHERE a.attachment_id=@id;
-            """;
+            """, ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@id", attachmentId);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false)
@@ -194,12 +194,12 @@ internal sealed partial class SqliteItemDomainStoreSession : IMailItemCustodySes
 
     private async ValueTask<ItemSnapshot?> ReadMailWorldAsync(int uid, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await owner.LeaseAsync("""
             SELECT item_core,avatar_expire_date,avatar_clear_id,avatar_jewel_socket,avatar_color1,avatar_color2,avatar_delete_date,
                 creature_field04,creature_mode_flag,creature_progress_value,creature_mode1_field0a,creature_mode1_field0b,
                 creature_field_after_value,creature_text,creature_tail_flag,appearance_item_id,guardian_gem_keys,disjoint_prohibited FROM items WHERE item_uid=@uid;
-            """;
+            """, ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@uid", uid);
         await using var r = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
@@ -218,15 +218,15 @@ internal sealed partial class SqliteItemDomainStoreSession : IMailItemCustodySes
 
     private async ValueTask<bool> HasPositionAsync(long uid, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = "SELECT EXISTS(SELECT 1 FROM item_slots WHERE core_uid=@uid)";
+        await using var commandLease = await owner.LeaseAsync("SELECT EXISTS(SELECT 1 FROM item_slots WHERE core_uid=@uid)", ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@uid", uid);
         return Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)) != 0;
     }
     private async ValueTask<long> PendingMailCountAsync(long uid, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = "SELECT COUNT(*) FROM mailbox_attachments WHERE source_item_uid=@uid AND claimed_flag=0 AND asset_kind IN ('equipment','legacy')";
+        await using var commandLease = await owner.LeaseAsync("SELECT COUNT(*) FROM mailbox_attachments WHERE source_item_uid=@uid AND claimed_flag=0 AND asset_kind IN ('equipment','legacy')", ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@uid", uid);
         return Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false));
     }

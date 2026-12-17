@@ -222,8 +222,23 @@ public sealed class SetUserAreaHandler(ICommandBus commands) : ClientMessageHand
     protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, SetUserAreaRequest message, CancellationToken token) =>
         _ = await commands.SendAsync(new GameSetUserAreaCommand(context, message), token).ConfigureAwait(false);
 }
-public sealed class SetUserPositionHandler(ICommandBus commands) : ClientMessageHandler<SetUserPositionRequest>, Dfo.Server.Application.Dispatching.IProtocolCommandMessageHandler<GameSetUserPositionCommand>
+/// <summary>
+/// A step inside the area goes through the town step lane, off the executor; whatever the lane does not take
+/// (the session's first report, a mover still arriving, no network) runs as the command.
+/// </summary>
+/// <remarks>
+/// The lane echoes the reported position with the client's own trailer, as the command does: A21 answers
+/// CMD 0x0023 with this frame and ignores its coordinates for its own character (NOTI-0x0016).
+/// </remarks>
+public sealed class SetUserPositionHandler(ICommandBus commands, ITownStepLane lane) : ClientMessageHandler<SetUserPositionRequest>, Dfo.Server.Application.Dispatching.IProtocolCommandMessageHandler<GameSetUserPositionCommand>
 {
-    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, SetUserPositionRequest message, CancellationToken token) =>
+    protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, SetUserPositionRequest message, CancellationToken token)
+    {
+        if (lane.TryStep(context.Connection, message.X, message.Y, message.Direction, message, Compose) != TownStepOutcome.Executor)
+            return;
         _ = await commands.SendAsync(new GameSetUserPositionCommand(context, message), token).ConfigureAwait(false);
+    }
+
+    private static IServerNetworkMessage Compose(ushort wireUserId, SetUserPositionRequest message) =>
+        new UserPositionNotification(wireUserId, message.X, message.Y, message.Direction, message.Trailer);
 }

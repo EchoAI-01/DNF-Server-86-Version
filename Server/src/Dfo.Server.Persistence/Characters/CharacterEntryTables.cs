@@ -59,6 +59,7 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
             SELECT character_id,slot_index,level FROM characters
             WHERE account_id=@aid AND delete_flag=0 ORDER BY slot_index,character_id
             """,
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@aid", accountId.Value),
             Roster,
             cancellationToken).ConfigureAwait(false);
@@ -177,32 +178,20 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
             _ => Present,
             cancellationToken).ConfigureAwait(false) is not null;
 
-    public async ValueTask<AccountId?> FindOwnerAsync(
+    public ValueTask<AccountId?> FindOwnerAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>
-        await database.ReadFirstAsync(
-            "SELECT account_id FROM characters WHERE character_id=@cid AND delete_flag=0",
-            parameters => parameters.AddWithValue("@cid", characterId.Value),
-            reader => (object)new AccountId(reader.GetInt32(0)),
-            cancellationToken).ConfigureAwait(false) is AccountId owner ? owner : null;
+        database.ReadResidentAsync(
+            CharacterResidentRow.Shape, characterId.Value, static row => row.Owner, cancellationToken);
 
     public ValueTask<CharacterProgressRow?> FindProgressAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>
-        database.ReadFirstAsync(
-            "SELECT level,exp FROM characters WHERE character_id=@cid",
-            parameters => parameters.AddWithValue("@cid", characterId.Value),
-            reader => new CharacterProgressRow(reader.GetInt32(0), reader.GetInt64(1)),
-            cancellationToken);
+        database.ReadResidentAsync(
+            CharacterResidentRow.Shape, characterId.Value, static row => row.Progress, cancellationToken);
 
     public ValueTask<CharacterStandingRow?> FindStandingAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>
-        database.ReadFirstAsync(
-            "SELECT job,grow_type,level,paid_career_changes,MAX(level,highest_level) FROM characters "
-            + "WHERE character_id=@cid AND delete_flag=0",
-            parameters => parameters.AddWithValue("@cid", characterId.Value),
-            reader => new CharacterStandingRow(
-                reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2))
-            { CareerChange = new(reader.GetInt32(3), reader.GetInt32(4)) },
-            cancellationToken);
+        database.ReadResidentAsync(
+            CharacterResidentRow.Shape, characterId.Value, static row => row.Standing, cancellationToken);
 
     /// <remarks>
     /// The row condition is <see cref="FindProgressAsync"/>'s, down to the missing

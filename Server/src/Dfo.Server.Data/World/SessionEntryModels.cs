@@ -33,7 +33,33 @@ public sealed record TownParticipantEntryState(
     CharacterPublicEntryState Public,
     IReadOnlyList<InventoryItemState> Equipment,
     IReadOnlyList<CharacterPetRuntimeState> Pets,
-    EntrySpawnState Spawn);
+    EntrySpawnState Spawn)
+{
+    /// <summary>The character as others draw it: its public state, what it wears and its pets, at <paramref name="spawn"/>.</summary>
+    public static TownParticipantEntryState Of(
+        ActiveCharacterState character, CharacterEntryState entry, CharacterInventoryEntryState inventory, EntrySpawnState spawn) =>
+        Of(character, entry,
+            inventory.Containers.SingleOrDefault(value => value.ContainerType == InventoryContainerType.Equipment)?.Items ?? [],
+            spawn);
+
+    /// <summary><see cref="Of(ActiveCharacterState, CharacterEntryState, CharacterInventoryEntryState, EntrySpawnState)"/> given only what the character wears.</summary>
+    public static TownParticipantEntryState Of(
+        ActiveCharacterState character, CharacterEntryState entry, IReadOnlyList<InventoryItemState> equipment, EntrySpawnState spawn) =>
+        new(character, entry.Public, equipment, entry.Features.Pets, spawn);
+
+    /// <summary>The same character drawn where <paramref name="position"/> places it.</summary>
+    public TownParticipantEntryState At(CharacterPositionState position) => this with
+    {
+        Spawn = Spawn with
+        {
+            TownId = position.TownId,
+            AreaId = position.AreaId,
+            X = position.X,
+            Y = position.Y,
+            Direction = position.Direction,
+        },
+    };
+}
 
 /// <summary>The stable town view captured when one character is published.</summary>
 public sealed record TownPresenceSynchronizationState(

@@ -78,24 +78,39 @@ public readonly record struct ContainerId(string Value)
     }
 
     /// <summary>Parses canonical persistent identity only; this does not grant business access.</summary>
+    /// <remarks>Read in place, since every stored item's container is read back this way: three parts,
+    /// a known scope, a positive number written without padding, and a type by its own name.</remarks>
     public bool TryGetOwner(out ContainerOwner containerOwner, out InventoryContainerType type)
     {
         containerOwner = default;
         type = default;
-        var parts = Value?.Split(':');
-        if (parts is not { Length: 3 }
-            || parts[0] is not (CharacterScope or AccountScope)
-            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var owner)
+        if (Value is null) return false;
+        var text = Value.AsSpan();
+        var first = text.IndexOf(':');
+        if (first < 0) return false;
+        var scope = text[..first];
+        var rest = text[(first + 1)..];
+        var second = rest.IndexOf(':');
+        if (second < 0) return false;
+        var number = rest[..second];
+        var name = rest[(second + 1)..];
+        InventoryOwnerType ownerType;
+        if (scope.SequenceEqual(CharacterScope)) ownerType = InventoryOwnerType.Character;
+        else if (scope.SequenceEqual(AccountScope)) ownerType = InventoryOwnerType.Account;
+        else return false;
+        // Digits only, so a number without a leading zero is the one its value is written as.
+        if (name.Contains(':')
+            || number.IsEmpty || number[0] == '0'
+            || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var owner)
             || owner <= 0
-            || owner.ToString(CultureInfo.InvariantCulture) != parts[1]
-            || !Enum.TryParse<InventoryContainerType>(parts[2], out var parsedType)
+            || !Enum.TryParse<InventoryContainerType>(name, out var parsedType)
             || !Enum.IsDefined(parsedType)
-            || Enum.GetName(parsedType) != parts[2])
+            || !name.SequenceEqual(Enum.GetName(parsedType)))
         {
             return false;
         }
 
-        containerOwner = new(parts[0] == AccountScope ? InventoryOwnerType.Account : InventoryOwnerType.Character, owner);
+        containerOwner = new(ownerType, owner);
         type = parsedType;
         return true;
     }

@@ -121,15 +121,30 @@ public sealed record DungeonCellState(
     public bool MechanismBlocksClear { get; init; }
     public DropDrawMultipliers DrawMultipliers { get; init; } = DropDrawMultipliers.Default;
 
-    public bool IsCleared => !this.MechanismBlocksClear && this.Actors
-        .Where(actor => actor.BlocksClear)
-        .All(actor => actor.IsDead);
+    public bool IsCleared
+    {
+        get
+        {
+            if (this.MechanismBlocksClear) return false;
+            for (var index = 0; index < this.Actors.Count; index++)
+                if (this.Actors[index] is { BlocksClear: true, IsDead: false }) return false;
+            return true;
+        }
+    }
 
-    public DungeonCellActorState? FindActor(ushort sequence) =>
-        this.Actors.FirstOrDefault(actor => actor.Sequence == sequence);
+    public DungeonCellActorState? FindActor(ushort sequence)
+    {
+        for (var index = 0; index < this.Actors.Count; index++)
+            if (this.Actors[index].Sequence == sequence) return this.Actors[index];
+        return null;
+    }
 
-    public DungeonGroundItem? FindGroundItem(ushort number) =>
-        this.GroundItems.FirstOrDefault(item => item.Number == number);
+    public DungeonGroundItem? FindGroundItem(ushort number)
+    {
+        for (var index = 0; index < this.GroundItems.Count; index++)
+            if (this.GroundItems[index].Number == number) return this.GroundItems[index];
+        return null;
+    }
 }
 
 /// <summary>

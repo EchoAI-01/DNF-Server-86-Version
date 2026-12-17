@@ -291,7 +291,7 @@ public sealed class TownProjectionHandlerTests
                         Assert.IsType<NotificationAudience.TheseSessions>(item.Audience).Sessions
                             .Select(value => value.CharacterId));
                     var published = Assert.IsType<TownParticipantPublished>(item.Notification);
-                    Assert.True(published.IsAreaTransfer);
+                    Assert.Equal(TownArrivalKind.AreaTransfer, published.Kind);
                     Assert.Equal(identity.CharacterId, published.State.Newcomer.Character.Identity.CharacterId);
                     Assert.Equal(
                         newPeer.CharacterId,
@@ -316,7 +316,7 @@ public sealed class TownProjectionHandlerTests
                     "notify:PublicUpgradeArrival",
                     "notify:TownParticipantTransferred",
                     "notify:TownParticipantPublished",
-                    "party:62",
+                    // Only the newcomer needs the destination directory.
                     "party:60",
                     "party-move:60@10:3:6",
                 ],

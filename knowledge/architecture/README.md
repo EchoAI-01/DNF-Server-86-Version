@@ -33,6 +33,8 @@ updated: 2026-12-13
 |---|---|---|
 | [分层架构、领域建模与新功能接入规范](layering-and-feature-guide.md) | `arch.layering-and-feature-guide` | 项目依赖图、四层调用链、接口后缀分类、DI 与架构守护、领域实例与表归属裁定、Schema 迁移、新功能开发与架构漂移审核 |
 | [宿主运行时、执行器、时钟与周期规范](runtime-and-clock.md) | `arch.runtime-and-clock` | 单进程 Host 组合、启动与频道目录、`GameplayExecutor` 与显式工作单元、领域事件与通知投影、统一时间与 06:00 日切、每日补给/初始化配置、登录会话生命周期 |
+| [执行器数据库路径、读缓存与持久性规范](executor-persistence.md) | `arch.executor-persistence` | 账本批事务与保存点、批提交与 WAL 同步、`RequireDurable()` 落盘屏障与持久性分级、属主版本读缓存接入条件与失效、常驻行与所有权戳、常驻连接、未采用的方向 |
+| [性能测量规范与上游对照](performance-measurement.md) | `arch.performance-measurement` | 性能方向与边界、1280 档测量口径、噪声与失败判断、剖析方法与坑、当前水平与 ServerS4A21 对照 |
 | [新版背包底座、统一资产赋予与副职业架构](inventory-and-asset-core.md) | `arch.inventory-and-asset-core` | `items`/`item_slots` 世界模型与 `ItemLifecycleScope`、托管（邮件/拍卖/个人商店）、统一资产赋予唯一入口、副职业现行边界、与 `ServerS4A21` 参照文档的明确区分 |
 | [传输帧、协议切片与失谐边界规范](networking-and-protocol-slices.md) | `arch.networking-and-protocol-slices` | Channel/Game 非对称帧编解码、`Dfo.Server.Protocol` 纵向切片六件套、副本归属路由与陈旧帧、与 `protocol/` 分界铁律、已知结构/协议失谐清单 |
 | [构建、测试、运维与工作区发布索引](ops-and-release-pointers.md) | `arch.ops-and-release-pointers` | 构建与测试排障、`Category=Unit` 与 Release CI、PR/Codex 审核闭环、Gate API 与 GM Web/玩家自助后台、`ClientStore` 与工作区级发布规范指针 |

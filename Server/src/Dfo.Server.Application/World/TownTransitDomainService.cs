@@ -251,7 +251,7 @@ internal sealed class TownTransitDomainService(
             if (change is not null)
             {
                 AreaChanged(session);
-                departures.Add(new TownDepartureResult(session, CloseDepartedStore(session, change)!, current.Area, current.SharesTownPresence));
+                departures.Add(new TownDepartureResult(current, CloseDepartedStore(session, change)!));
             }
         }
         return departures;

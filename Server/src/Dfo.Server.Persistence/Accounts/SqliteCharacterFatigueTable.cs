@@ -7,6 +7,7 @@ internal sealed class SqliteCharacterFatigueTable(SqliteDatabase database) : ICh
 {
     public async ValueTask<CharacterFatigueRow?> ReadAsync(CharacterId id, CancellationToken token) =>
         (await database.ReadAllAsync("SELECT used,consumed_today,updated_at FROM character_fatigue WHERE character_id=@id",
+            SqliteOwner.Character(id.Value),
             p => p.AddWithValue("@id", id.Value),
             r => new CharacterFatigueRow(r.GetInt32(0), r.GetInt32(1), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2))), token)
             .ConfigureAwait(false)).SingleOrDefault();

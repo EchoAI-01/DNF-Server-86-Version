@@ -172,6 +172,9 @@ public sealed record EntrySpawnState(
     bool IsTransient,
     bool SharesTownPresence = true)
 {
+    /// <summary>The area state the legacy server assigns to every arrival; nothing in town changes it afterwards.</summary>
+    public const byte ArrivalAreaState = 3;
+
     public bool AnnounceAreaOnEntry { get; init; }
 }
 
