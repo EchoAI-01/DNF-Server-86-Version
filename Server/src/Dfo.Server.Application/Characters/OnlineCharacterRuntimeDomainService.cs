@@ -104,6 +104,18 @@ internal sealed class OnlineCharacterRuntimeDomainService(
             : entry with { InitialTownPositionConfirmed = true }) is not null;
     }
 
+    /// <summary>Whether this exact session's first town position report has been confirmed; a read, safe off the executor.</summary>
+    internal bool HasConfirmedInitialTownPosition(SelectedSessionIdentity session) =>
+        entries.TryGetValue(session.CharacterId, out var entry) && entry.Session == session && entry.InitialTownPositionConfirmed;
+
+    /// <summary>
+    /// The town step lane's move, off the executor; positions are written only from here.
+    /// See <see cref="OnlineCharacterLocationDomainService.StepFromLane{TState}"/>.
+    /// </summary>
+    internal TownLaneStep StepFromLane<TState>(SelectedSessionIdentity session, short x, short y, byte direction,
+        TState state, TownLaneSend<TState> send) =>
+        locations.StepFromLane(session, x, y, direction, state, send);
+
     public TownAreaMembershipChange? LeaveTown(SelectedSessionIdentity session, TownAreaDepartureReason reason)
     {
         GameplayWriteAssertion.Writing(nameof(OnlineCharacterRuntimeDomainService) + "." + nameof(LeaveTown));

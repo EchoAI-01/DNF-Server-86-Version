@@ -120,6 +120,22 @@ public sealed class OutboundEntry
         return new OutboundEntry(connection, [], ReadOnlyMemory<byte>.Empty, OutboundDelivery.Required, order, isClose: true);
     }
 
+    /// <summary>
+    /// The same batch, sharing its messages and frames, for another connection of the same endpoint. Only for
+    /// an encoding that does not depend on the connection (<see cref="IOutboundMessageEncoder.LogsEachFrame"/> off).
+    /// </summary>
+    public OutboundEntry SharedWith(NetworkConnectionContext connection, OutboundDelivery delivery)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (IsClose)
+            throw new InvalidOperationException("A close request is not shared.");
+        if (connection.EndpointKind != Connection.EndpointKind)
+            throw new ArgumentException("A shared batch stays on its endpoint.", nameof(connection));
+        if (!Enum.IsDefined(delivery))
+            throw new ArgumentOutOfRangeException(nameof(delivery));
+        return new OutboundEntry(connection, Messages, Frames, delivery, order: null, isClose: false);
+    }
+
     /// <summary>The same batch, sharing its frames, placed at <paramref name="order"/> with <paramref name="delivery"/>.</summary>
     public OutboundEntry InGroup(OutboundOrder order, OutboundDelivery delivery)
     {
@@ -150,6 +166,12 @@ public interface IOutboundMessageEncoder
 
     /// <summary>A prepared batch, whole: every message is checked before any is encoded.</summary>
     byte[] EncodeBatch(NetworkConnectionContext connection, IReadOnlyList<IServerNetworkMessage> messages);
+
+    /// <summary>
+    /// Whether each encoding is logged against the connection it names. While it is, an encoding must not be
+    /// shared with another connection, or that connection's frames go unlogged.
+    /// </summary>
+    bool LogsEachFrame => false;
 }
 
 /// <summary>

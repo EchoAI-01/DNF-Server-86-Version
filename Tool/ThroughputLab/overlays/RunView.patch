@@ -1,0 +1,219 @@
+diff --git a/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs b/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs
+--- a/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs
++++ b/Server/src/Dfo.Server.Abstractions/World/IDungeonRunDomainService.cs
+@@ -508,8 +508,8 @@
+     DungeonRunState? Find(DungeonRunId runId);
+
+     /// <summary>Read only the membership and room stamp, without materializing the room.</summary>
+-    (DungeonRunId RunId, long RoomVersion, MazeCell CurrentCell)? Locate(CharacterId member) =>
+-        Find(member) is { } run ? (run.RunId, run.RoomVersion, run.CurrentCell) : null;
++    (DungeonRunId RunId, long RoomVersion, MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member) =>
++        Find(member) is { } run ? (run.RunId, run.RoomVersion, run.CurrentCell, run.Layout) : null;
+
+     /// <summary>Returns no key for a run without an active participant.</summary>
+     PartyKey? ActivePartyOf(DungeonRunId runId) => Find(runId)?.PartyKey;
+diff --git a/Server/src/Dfo.Server.Application/Events/Features/FourDayChallenge/FourDayChallengeExperience.cs b/Server/src/Dfo.Server.Application/Events/Features/FourDayChallenge/FourDayChallengeExperience.cs
+--- a/Server/src/Dfo.Server.Application/Events/Features/FourDayChallenge/FourDayChallengeExperience.cs
++++ b/Server/src/Dfo.Server.Application/Events/Features/FourDayChallenge/FourDayChallengeExperience.cs
+@@ -13,7 +13,7 @@
+         CancellationToken ct)
+     {
+         if (occasion is { Event: ExperienceEvent.MonsterKill or ExperienceEvent.DungeonClear, RunId: { } runId }
+-            && runs.Find(occasion.Character) is { Layout: { IsPractice: false, Mode.Kind: DungeonRunKind.Ordinary } } run
++            && runs.Locate(occasion.Character) is { } run && run.Layout is { IsPractice: false, Mode.Kind: DungeonRunKind.Ordinary }
+             && run.RunId == runId)
+             await challenge.RecordExperienceAsync(occasion.Account, award.Gained, at, ct).ConfigureAwait(false);
+     }
+diff --git a/Server/src/Dfo.Server.Application/Events/Features/HotTime/HotTimeExperienceBenefits.cs b/Server/src/Dfo.Server.Application/Events/Features/HotTime/HotTimeExperienceBenefits.cs
+--- a/Server/src/Dfo.Server.Application/Events/Features/HotTime/HotTimeExperienceBenefits.cs
++++ b/Server/src/Dfo.Server.Application/Events/Features/HotTime/HotTimeExperienceBenefits.cs
+@@ -13,7 +13,7 @@
+         var occasion = context.Occasion;
+         var percent = 0;
+         if (occasion.Event == ExperienceEvent.DungeonClear && occasion.RunId is { } runId
+-            && runs.Find(occasion.Character) is { } run && run.RunId == runId
++            && runs.Locate(occasion.Character) is { } run && run.RunId == runId
+             && run.Layout.DungeonId == occasion.DungeonId && HotTimeRuleService.AppliesTo(run.Layout))
+             percent = (await hotTime.ReadAsync(occasion.Character, at, ct).ConfigureAwait(false)).ExperiencePercent;
+         return new("hot-time", GameplayBenefitScope.For(occasion.Character),
+diff --git a/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestDomainService.cs b/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestDomainService.cs
+--- a/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestDomainService.cs
++++ b/Server/src/Dfo.Server.Application/Quests/MirrorAradQuestDomainService.cs
+@@ -116,6 +116,7 @@
+     }
+     public async ValueTask<bool> ReportAsync(AccountId account, CharacterId character, IReadOnlyList<QuestProgressFact> facts, CancellationToken ct)
+     {
++        if (runs.Locate(character)?.Layout.Mode is not DungeonRunMode.Mirror) return false;
+         var run = runs.Find(character);
+         if (run?.Layout.Mode is not DungeonRunMode.Mirror { Plan: var mirror } || Authorized(account, character, mirror.QuestId) is null) return false;
+         var state = await store.ReadAsync(character, run.RunId, ct).ConfigureAwait(false);
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Model.cs b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Model.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Model.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Model.cs
+@@ -93,6 +93,10 @@
+                 var membership = this.parties.FindByKey(this.PartyKey);
+                 if (membership is null)
+                     return [];
++                if (this.entryParticipants is [var entrant] && membership.Members is [var current]
++                    && current.CharacterId == entrant.CharacterId && current.Slot == entrant.Slot
++                    && entrant.IsLeader == (current.CharacterId == membership.LeaderCharacterId))
++                    return this.entryParticipants;
+                 return [.. membership.Members
+                     .Where(member => this.entryRoster.ContainsKey(member.CharacterId))
+                     .Select(member => this.entryRoster[member.CharacterId] with
+@@ -161,14 +165,20 @@
+
+         private IReadOnlyList<DungeonCardSelection> PublishedCardSelections(
+             ImmutableArray<DungeonRunParticipant> members) =>
+-            [.. this.CardSelections
++            this.CardSelections.Count == 0 ? [] : [.. this.CardSelections
+                 .Where(selection => this.RevealedCardKinds.Contains(selection.Kind)
+                     && members.Any(member => member.CharacterId == selection.CharacterId))
+                 .OrderBy(selection => selection.Kind)
+                 .ThenBy(selection => selection.Index)];
+
+-        public bool IsMember(CharacterId characterId) =>
+-            this.Participants.Any(participant => participant.CharacterId == characterId);
++        public bool IsMember(CharacterId characterId)
++        {
++            if (!this.entryRoster.ContainsKey(characterId) || this.parties.FindByKey(this.PartyKey) is not { } party)
++                return false;
++            foreach (var member in party.Members)
++                if (member.CharacterId == characterId) return true;
++            return false;
++        }
+
+         /// <summary>Whether the character entered this run and has not departed it yet.</summary>
+         public bool HoldsRunState(CharacterId characterId) =>
+@@ -335,7 +345,16 @@
+         public bool ClearOpen { get; set; }
+         public IEnumerable<int> DestroyedObjectCodes =>
+             this.objects.Where(state => state.IsConsumed).Select(state => state.Object.Code);
+-        public bool IsCleared => !this.MechanismBlocksClear && this.actors.Values.Where(x => x.BlocksClear).All(x => x.IsDead);
++        public bool IsCleared
++        {
++            get
++            {
++                if (this.MechanismBlocksClear) return false;
++                foreach (var actor in this.actors.Values)
++                    if (actor.BlocksClear && !actor.IsDead) return false;
++                return true;
++            }
++        }
+         public bool WillClearAfterDeath(ushort sequence, IReadOnlyList<ushort> suppressed) =>
+             !this.MechanismBlocksClear && this.actors.Values.All(actor => !actor.BlocksClear || actor.IsDead
+                 || actor.Sequence == sequence || suppressed.Contains(actor.Sequence));
+@@ -467,7 +486,8 @@
+             this.Revision,
+             this.FirstActorSequence,
+             [.. this.actors.Values.OrderBy(actor => actor.Sequence)
+-                .Select(actor => actor with { PendingLoot = actor.PendingLoot.ToArray() })],
++                .Select(actor => actor.PendingLoot is RolledDrop[] { Length: 0 }
++                    ? actor : actor with { PendingLoot = actor.PendingLoot.ToArray() })],
+             [.. this.groundItems.Values.OrderBy(item => item.Number)],
+             this.ClearOpen)
+         {
+@@ -475,7 +495,9 @@
+             DrawMultipliers = this.drawMultipliers,
+             MechanismBlocksClear = this.MechanismBlocksClear,
+             Mechanisms = this.Mechanisms.ToArray(),
+-            Objects = this.objects.Select(obj => obj with { PendingLoot = obj.PendingLoot.ToArray() }).ToArray(),
++            // Published arrays and any non-empty pending drops must remain detached.
++            Objects = this.objects.Select(obj => obj.PendingLoot is RolledDrop[] { Length: 0 }
++                ? obj : obj with { PendingLoot = obj.PendingLoot.ToArray() }).ToArray(),
+             HellGroups = this.hellGroups.Values.OrderBy(group => group.GroupIndex)
+                 .Select(group => group with { ActorSequences = group.ActorSequences.ToArray(), PendingLoot = group.PendingLoot.ToArray() }).ToArray(),
+         };
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonRunStore.Services.cs
+@@ -45,7 +45,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+@@ -80,7 +80,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+@@ -99,7 +99,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+@@ -122,7 +122,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+@@ -146,7 +146,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+@@ -165,7 +165,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+@@ -190,7 +190,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+@@ -211,7 +211,7 @@
+         }
+
+         public DungeonRunState? Find(CharacterId characterId) => this.store.Find(characterId);
+-        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
++        public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
+             => this.store.Locate(member);
+         public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId) => this.store.ActivePartyOf(runId);
+         public DungeonRunState? Find(DungeonRunId runId) => this.store.Find(runId);
+diff --git a/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs b/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs
+--- a/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs
++++ b/Server/src/Dfo.Server.Application/World/DungeonRunStore.cs
+@@ -69,10 +69,10 @@
+         }
+     }
+
+-    public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell)? Locate(CharacterId member)
+-    {
+-        lock (this.gate)
+-            return this.RunOf(member) is { } run ? (run.RunId, run.RoomVersion, run.CurrentCell) : null;
++    public (DungeonRunId RunId, long RoomVersion, Dfo.Server.Abstractions.Content.MazeCell CurrentCell, DungeonLayout Layout)? Locate(CharacterId member)
++    {
++        lock (this.gate)
++            return this.RunOf(member) is { } run ? (run.RunId, run.RoomVersion, run.CurrentCell, run.Layout) : null;
+     }
+
+     public Dfo.Server.Data.Parties.PartyKey? ActivePartyOf(DungeonRunId runId)

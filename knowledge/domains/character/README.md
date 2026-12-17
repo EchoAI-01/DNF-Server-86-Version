@@ -140,6 +140,13 @@ updated: 2026-12-13
 - **一次性入场快照 vs 现查当前视图**：
   - `SelectCharacterResult` 仅在选角组包期间存在，不得存入会话运行目录。
   - 运行期需要完整角色投影时，调用 `ISelectedCharacterCurrentViewDomainService.TryLoadAsync`：在读取前后双重校验精确会话，经 `ICharacterCurrentStateQueryDomainService.ReadAsync` 从角色、物品、账号、任务、世界规则与在线位置各自的主人实时组装（不触发登录恢复、技能调整、过期清理或出生点计算）。
+  - 只用到部分字段的高频路径走同一服务的窄读，不组装完整视图，读取前后同样校验精确会话：
+    - `TryReadAreaStateAsync`：城镇名册重绘只要每个占用者的区域状态字节。
+    - `TryReadParticipantAsync`：城镇到达时把已在场角色画给新到者，复用按所有权戳缓存的参与者显示。
+    - `TryLoadReturnAsync`：副本回城只画本人与城镇，读取 `TownReturnView`（参与者显示、频道、技能组、准备时间），不读背包、任务、奖励与账号。
+    - `TryLoadDungeonAsync`：打开选图与地下城入场只画成员的属性块、技能、穿戴与副本权限，读取 `DungeonEntryView`；只有非练习入场才读账号的支援角色关系。发起人的视图在同一命令内复用，不重复读取；入场仍经 `ICharacterStateProjectionDomainService.RefreshDungeonAsync` 刷新身份、进度与技能。
+    - `TryReadPreparedAtAsync`：翻牌与通关结算只要奖励帧的时间戳，精确会话在世界中时直接取时钟当前时间，不读任何存储。
+    - 接口默认实现回落到 `TryLoadAsync` 并截取所需字段，测试替身无需覆写；生产实现覆写为窄读。
   - 在线短期运行态（当前位置、队伍血蓝百分比、灵药加成等）归 `IOnlineCharacterRuntimeDomainService` 按会话代次隔离保存；副本中完整刷新通过 `CharacterStateProjection.CompleteRuntimeIdentityProjection` 将公开身份 `UserState` 投影为 `1`（不修改持久化资料）。
 - **活动占用与同频道**：`ICharacterActivityQuery` / `ICharacterActivityAdmission` 按 `ActivityAdmissionTable` 顺序校验运行态占用（副本、塔、决斗、交易、摆摊、专家商店、攻坚等），由各 owner 唯一写入并在离开尾步按精确会话失效；`ISameChannelDomainService` 经位置 owner 比较频道号（离城期间仍保留频道）。
 
@@ -161,6 +168,7 @@ updated: 2026-12-13
   - `characters.last_inn_town_id`：记录最近到达的、具备有效赛丽亚旅店出生点的普通城镇。
 - **落地与持久化规则**：
   - 跨区迁移（`0x0024`）在会话锁内先落库再更新内存区域与可见性广播；写库失败时不迁移内存也不推成功帧。
+  - 区内移动（`0x0023`）只改内存位置、不落库（下线时随会话收尾写回）。会话的首次上报经 CMD 确认入场，此后同区移动走执行器外的[城镇区内移动车道](../../architecture/runtime-and-clock.md#执行器外车道)。
   - 进入无旅店区域（例如从虚祖 `11` 进入时空之门 `12`）仅更新实际位置，不覆盖 `last_inn_town_id`；是否可记为旅店由 `EntryPlacementRuleService.CanRememberInnAsync` 结合 PVF `[gate]`、协议坐标范围与频道规则裁决。
   - 普通频道登录优先按 `last_inn_town_id` 解析赛丽亚旅店到达门（保持旅店私有可见性，不恢复原下线坐标）；无效或为 `0` 时尝试旧 `town_id` 或回退初始城镇。
   - 临时/受限频道（如 CH100 圣者之鸣）使用频道指定临时落点，不写库也不覆盖普通旅店记录。

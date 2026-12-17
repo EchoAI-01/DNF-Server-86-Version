@@ -149,24 +149,25 @@ internal static class TownMovementProjection
             await PublishPeerTransferAsync(sessions, townAreas, projections, previousMember, moved, cancellationToken)
                 .ConfigureAwait(false);
         if (changedArea && peerSessions.Length > 0 && state is not null)
-            await TownArrivalProjection.TownPublishArrivalCoreAsync(townAreas, projections, partyTown, session, state, peerSessions, cancellationToken, isAreaTransfer: true)
+            await TownArrivalProjection.TownPublishArrivalCoreAsync(projections, partyTown, state, peerSessions,
+                TownArrivalKind.AreaTransfer, cancellationToken)
                 .ConfigureAwait(false);
-        if (peerSessions.Length > 0)
+        // AREA_USERS replaces the scene, not the client's party table: only a crossing or a change of
+        // presence changes which directory the mover sees or which observers see its party.
+        if (changedArea || previousMember.SharesTownPresence != member.SharesTownPresence)
         {
-            await partyTown.RefreshObservedPartiesAsync( 
-                [session], cancellationToken).ConfigureAwait(false);
-        }
-        if (changedArea)
-        {
-            await partyTown.RefreshMovedPartyAsync( 
-                session, TownArrivalProjection.TownScope(previousMember.Area), cancellationToken).ConfigureAwait(false);
+            if (peerSessions.Length > 0)
+                await partyTown.RefreshObservedPartiesAsync([session], cancellationToken).ConfigureAwait(false);
+            var previousScope = previousMember.SharesTownPresence
+                ? TownArrivalProjection.TownScope(previousMember.Area) : null;
+            await partyTown.RefreshMovedPartyAsync(session, previousScope, cancellationToken).ConfigureAwait(false);
         }
         var marriageFrames = await HousingCurrentProjection.ReadAsync(housing, session, cancellationToken).ConfigureAwait(false);
         if (marriageFrames.Count > 0) await outbox.RegisterExplicitAsync(connectionId, new(marriageFrames, []), cancellationToken).ConfigureAwait(false);
         return true;
     }
 
-    private static async ValueTask PublishPeerTransferAsync(ISelectedSessionDomainService sessions,
+    internal static async ValueTask PublishPeerTransferAsync(ISelectedSessionDomainService sessions,
         ITownAreaDomainService towns, ICommandProjections projections, TownAreaMember oldMember,
         UserAreaNotification destination, CancellationToken cancellationToken)
     {

@@ -1557,8 +1557,8 @@ public sealed partial class DungeonRunDomainServiceTests
             pending.Add(new RolledDrop(1002, 1, DropRarity.Common, DropItemKind.Stackable));
             var first = service.Find(Character)!.CurrentCellState.FindActor(FirstSequence)!;
             Assert.Single(first.PendingLoot);
-            ((RolledDrop[])first.PendingLoot)[0] = new RolledDrop(
-                9999, 1, DropRarity.Unique, DropItemKind.Stackable);
+            Assert.Throws<NotSupportedException>(() => ((IList<RolledDrop>)first.PendingLoot)[0] = new RolledDrop(
+                9999, 1, DropRarity.Unique, DropItemKind.Stackable));
 
             var reread = service.Find(Character)!.CurrentCellState.FindActor(FirstSequence)!;
             Assert.Equal(1001, Assert.Single(reread.PendingLoot).ItemId);

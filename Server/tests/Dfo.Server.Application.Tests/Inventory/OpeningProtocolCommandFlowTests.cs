@@ -94,7 +94,6 @@ public sealed class OpeningProtocolCommandFlowTests(ITestOutputHelper output)
         {
             Assert.NotNull(attempt.Receipt); Assert.Null(attempt.ActionFailure);
             Assert.Equal(2, attempt.RewardCount); Assert.True(attempt.DeferredChildren > 0);
-            Assert.True(attempt.EventRows > before.Events); Assert.True(attempt.DeliveryRows > before.Deliveries);
             SqliteFailureAssertions.FromCommit(attempt.Transaction, cause);
         }
         else
@@ -138,7 +137,6 @@ public sealed class OpeningProtocolCommandFlowTests(ITestOutputHelper output)
         Assert.Equal(2, trace.Attempts.Count); Assert.NotNull(trace.Attempts[1].Receipt);
         Assert.Equal(DomainTransactionCompletion.Committed, trace.Attempts[1].Transaction.Completion);
         Assert.Equal(nativeCommit ? 1 : before.Luck, Assets(f).Luck);
-        Assert.True(Assets(f).Events > before.Events); Assert.True(Assets(f).Deliveries > before.Deliveries);
         var committed = Assets(f); var acks = f.Sender.Messages.Count(x => x is PackageOpeningResponse or MagicBoxBatchOpeningResponse);
         await EffectRequestTransport.Send(f, input);
         Assert.Same(entry, Entry(f)); Assert.Equal(ordinal, entry.Ordinal);

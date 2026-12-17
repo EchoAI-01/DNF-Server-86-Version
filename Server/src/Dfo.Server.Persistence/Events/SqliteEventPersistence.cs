@@ -24,6 +24,7 @@ internal sealed class SqliteEventPersistence(SqliteDatabase database) : IEventPe
 
     public ValueTask<EventConfiguration?> ConfigurationAsync(int id, CancellationToken ct) => database.ReadFirstAsync(
         "SELECT revision,input,parameters,state FROM event_configuration WHERE event_id=@id;",
+        SqliteOwner.Event(id),
         p => p.AddWithValue("@id", id), r =>
         {
             var configuration = JsonSerializer.Deserialize<EventConfiguration>(r.GetString(1))

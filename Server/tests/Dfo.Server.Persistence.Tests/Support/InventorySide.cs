@@ -206,6 +206,10 @@ internal sealed class InventorySide
             Settled(scope, () => inner.LoadAccountAsync(accountId, characterId, cancellationToken),
                 cancellationToken);
 
+        public ValueTask<IReadOnlyList<ItemReference>> LoadEquipmentAsync(
+            AccountId accountId, CharacterId characterId, CancellationToken cancellationToken) =>
+            Settled(scope, () => inner.LoadEquipmentAsync(accountId, characterId, cancellationToken),
+                cancellationToken);
     }
 
     private sealed class PerCallMutations(

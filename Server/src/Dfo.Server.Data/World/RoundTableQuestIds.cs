@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace Dfo.Server.Data.World;
 
 public static class RoundTableQuestIds
@@ -21,7 +23,10 @@ public static class RoundTableQuestIds
         new(8577, 20169, "gawain"),
     ];
 
-    public static bool Contains(int questId) => questId == Introduction || Summons.Any(quest => quest.QuestId == questId);
+    // Asked for every quest in the archive whenever a character's offers are worked out.
+    private static readonly FrozenSet<int> QuestIds = [Introduction, .. Summons.Select(quest => quest.QuestId)];
+
+    public static bool Contains(int questId) => QuestIds.Contains(questId);
 }
 
 public sealed record RoundTableSummons(int QuestId, int NpcId, string ScriptName);

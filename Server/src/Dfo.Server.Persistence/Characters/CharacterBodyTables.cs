@@ -48,6 +48,7 @@ internal sealed partial class SqliteCharacterConditionTable(SqliteDatabase datab
             trailing_byte
             FROM character_condition WHERE character_id=@cid;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterConditionRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt64(2), reader.GetInt32(3),
@@ -86,6 +87,7 @@ internal sealed partial class SqliteCharacterStatsTable(SqliteDatabase database)
             stat_water_resistance, stat_weight
             FROM character_stats WHERE character_id=@cid;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterStatsRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3),
@@ -107,6 +109,7 @@ internal sealed partial class SqliteCharacterPvpRecordTable(SqliteDatabase datab
         CharacterId characterId, CancellationToken cancellationToken) =>
         database.ReadFirstAsync(
             "SELECT grade, rating_grade FROM character_pvp_record WHERE character_id=@cid;",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterPvpGradeRow(reader.GetInt32(0), reader.GetInt32(1)),
             cancellationToken);
@@ -119,6 +122,7 @@ internal sealed partial class SqliteCharacterPvpSkillStateTable(SqliteDatabase d
         CharacterId characterId, CancellationToken cancellationToken) =>
         database.ReadFirstAsync(
             "SELECT skills_initialized,active_skill_build FROM character_pvp_skill_state WHERE character_id=@cid;",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterPvpSkillStateRow(reader.GetInt32(0), reader.GetInt32(1)),
             cancellationToken);
@@ -134,6 +138,7 @@ internal sealed partial class SqliteCharacterSettingsTable(SqliteDatabase databa
             SELECT character_option_blob, user_state_bits
             FROM character_settings WHERE character_id=@cid;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterSettingsRow(
                 // Nothing and nothing-at-all are different here: a character with no option
@@ -155,6 +160,7 @@ internal sealed partial class SqliteCharacterExpertJobTable(SqliteDatabase datab
             expert_job_exp, expert_job_type, giveup_count
             FROM character_expert_job WHERE character_id=@cid;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterExpertJobRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt64(3),
@@ -335,6 +341,7 @@ internal sealed class SqliteCharacterDailyChallengeTable(SqliteDatabase database
         database.ReadAllAsync(
             "SELECT group_index, group_id, claimed_at FROM character_daily_challenges "
             + "WHERE character_id=@cid ORDER BY group_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new DailyChallengeRow(
                 reader.GetInt32(0), reader.GetInt32(1), !reader.IsDBNull(2)),

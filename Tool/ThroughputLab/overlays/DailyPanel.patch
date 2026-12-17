@@ -1,0 +1,363 @@
+diff --git a/Server/src/Dfo.Server.Abstractions/Characters/ICharacterEntryStateServices.cs b/Server/src/Dfo.Server.Abstractions/Characters/ICharacterEntryStateServices.cs
+--- a/Server/src/Dfo.Server.Abstractions/Characters/ICharacterEntryStateServices.cs
++++ b/Server/src/Dfo.Server.Abstractions/Characters/ICharacterEntryStateServices.cs
+@@ -213,8 +213,22 @@
+ public sealed record CharacterDisplayStorage(CharacterProfileStorageRecord Profile, CharacterSkillStorageRecord Skill,
+     CharacterQuestStorageRecord Quest);
+
++public sealed record DailyPanelStorage(byte Level, IReadOnlyList<CharacterDailyChallengeStorageGroup> Groups,
++    IReadOnlyList<(int SlotIndex, byte Value)>? Flags);
++
++public sealed record DailyPanelView(uint Level, IReadOnlyList<CharacterDailyChallengeGroupState> Groups,
++    byte[] Claims, byte[]? Visibility);
++
+ public interface ICharacterEntryStateRepository
+ {
++    async ValueTask<DailyPanelStorage> LoadDailyPanelAsync(AccountId account, CharacterId character,
++        bool includeFlags, CancellationToken token)
++    {
++        var entry = await LoadAsync(account, character, token).ConfigureAwait(false);
++        return new(entry.Progression.Level, entry.Progression.DailyChallenges,
++            includeFlags ? entry.Quest.ClearFlags : null);
++    }
++
+     async ValueTask<CharacterDisplayStorage> LoadDisplayAsync(AccountId accountId, CharacterId characterId,
+         CancellationToken token)
+     {
+@@ -253,6 +267,14 @@
+
+ public interface ICharacterEntryStateDomainService
+ {
++    async ValueTask<DailyPanelView> LoadDailyPanelAsync(AccountId account, CharacterId character,
++        bool includeFlags, CancellationToken token)
++    {
++        var entry = await LoadAsync(account, character, token).ConfigureAwait(false);
++        return new(entry.Progression.DailyChallengeCharacterLevel, entry.Progression.DailyChallenges,
++            entry.Progression.DailyChallengeClaimFlags, includeFlags ? entry.Quests.VisibilityFlags : null);
++    }
++
+     async ValueTask<(CharacterPublicEntryState Public, CharacterSkillsEntryState Skills)> LoadDisplayAsync(
+         AccountId accountId, CharacterId characterId, CancellationToken token)
+     {
+diff --git a/Server/src/Dfo.Server.Application/Characters/CharacterEntryAssembly.cs b/Server/src/Dfo.Server.Application/Characters/CharacterEntryAssembly.cs
+--- a/Server/src/Dfo.Server.Application/Characters/CharacterEntryAssembly.cs
++++ b/Server/src/Dfo.Server.Application/Characters/CharacterEntryAssembly.cs
+@@ -303,6 +303,24 @@
+
+         var notifications = await questNotifications.ReadAsync(characterId, cancellationToken)
+             .ConfigureAwait(false);
++        var flags = await ReadFlagsAsync(characterId, cancellationToken).ConfigureAwait(false);
++        return new CharacterQuestStorageRecord(active, notifications, flags);
++    }
++
++    public async ValueTask<DailyPanelStorage> LoadDailyPanelAsync(AccountId account, CharacterId character,
++        bool includeFlags, CancellationToken token)
++    {
++        if (account.Value <= 0 || character.Value <= 0) throw new ArgumentOutOfRangeException(nameof(account));
++        var row = await characters.FindEntryAsync(character, token).ConfigureAwait(false);
++        if (row is null || row.AccountId != account.Value)
++            throw new InvalidDataException("Daily challenge panel owner is no longer valid.");
++        var flags = includeFlags ? await ReadFlagsAsync(character, token).ConfigureAwait(false) : null;
++        return new(checked((byte)row.Level), await ReadGroupsAsync(character, token).ConfigureAwait(false), flags);
++    }
++
++    private async ValueTask<IReadOnlyList<(int SlotIndex, byte Value)>> ReadFlagsAsync(
++        CharacterId characterId, CancellationToken cancellationToken)
++    {
+         var flags = new List<(int, byte)>();
+         foreach (var flag in await questClearFlags.ReadAsync(characterId, cancellationToken)
+                      .ConfigureAwait(false))
+@@ -315,7 +333,48 @@
+             flags.Add((flag.SlotIndex, checked((byte)flag.FlagValue)));
+         }
+
+-        return new CharacterQuestStorageRecord(active, notifications, flags);
++        return flags;
++    }
++
++    private async ValueTask<IReadOnlyList<CharacterDailyChallengeStorageGroup>> ReadGroupsAsync(
++        CharacterId characterId, CancellationToken cancellationToken)
++    {
++        var groupRows = await challenges.ReadAsync(characterId, cancellationToken)
++            .ConfigureAwait(false);
++        var claimed = groupRows.Where(group => group.Claimed)
++            .Select(group => group.GroupIndex).ToHashSet();
++        var groups = new List<CharacterDailyChallengeStorageGroup>();
++        foreach (var group in groupRows)
++        {
++            if (group.GroupIndex is < 0 or >= 6 || group.GroupId < 0)
++            {
++                throw new InvalidDataException("Daily challenge group is out of range.");
++            }
++
++            var entries = new List<(int, int, int, int)>();
++            foreach (var entry in await challengeEntries.ReadAsync(
++                         characterId, group.GroupIndex, cancellationToken).ConfigureAwait(false))
++            {
++                if (entry.EntryIndex < 0 || entry.TrackLikeId < 0 || entry.ValueA < 0
++                    || entry.ValueB < 0)
++                {
++                    throw new InvalidDataException("Daily challenge entry is out of range.");
++                }
++
++                entries.Add((entry.EntryIndex, entry.TrackLikeId, entry.ValueA, entry.ValueB));
++            }
++
++            groups.Add(new CharacterDailyChallengeStorageGroup(
++                checked((byte)group.GroupIndex), group.GroupId, entries,
++                claimed.Contains(group.GroupIndex)));
++        }
++
++        if (claimed.Except(groupRows.Select(value => value.GroupIndex)).Any())
++        {
++            throw new InvalidDataException("Daily challenge claim references a missing group.");
++        }
++
++        return groups;
+     }
+
+     private async ValueTask<CharacterProgressionStorageRecord> LoadProgressionAsync(
+@@ -333,41 +392,7 @@
+             .ConfigureAwait(false) ?? new GoldLimitRow(0, 0);
+         var goldLevel = goldLimits.UpgradeLevel(gold.CarryLimit, gold.AuctionLimit);
+
+-        var groupRows = await challenges.ReadAsync(characterId, cancellationToken)
+-            .ConfigureAwait(false);
+-        var claimed = groupRows.Where(group => group.Claimed)
+-            .Select(group => group.GroupIndex).ToHashSet();
+-        var groups = new List<CharacterDailyChallengeStorageGroup>();
+-        foreach (var group in groupRows)
+-        {
+-            if (group.GroupIndex is < 0 or >= 6 || group.GroupId < 0)
+-            {
+-                throw new InvalidDataException("Daily challenge group is out of range.");
+-            }
+-
+-            var entries = new List<(int, int, int, int)>();
+-            foreach (var entry in await challengeEntries.ReadAsync(
+-                         characterId, group.GroupIndex, cancellationToken).ConfigureAwait(false))
+-            {
+-                if (entry.EntryIndex < 0 || entry.TrackLikeId < 0 || entry.ValueA < 0
+-                    || entry.ValueB < 0)
+-                {
+-                    throw new InvalidDataException("Daily challenge entry is out of range.");
+-                }
+-
+-                entries.Add((entry.EntryIndex, entry.TrackLikeId, entry.ValueA, entry.ValueB));
+-            }
+-
+-            groups.Add(new CharacterDailyChallengeStorageGroup(
+-                checked((byte)group.GroupIndex), group.GroupId, entries,
+-                claimed.Contains(group.GroupIndex)));
+-        }
+-
+-        if (claimed.Except(groupRows.Select(value => value.GroupIndex)).Any())
+-        {
+-            throw new InvalidDataException("Daily challenge claim references a missing group.");
+-        }
+-
++        var groups = await ReadGroupsAsync(characterId, cancellationToken).ConfigureAwait(false);
+         var tails = await challengeTails.ReadAsync(characterId, cancellationToken)
+             .ConfigureAwait(false);
+         var schedules = (await dailySchedules.ReadAsync(characterId, cancellationToken)
+diff --git a/Server/src/Dfo.Server.Application/Characters/CharacterEntryStateServices.cs b/Server/src/Dfo.Server.Application/Characters/CharacterEntryStateServices.cs
+--- a/Server/src/Dfo.Server.Application/Characters/CharacterEntryStateServices.cs
++++ b/Server/src/Dfo.Server.Application/Characters/CharacterEntryStateServices.cs
+@@ -98,14 +98,39 @@
+
+ internal sealed class CharacterProgressionEntryProjection : ICharacterProgressionEntryProjection
+ {
++    internal static DailyPanelView BuildPanel(DailyPanelStorage storage)
++    {
++        var claimFlags = new byte[6];
++        foreach (var group in storage.Groups.Where(value => value.Claimed))
++        {
++            claimFlags[group.GroupIndex] = 1;
++        }
++
++        byte[]? flags = null;
++        if (storage.Flags is { } rows)
++        {
++            flags = new byte[30_000];
++            foreach (var row in rows) flags[row.SlotIndex] = row.Value;
++        }
++        return new(storage.Level,
++            storage.Groups.OrderBy(value => value.GroupIndex)
++                .Select(group => new CharacterDailyChallengeGroupState(
++                    group.GroupIndex,
++                    checked((uint)group.GroupId),
++                    group.Entries.OrderBy(value => value.EntryIndex)
++                        .Select(value => new CharacterDailyChallengeItemState(
++                            checked((uint)value.TrackId),
++                            checked((uint)value.ValueA),
++                            checked((uint)value.ValueB)))
++                        .ToArray(),
++                    group.Claimed))
++                .ToArray(),
++            claimFlags, flags);
++    }
++
+     public CharacterProgressionEntryState Build(CharacterProgressionStorageRecord storage)
+     {
+-        var claimFlags = new byte[6];
+-        foreach (var group in storage.DailyChallenges.Where(value => value.Claimed))
+-        {
+-            claimFlags[group.GroupIndex] = 1;
+-        }
+-
++        var daily = BuildPanel(new(storage.Level, storage.DailyChallenges, null));
+         return new CharacterProgressionEntryState(
+             storage.GrowthWeaponStages.Select(checkedValue => checked((byte)checkedValue)).ToArray(),
+             checked((byte)storage.CubeType),
+@@ -118,19 +143,8 @@
+             0,
+             storage.DailyReviveCoinClaimed,
+             storage.Level,
+-            storage.DailyChallenges.OrderBy(value => value.GroupIndex)
+-                .Select(group => new CharacterDailyChallengeGroupState(
+-                    group.GroupIndex,
+-                    checked((uint)group.GroupId),
+-                    group.Entries.OrderBy(value => value.EntryIndex)
+-                        .Select(value => new CharacterDailyChallengeItemState(
+-                            checked((uint)value.TrackId),
+-                            checked((uint)value.ValueA),
+-                            checked((uint)value.ValueB)))
+-                        .ToArray(),
+-                    group.Claimed))
+-                .ToArray(),
+-            claimFlags,
++            daily.Groups,
++            daily.Claims,
+             storage.DailyChallengeTailIds.Select(value => checked((uint)value)).ToArray(),
+             storage.Schedules.OrderBy(value => value.SortOrder)
+                 .Select((value, index) => new CharacterScheduleCompatibilityState(
+@@ -265,6 +279,13 @@
+             ? guild.MedalAura : null;
+     }
+
++    public async ValueTask<DailyPanelView> LoadDailyPanelAsync(AccountId account, CharacterId character,
++        bool includeFlags, CancellationToken token)
++    {
++        var state = await repository.LoadDailyPanelAsync(account, character, includeFlags, token).ConfigureAwait(false);
++        return CharacterProgressionEntryProjection.BuildPanel(state);
++    }
++
+     public async ValueTask<CharacterEntryState> LoadAsync(
+         AccountId accountId,
+         CharacterId characterId,
+diff --git a/Server/src/Dfo.Server.Protocol/Game/QuestProgress/DailyChallengeViewChangedHandler.cs b/Server/src/Dfo.Server.Protocol/Game/QuestProgress/DailyChallengeViewChangedHandler.cs
+--- a/Server/src/Dfo.Server.Protocol/Game/QuestProgress/DailyChallengeViewChangedHandler.cs
++++ b/Server/src/Dfo.Server.Protocol/Game/QuestProgress/DailyChallengeViewChangedHandler.cs
+@@ -11,6 +11,8 @@
+     ICharacterEntryStateDomainService entries, IDailyChallengeDomainService challenges)
+     : INotificationHandler<DailyChallengeViewChanged>
+ {
++    private static readonly string? panelMode = Environment.GetEnvironmentVariable("LAB_PANEL");
++
+     public async ValueTask<IReadOnlyList<IServerNetworkMessage>> ComposeAsync(NotificationRecipient recipient,
+         DailyChallengeViewChanged notification, CancellationToken ct)
+     {
+@@ -18,12 +20,34 @@
+         if (recipient.CharacterId != character || !sessions.TryGetInWorld(character, out var session)
+             || session.ConnectionId != recipient.ConnectionId
+             || !await challenges.IsCurrentAsync(character, notification.Period, ct).ConfigureAwait(false)) return [];
+-        var entry = await entries.LoadAsync(session.AccountId, character, ct).ConfigureAwait(false);
++        var flags = notification.QuestVisibilityChanged;
++        DailyChallengeStateMessage update;
++        byte[]? visibility;
++        if (panelMode is "1" or "2")
++        {
++            var panel = await entries.LoadDailyPanelAsync(session.AccountId, character, flags, ct).ConfigureAwait(false);
++            update = new(panel);
++            visibility = panel.Visibility;
++            if (panelMode == "2")
++            {
++                var original = await entries.LoadAsync(session.AccountId, character, ct).ConfigureAwait(false);
++                var equal = update.EncodeBody().SequenceEqual(StateSynchronizationPayloadCodec.EncodeDailyChallenge(original.Progression))
++                    && (flags ? visibility is not null && visibility.SequenceEqual(original.Quests.VisibilityFlags) : visibility is null);
++                Console.WriteLine($"Panel check {equal} flags={flags}");
++                if (!equal) throw new InvalidDataException("Daily panel mismatch.");
++            }
++        }
++        else
++        {
++            var entry = await entries.LoadAsync(session.AccountId, character, ct).ConfigureAwait(false);
++            update = new(entry.Progression);
++            visibility = flags ? entry.Quests.VisibilityFlags : null;
++        }
+         if (!sessions.IsInWorld(session)
+             || !await challenges.IsCurrentAsync(character, notification.Period, ct).ConfigureAwait(false)) return [];
+         var frames = new List<IServerNetworkMessage>();
+-        if (notification.QuestVisibilityChanged) frames.Add(new QuestVisibilityMessage(entry.Quests.VisibilityFlags));
+-        frames.Add(new DailyChallengeStateMessage(entry.Progression));
++        if (visibility is not null) frames.Add(new QuestVisibilityMessage(visibility));
++        frames.Add(update);
+         if (notification.DungeonClear is not { } run) return frames;
+         // The A21 handler reads one opaque word. Keep it stable within the same run.
+         var hash = 2166136261u;
+diff --git a/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationMessages.cs b/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationMessages.cs
+--- a/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationMessages.cs
++++ b/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationMessages.cs
+@@ -100,11 +100,18 @@
+     internal override byte[] EncodeBody() => StateSynchronizationPayloadCodec.EncodeQuestVisibility(Flags);
+ }
+
+-internal sealed record DailyChallengeStateMessage(
+-    CharacterProgressionEntryState Progression) : GameStateSynchronizationMessage, IGameNotiMessage
+-{
++internal sealed record DailyChallengeStateMessage : GameStateSynchronizationMessage, IGameNotiMessage
++{
++    internal CharacterProgressionEntryState? Progression { get; }
++    private readonly Dfo.Server.Abstractions.Characters.DailyPanelView? panel;
++
++    internal DailyChallengeStateMessage(CharacterProgressionEntryState state) => Progression = state;
++    internal DailyChallengeStateMessage(Dfo.Server.Abstractions.Characters.DailyPanelView state) => panel = state;
++
+     internal override ushort Type => 0x0286;
+-    internal override byte[] EncodeBody() => StateSynchronizationPayloadCodec.EncodeDailyChallenge(Progression);
++    internal override byte[] EncodeBody() => panel is null
++        ? StateSynchronizationPayloadCodec.EncodeDailyChallenge(Progression!)
++        : StateSynchronizationPayloadCodec.EncodeDailyChallenge(panel.Level, panel.Groups, panel.Claims);
+ }
+
+ internal sealed record DailyChallengeClearMessage(uint CompletionToken) : GameStateSynchronizationMessage, IGameNotiMessage
+diff --git a/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationPayloadCodec.Entry.cs b/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationPayloadCodec.Entry.cs
+--- a/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationPayloadCodec.Entry.cs
++++ b/Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationPayloadCodec.Entry.cs
+@@ -293,19 +293,23 @@
+         writer.Write(flags.Length); writer.Write(flags); return stream.ToArray();
+     }
+
+-    public static byte[] EncodeDailyChallenge(CharacterProgressionEntryState state)
++    public static byte[] EncodeDailyChallenge(CharacterProgressionEntryState state) =>
++        EncodeDailyChallenge(state.DailyChallengeCharacterLevel, state.DailyChallenges, state.DailyChallengeClaimFlags);
++
++    internal static byte[] EncodeDailyChallenge(uint level, IReadOnlyList<CharacterDailyChallengeGroupState> challenges,
++        byte[] claims)
+     {
+         // A21's updater at RVA 0x00484FB0 accepts five group positions. The stored
+         // sixth flag and tail IDs belong to the legacy projection.
+         const int groupCount = 5;
+-        if (state.DailyChallengeClaimFlags.Length < groupCount)
++        if (claims.Length < groupCount)
+             throw new InvalidDataException("Daily challenge state must include all five A21 claim flags.");
+
+-        var groups = state.DailyChallenges.Where(group => group.GroupIndex < groupCount)
++        var groups = challenges.Where(group => group.GroupIndex < groupCount)
+             .OrderBy(group => group.GroupIndex).ToArray();
+         using var stream = new MemoryStream();
+         using var writer = new BinaryWriter(stream);
+-        writer.Write(Math.Max(1u, state.DailyChallengeCharacterLevel));
++        writer.Write(Math.Max(1u, level));
+         writer.Write((uint)groups.Length);
+         foreach (var group in groups)
+         {
+@@ -319,7 +323,7 @@
+             }
+         }
+         writer.Write((uint)groupCount);
+-        writer.Write(state.DailyChallengeClaimFlags.AsSpan(0, groupCount));
++        writer.Write(claims.AsSpan(0, groupCount));
+         return stream.ToArray();
+     }
+

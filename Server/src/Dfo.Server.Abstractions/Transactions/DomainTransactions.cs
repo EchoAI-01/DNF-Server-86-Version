@@ -45,6 +45,21 @@ public interface IDomainTransaction
     void RequireRollback() => throw new NotSupportedException("Rollback-only transactions are unavailable.");
 
     /// <summary>
+    /// Whether this use case's outcome must reach the disk before anyone is told about it.
+    /// </summary>
+    bool IsDurableRequired => false;
+
+    /// <summary>
+    /// Asks that this use case's outcome, and every outcome before it, be on disk before it commits.
+    /// </summary>
+    /// <remarks>
+    /// Storage batches ordinary outcomes and writes them a few milliseconds later, so a crash can
+    /// lose the last of them. Rules that settle something too valuable to lose that way -- an item
+    /// changing hands, an enhancement result -- ask for this instead of every use case paying for it.
+    /// </remarks>
+    void RequireDurable() { }
+
+    /// <summary>
     /// Registers a best-effort effect after the entire transaction commits. A repeated key
     /// replaces the effect. Publication failure is logged without changing the committed outcome.
     /// Read-only transactions reject effects.

@@ -27,8 +27,9 @@ public sealed class LuckyCharacterCodecTests
         var seed = SelectCharacterPayloadTestData.CreateComplete() with { Events = EventPlayerSnapshot.Empty };
         var session = Dfo.Server.Data.World.SelectedSessionIdentity.Create(seed.Account.AccountId,
             seed.Character.Identity.CharacterId, new("lucky-town-test"), 1, 10010);
-        var projection = new TownReturnProjection(LuckyClients(new(new(3, []), false)));
-        var frames = await projection.FramesAsync(session, seed, seed.Character.Position, default);
+        var projection = new TownReturnProjection(LuckyClients(new(new(3, []), false), seed));
+        var frames = await projection.FramesAsync(session, Dfo.Server.Data.World.TownReturnView.From(seed),
+            seed.Character.Position, default);
         Assert.Equal(new byte[4], Assert.IsType<LuckyCharacterListMessage>(frames[^3]).EncodeBody());
         Assert.IsType<SkillStateMessage>(frames[^2]);
         Assert.Equal(new byte[3], Assert.IsType<FatigueAccelerationStateMessage>(frames[^1]).EncodeBody());
@@ -75,10 +76,12 @@ public sealed class LuckyCharacterCodecTests
         Assert.Equal(new byte[] { 0x2C, 0x01, 1 }, Assert.Single(entry.OfType<FatigueAccelerationStateMessage>()).EncodeBody());
     }
 
-    private static ManagedEventClientProjection LuckyClients(LuckyCharacterPlayerState state) =>
+    private static ManagedEventClientProjection LuckyClients(LuckyCharacterPlayerState state, Dfo.Server.Data.Game.SelectCharacterResult? view = null) =>
         ProtocolAlgorithmFixture.ManagedEventClients(services =>
         {
             services.AddLuckyCharacterSlice();
+            services.AddSingleton(TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedCharacterCurrentViewDomainService>(
+                (_, _) => ValueTask.FromResult(view)));
             services.AddSingleton(TestRequired.Absent<ILuckyCharacterPlayerDomainService>((_, _) => ValueTask.FromResult(state)));
             services.AddSingleton(TestRequired.Absent<ICharacterCurrentStateQueryDomainService>());
             services.AddSingleton(TestRequired.Absent<IDungeonParticipationDomainService>());

@@ -460,6 +460,10 @@ public sealed class TheCharacterChangesAsYouDressItTests(ArchiveContentFixture a
     private sealed class FixedCurrentState(SelectCharacterResult result) : ICharacterStateProjectionDomainService
     {
         public ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult ignored, CancellationToken token) => ValueTask.FromResult(result);
+
+        public ValueTask<Dfo.Server.Data.World.DungeonEntryView> RefreshDungeonAsync(
+            Dfo.Server.Data.World.DungeonEntryView ignored, CancellationToken token) =>
+            ValueTask.FromResult(Dfo.Server.Data.World.DungeonEntryView.From(result, includeSupport: true));
     }
 
     private World Build(
@@ -518,6 +522,9 @@ public sealed class TheCharacterChangesAsYouDressItTests(ArchiveContentFixture a
     private sealed class UnchangedCurrentState : ICharacterStateProjectionDomainService
     {
         public ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult result, CancellationToken token) => ValueTask.FromResult(result);
+
+        public ValueTask<Dfo.Server.Data.World.DungeonEntryView> RefreshDungeonAsync(
+            Dfo.Server.Data.World.DungeonEntryView view, CancellationToken token) => ValueTask.FromResult(view);
     }
 
     private sealed record World(

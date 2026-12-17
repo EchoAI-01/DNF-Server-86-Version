@@ -1,0 +1,8 @@
+# Hashes in the evidence refer to the exact git apply inputs.
+# Link.patch has CRLF context for a multi-line SQL string in the pinned source.
+overlays/*.patch -text
+overlays/Link.patch whitespace=cr-at-eol
+# The seventh context line in the final DailyPanel hunk is empty.
+overlays/DailyPanel.patch whitespace=-blank-at-eof
+# Applied with git apply --cached against LF index content.
+profiling/*.patch -text

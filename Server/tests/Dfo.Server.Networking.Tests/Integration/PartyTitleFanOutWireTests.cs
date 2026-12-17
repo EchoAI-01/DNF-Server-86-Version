@@ -24,6 +24,35 @@ public sealed class PartyTitleFanOutWireTests(ITestOutputHelper output)
     private const int PerPersonBytes = 670;
 
     [PvfFact]
+    public async Task OnlyTheCrossingViewerReceivesTheUnchangedPartyAndThenItsRemoval()
+    {
+        using var timeout = new CancellationTokenSource(CharacterizationCollection.Budget);
+        var ct = timeout.Token;
+        await using var server = await CharacterizationHost.StartAsync(null, ct);
+        var (leader, observer, walkIn) = await WalkInPastATitledPartyAsync(server, ct);
+        using var _ = leader;
+        using var __ = observer;
+        var existing = Assert.Single(walkIn, f => f.Is(0, 0x0009));
+        using var viewer = await server.EnterWorldAsync("viewer", "title-viewer", "TitleViewer", ct);
+        await observer.FenceAsync(ct);
+        var before = observer.Frames.Count();
+        var entering = viewer.Frames.Count();
+        await viewer.MoveToSharedAreaAsync(ct);
+        await observer.FenceAsync(ct);
+        var arrival = observer.Frames.Skip(before).ToArray();
+        Assert.Contains(arrival, f => f.Is(0, 0x0017));
+        Assert.DoesNotContain(arrival, f => f.Is(0, 0x0009));
+        var directory = Assert.Single(viewer.Frames.Skip(entering), f => f.Is(0, 0x0009));
+        Assert.Equal(existing.Body.ToArray(), directory.Body.ToArray());
+
+        var leaving = viewer.Frames.Count();
+        await viewer.SendAsync(0x0024, Convert.FromHexString("01003E07FF00050100000000000000"), ct);
+        await viewer.FenceAsync(ct);
+        var clear = Assert.Single(viewer.Frames.Skip(leaving), f => f.Is(0, 0x0009));
+        Assert.Equal<byte>([1, 0, existing.Body[2], existing.Body[3], 3], clear.Body.ToArray());
+    }
+
+    [PvfFact]
     public async Task A_maximum_length_party_title_keeps_a_walk_in_within_the_per_person_bound()
     {
         using var timeout = new CancellationTokenSource(CharacterizationCollection.Budget);

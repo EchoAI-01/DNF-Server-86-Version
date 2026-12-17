@@ -55,7 +55,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
         // with the published session, so this conjunct admits exactly the connections the two
         // before it do.
         var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
+            : await currentViews.TryLoadReturnAsync(session, cancellationToken).ConfigureAwait(false);
         if (session is null || result is null
             || onlineCharacters.PositionOf(session) is not { } position)
         {
@@ -142,7 +142,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
 
     private async ValueTask<IReadOnlyList<ReturningMember>> ResolveReturningMembersAsync(
         SelectedSessionIdentity requester,
-        SelectCharacterResult requesterRuntime,
+        TownReturnView requesterRuntime,
         CharacterPositionState requesterPosition,
         CancellationToken cancellationToken)
     {
@@ -164,7 +164,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
         {
             var current = sessions.TryGetInWorld(member.CharacterId, out var inWorld) ? inWorld : null;
             var runtime = current is null ? null
-                : await currentViews.TryLoadAsync(current, cancellationToken).ConfigureAwait(false);
+                : await currentViews.TryLoadReturnAsync(current, cancellationToken).ConfigureAwait(false);
             if (current is null
                 || current == requester
                 || current.AccountId != member.Character.AccountId
@@ -184,7 +184,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
 
     private sealed record ReturningMember(
         SelectedSessionIdentity Session,
-        SelectCharacterResult Runtime,
+        TownReturnView Runtime,
         CharacterPositionState Position);
     private async ValueTask<bool> EnterSelectDungeonAsync(CommandExecutionContext execution,
         NetworkDispatchContext context,
@@ -213,7 +213,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
         CancellationToken cancellationToken)
     {
         var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
+            : await currentViews.TryLoadDungeonAsync(session, includeSupport: false, cancellationToken).ConfigureAwait(false);
         if (session is null || result is null)
         {
             // Reached before a character is published. Nothing can be answered from an unpublished
@@ -226,7 +226,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
             return false;
         }
 
-        var spawn = result.World.Channel.Spawn;
+        var standing = result.Character.Position;
         var requesterCharacter = new PartyCharacterSnapshot(
             session.AccountId, session.CharacterId, session.WireUserId, null);
         var roster = parties.FindParty(requesterCharacter);
@@ -283,10 +283,10 @@ internal sealed partial class GameDungeonSelectionCommandHandler
             session.WireUserId,
             message.Selection,
             intent,
-            spawn.TownId,
-            spawn.AreaId,
-            spawn.X,
-            spawn.Y);
+            standing.TownId,
+            standing.AreaId,
+            standing.X,
+            standing.Y);
 
         // Addressed to the connection the request arrived on. The session records the connection
         // it was published against, and while the two are the same today, a reply belongs to the
@@ -317,20 +317,18 @@ internal sealed partial class GameDungeonSelectionCommandHandler
             IReadOnlyList<IGameServerMessage> Messages)>();
         foreach (var member in attached)
         {
-            var refreshed = await currentState.RefreshAsync(member.Runtime, cancellationToken)
+            var refreshed = await currentState.RefreshDungeonAsync(member.Runtime, cancellationToken)
                 .ConfigureAwait(false);
-            var equipment = refreshed.CharacterInventory.Containers
-                .SingleOrDefault(value => value.ContainerType == InventoryContainerType.Equipment)
-                ?.Items ?? [];
+            var equipment = refreshed.Equipment;
             var deferSelection = visits.DefersSelectionState(refreshed.Character.Progression.Level, refreshed.Character.TutorialCompleted);
             List<IGameServerMessage> notifications =
             [
                 new ExtendedUserStateMessage(
                     refreshed.Character,
-                    refreshed.CharacterEntry.Public,
-                    refreshed.CharacterEntry.Skills,
+                    refreshed.Public,
+                    refreshed.Skills,
                     equipment,
-                    refreshed.World.PreparedAt),
+                    refreshed.PreparedAt),
             ];
             // Populate the activity cache before USER_STATE and the permission list rebuild selection.
             if (!deferSelection)
@@ -344,7 +342,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
             notifications.AddRange(await HousingCurrentProjection.ReadAsync(housing, member.Session, cancellationToken).ConfigureAwait(false));
             if (!deferSelection)
             {
-                notifications.Add(new DungeonPermissionStateMessage(refreshed.CharacterEntry.Progression.Dungeons));
+                notifications.Add(new DungeonPermissionStateMessage(refreshed.Dungeons));
                 if (intent.GuildSelection?.Origins.ContainsKey(member.Session) == true)
                 {
                     notifications.Add(new Dfo.Server.Protocol.Game.GuildDungeon.GuildDungeonInfoMessage(
@@ -411,18 +409,20 @@ internal sealed partial class GameDungeonSelectionCommandHandler
 
     private async ValueTask<IReadOnlyList<(
         SelectedSessionIdentity Session,
-        SelectCharacterResult Runtime)>> ResolveSelectionMembersAsync(
+        DungeonEntryView Runtime)>> ResolveSelectionMembersAsync(
         SelectedSessionIdentity requester,
-        SelectCharacterResult requesterRuntime,
+        DungeonEntryView requesterRuntime,
         PartySnapshot roster,
         CancellationToken cancellationToken)
     {
-        var members = new List<(SelectedSessionIdentity, SelectCharacterResult)>();
+        var members = new List<(SelectedSessionIdentity, DungeonEntryView)>();
         foreach (var member in roster.Members.OrderBy(value => value.Slot))
         {
             var current = sessions.TryGetInWorld(member.CharacterId, out var inWorld) ? inWorld : null;
+            // The requester's view was read by this command already; nothing has written since.
             var runtime = current is null ? null
-                : await currentViews.TryLoadAsync(current, cancellationToken).ConfigureAwait(false);
+                : current == requester ? requesterRuntime
+                : await currentViews.TryLoadDungeonAsync(current, includeSupport: false, cancellationToken).ConfigureAwait(false);
             if (current is null
                 || current.AccountId != member.Character.AccountId
                 || current.WireUserId != member.WireUserId

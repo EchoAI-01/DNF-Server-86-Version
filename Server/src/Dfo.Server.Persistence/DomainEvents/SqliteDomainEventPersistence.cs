@@ -53,6 +53,9 @@ internal sealed class SqliteDomainEventPersistence(SqliteDatabase database) : ID
             r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.GetInt32(9)), cancellationToken);
     }
 
+    public ValueTask WaitCommittedAsync(CancellationToken cancellationToken) =>
+        database.WaitCommittedAsync(cancellationToken);
+
     public async ValueTask<DateTimeOffset?> NextDueAsync(string subscriberId, CancellationToken cancellationToken)
     {
         var row = await database.ReadFirstAsync("""

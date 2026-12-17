@@ -112,6 +112,7 @@ public sealed class GameplayWriteEntryTableTests
         typeof(AltarStateStore),
         typeof(GuardianAltarRuntimeStore),
         typeof(OnlineCharacterRuntimeDomainService),
+        typeof(Dfo.Server.Application.Characters.TownParticipantViews),
         typeof(Dfo.Server.Application.Benefits.SessionBenefits),
         typeof(Dfo.Server.Application.Benefits.GameplayBenefitRegistry),
         // TASK-30: the rest of the in-process gameplay state, found by GameplayStateCensusTests.
@@ -560,6 +561,8 @@ public sealed class GameplayWriteEntryTableTests
         ["GuildNameOperationSessionDomainService.Cancel(SelectedSessionIdentity)"] = W,
 
         // OnlineCharacterLocationDomainService
+        ["TownParticipantViews.Find(SelectedSessionIdentity, Int64, DateTimeOffset)"] = R,
+        ["TownParticipantViews.Keep(SelectedSessionIdentity, Int64, DateTimeOffset, Stored)"] = W,
         ["OnlineCharacterLocationDomainService.AreOnSameChannel(SelectedSessionIdentity, SelectedSessionIdentity)"] = R,
         ["OnlineCharacterLocationDomainService.Arrive(SelectedSessionIdentity, TownAreaKey, CharacterPositionState, Boolean)"] = W,
         ["OnlineCharacterLocationDomainService.Begin(SelectedSessionIdentity, TownAreaKey, CharacterPositionState, Boolean)"] = W,
@@ -572,6 +575,8 @@ public sealed class GameplayWriteEntryTableTests
         ["OnlineCharacterLocationDomainService.Query(TownAreaFilter)"] = R,
         ["OnlineCharacterLocationDomainService.StandingOf(SelectedSessionIdentity)"] = R,
         ["OnlineCharacterLocationDomainService.Step(SelectedSessionIdentity, CharacterPositionState)"] = W,
+        ["OnlineCharacterLocationDomainService.StepFromLane(SelectedSessionIdentity, Int16, Int16, Byte, TState, TownLaneSend<TState>)"] =
+            Exempt(TownStepLaneRow, "moves a character within its own area and submits the step under the location lock; membership changes stay on the executor"),
         ["OnlineCharacterLocationDomainService.Transfer(SelectedSessionIdentity, TownAreaKey, CharacterPositionState, Boolean)"] = W,
 
         // DungeonParticipationDomainService
@@ -687,7 +692,10 @@ public sealed class GameplayWriteEntryTableTests
         ["OnlineCharacterRuntimeDomainService.CrossInto(SelectedSessionIdentity, TownAreaKey, Int16, Int16, Boolean, Byte?)"] = W,
         ["OnlineCharacterRuntimeDomainService.EndExact(SelectedSessionIdentity)"] = W,
         ["OnlineCharacterRuntimeDomainService.ExpireTownDisguises(DateTimeOffset)"] = W,
+        ["OnlineCharacterRuntimeDomainService.HasConfirmedInitialTownPosition(SelectedSessionIdentity)"] = R,
         ["OnlineCharacterRuntimeDomainService.HpPercentOf(CharacterId)"] = R,
+        ["OnlineCharacterRuntimeDomainService.StepFromLane(SelectedSessionIdentity, Int16, Int16, Byte, TState, TownLaneSend<TState>)"] =
+            Exempt(TownStepLaneRow, "hands the lane's step to the location service, the only writer of positions it wraps"),
         ["OnlineCharacterRuntimeDomainService.IsCoolingDown(CharacterId, ItemCooldownKey)"] = R,
         ["OnlineCharacterRuntimeDomainService.PositionOf(CharacterId)"] = R,
         ["OnlineCharacterRuntimeDomainService.LeaveTown(SelectedSessionIdentity, TownAreaDepartureReason)"] = W,
@@ -899,6 +907,8 @@ public sealed class GameplayWriteEntryTableTests
 
     private const string StartupRow = "开始监听前的启动期工作";
 
+    private const string TownStepLaneRow = "城镇区内移动车道";
+
     private const string TimerEntry =
         "enqueues the body as a timer CMD and waits for it; the private CMD body asserts (the TASK-30 counterexample calls it directly)";
 
@@ -1021,6 +1031,7 @@ public sealed class GameplayWriteEntryTableTests
             [("Dfo.Server.Application/Transactions/CommandFailureAudit.cs", "RunAsync")] = "The failure audit settles after its command's own unit has ended.",
             [("Dfo.Server.Application/Sessions/Lifecycle/SessionDepartureCoordinator.cs", "SettleAsync")] = "A session departure is not a command; the coordinator settles each durable participant step alone, and participants cannot open one.",
             [("Dfo.Server.Application/Inventory/EpicBookDomainService.cs", "InitializeAsync")] = "Startup migration runs before any command exists.",
+            [("Dfo.Server.Application/DomainEvents/DomainEventFollowUps.cs", "RunSubscriberAsync")] = "A follow-up runs after its command's unit has committed, one subscriber per transaction, so a failing one takes back only its own work.",
         };
 
     private static readonly System.Text.RegularExpressions.Regex ScopeBegin =

@@ -12,7 +12,7 @@ internal sealed class SqlitePotionBuffTable(SqliteDatabase database) : IPotionBu
             """
             SELECT kind, item_id, buff_id, expires_at_utc_ticks
             FROM character_potion_buffs WHERE character_id = @character ORDER BY kind;
-            """, p => p.AddWithValue("@character", character.Value),
+            """, SqliteOwner.Character(character.Value), p => p.AddWithValue("@character", character.Value),
             r => new PotionBuffRow((PotionBuffKind)r.GetInt32(0), r.GetInt32(1), r.GetInt32(2),
                 new DateTimeOffset(r.GetInt64(3), TimeSpan.Zero)), ct);
 

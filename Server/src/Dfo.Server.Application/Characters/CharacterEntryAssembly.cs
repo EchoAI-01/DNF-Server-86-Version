@@ -66,6 +66,14 @@ internal sealed class CharacterEntryAssembly(
 
 
 
+    public async ValueTask<(int Progress1, int Progress2)> ReadRosterProgressAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        var row = await statsRows.FindAsync(characterId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException($"Character {characterId.Value} has incomplete required profile state.");
+        return (row.Progress1, row.Progress2);
+    }
+
     public async ValueTask<CharacterEntryStorageRecord> LoadAsync(
         AccountId accountId,
         CharacterId characterId,
@@ -88,6 +96,22 @@ internal sealed class CharacterEntryAssembly(
         var features = await LoadFeaturesAsync(characterId, jobState, cancellationToken).ConfigureAwait(false);
         return new CharacterEntryStorageRecord(
             accountId, characterId, profile, skillState, quests, progression, features);
+    }
+
+    public async ValueTask<CharacterPublicStorageRecord> LoadPublicAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        if (accountId.Value <= 0 || characterId.Value <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(accountId), "Identifiers must be positive.");
+        }
+
+        var jobState = await expertJobs.ReadAsync(characterId, cancellationToken).ConfigureAwait(false);
+        var profile = await LoadProfileAsync(accountId, characterId, jobState, cancellationToken)
+            .ConfigureAwait(false);
+        var flags = await ReadQuestClearFlagsAsync(characterId, cancellationToken).ConfigureAwait(false);
+        return new CharacterPublicStorageRecord(accountId, characterId, profile, flags);
     }
 
     /// <summary>
@@ -288,6 +312,13 @@ internal sealed class CharacterEntryAssembly(
 
         var notifications = await questNotifications.ReadAsync(characterId, cancellationToken)
             .ConfigureAwait(false);
+        var flags = await ReadQuestClearFlagsAsync(characterId, cancellationToken).ConfigureAwait(false);
+        return new CharacterQuestStorageRecord(active, notifications, flags);
+    }
+
+    private async ValueTask<List<(int, byte)>> ReadQuestClearFlagsAsync(
+        CharacterId characterId, CancellationToken cancellationToken)
+    {
         var flags = new List<(int, byte)>();
         foreach (var flag in await questClearFlags.ReadAsync(characterId, cancellationToken)
                      .ConfigureAwait(false))
@@ -300,7 +331,7 @@ internal sealed class CharacterEntryAssembly(
             flags.Add((flag.SlotIndex, checked((byte)flag.FlagValue)));
         }
 
-        return new CharacterQuestStorageRecord(active, notifications, flags);
+        return flags;
     }
 
     private async ValueTask<CharacterProgressionStorageRecord> LoadProgressionAsync(

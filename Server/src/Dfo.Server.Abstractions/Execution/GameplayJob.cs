@@ -15,6 +15,15 @@ public static class GameplayJob
 
     public static bool IsOnExecutor => Active is not null;
 
+    /// <summary>The running job as an opaque identity, or <see langword="null"/> off the executor.</summary>
+    /// <remarks>For a resource a job holds from its first use until it ends, across the use cases it runs:
+    /// comparing identities tells the holding job's own later use from another job's.</remarks>
+    public static object? RunningJob => Active;
+
+    /// <summary>Whether <paramref name="job"/>, an identity <see cref="RunningJob"/> gave, has ended: every end
+    /// hook, the outbox's hand-over to the sender among them, has run. Safe to ask from any thread.</summary>
+    public static bool HasEnded(object job) => job is GameplayJobToken { IsActive: false };
+
     /// <summary>The running job's chain, stamped with its CMD type; children derive from it.</summary>
     public static GameplayCallChain? Current => Active?.Chain;
 
@@ -135,7 +144,9 @@ public static class GameplayJob
 }
 
 /// <summary>How a job ended, as its end hooks see it: cancellation counts as a failure (RQ-031(c)).</summary>
-public readonly record struct GameplayJobEnd(bool Failed, NetworkConnectionContext? Source);
+/// <param name="Backlog">Jobs already waiting behind this one; work that can wait for a quieter
+/// moment uses it to decide whether to do so.</param>
+public readonly record struct GameplayJobEnd(bool Failed, NetworkConnectionContext? Source, int Backlog = 0);
 
 /// <summary>An opaque handle on one running job; only the <see cref="GameplayJobHost"/> that issued it can use it.</summary>
 public sealed class GameplayJobToken

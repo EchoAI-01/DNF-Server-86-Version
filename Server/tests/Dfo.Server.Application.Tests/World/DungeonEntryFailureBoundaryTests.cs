@@ -43,7 +43,7 @@ public sealed partial class BossTowerDomainServiceTests
         {
             probe.Configure(services);
             services.AddSingleton<ISelectedCharacterCurrentViewDomainService>(p => new EntryFailureProbe.CompleteView(p));
-            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => ValueTask.FromResult((SelectCharacterResult)args![0]!)));
+            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => args![0] is Dfo.Server.Data.World.DungeonEntryView view ? ValueTask.FromResult(view) : ValueTask.FromResult((SelectCharacterResult)args[0]!)));
         });
         SelectedSessionIdentity peer = null!;
         await TestGameplay.RunAsync(f.Services, async () =>
@@ -105,7 +105,7 @@ public sealed partial class BossTowerDomainServiceTests
             services.AddSingleton<Dfo.Server.Abstractions.Content.IDungeonAdmissionRuleService, OrdinaryEntryStructures>();
             services.AddSingleton<IDungeonCellFactory, OrdinaryEntryCells>();
             services.AddSingleton<ISelectedCharacterCurrentViewDomainService>(p => new EntryFailureProbe.CompleteView(p));
-            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => ValueTask.FromResult((SelectCharacterResult)args![0]!)));
+            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => args![0] is Dfo.Server.Data.World.DungeonEntryView view ? ValueTask.FromResult(view) : ValueTask.FromResult((SelectCharacterResult)args[0]!)));
         });
         SelectedSessionIdentity peer = null!;
         await TestGameplay.RunAsync(f.Services, async () =>
@@ -199,7 +199,7 @@ public sealed partial class IllusionTowerDomainServiceTests
         {
             probe.Configure(services);
             services.AddSingleton<ISelectedCharacterCurrentViewDomainService>(p => new EntryFailureProbe.CompleteView(p));
-            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => ValueTask.FromResult((SelectCharacterResult)args![0]!)));
+            services.AddSingleton<ICharacterStateProjectionDomainService>(TownMovementProtocolCommandFlowTests.Proxy<ICharacterStateProjectionDomainService>.Create((_, args) => args![0] is Dfo.Server.Data.World.DungeonEntryView view ? ValueTask.FromResult(view) : ValueTask.FromResult((SelectCharacterResult)args[0]!)));
         });
         SelectedSessionIdentity peer = null!;
         await TestGameplay.RunAsync(f.Services, async () =>

@@ -26,9 +26,16 @@ public interface ITitleBookDefinitionSource { IReadOnlyList<TitleBookCategoryDef
 public interface IAchievementRuleService
 {
     IReadOnlyList<AchievementDefinition> Catalog();
+    /// <summary>Whether <paramref name="achievementId"/> names a rule of <see cref="Catalog"/>.</summary>
+    bool IsKnown(int achievementId);
+    /// <summary>The rules of <see cref="Catalog"/> completed by clearing quests, in catalog order.</summary>
+    IReadOnlyList<AchievementDefinition> ClearQuestRules();
     bool IsSupported(AchievementDefinition definition);
     int InitialRemaining(AchievementDefinition definition);
     int Contribution(AchievementDefinition definition, CharacterGameplayFact fact);
+    /// <summary>The rules of <see cref="Catalog"/> that <paramref name="fact"/> may count toward, in
+    /// catalog order: every rule <see cref="Contribution"/> gives a count for, and possibly others.</summary>
+    IReadOnlyList<AchievementDefinition> ContributorsOf(CharacterGameplayFact fact);
     bool CanCheckSnapshot(AchievementDefinition definition);
     IReadOnlySet<int> CompletedFromFacts(IReadOnlyList<AchievementProgress> progress,
         IReadOnlySet<int> clearedQuests, IReadOnlySet<int> activatedTitles);

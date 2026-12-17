@@ -56,29 +56,13 @@ internal sealed class SqliteCharacterEntryTable(SqliteDatabase database) : IChar
 {
     public ValueTask<CharacterEntryRow?> FindEntryAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>
-        database.ReadFirstAsync(
-            """
-            SELECT account_id, job, level, clone_title_item_id,
-                   exp, ex_equip_slot_stat, user_state, name_tag_item_id,
-                   name_tag_expire_time, guild_power_war, guild_level, aura_skin_slot
-            FROM characters
-            WHERE character_id=@cid AND delete_flag=0;
-            """,
-            parameters => parameters.AddWithValue("@cid", characterId.Value),
-            reader => new CharacterEntryRow(
-                reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt64(3),
-                reader.GetInt64(4), reader.GetInt32(5), reader.GetInt32(6),
-                reader.GetInt64(7), reader.GetInt64(8), reader.GetInt64(9), reader.GetInt32(10),
-                reader.GetInt32(11)),
-            cancellationToken);
+        database.ReadResidentAsync(
+            CharacterResidentRow.Shape, characterId.Value, static row => row.Entry, cancellationToken);
 
     public ValueTask<BonusPointRow?> FindBonusPointsAsync(
         CharacterId characterId, CancellationToken cancellationToken) =>
-        database.ReadFirstAsync(
-            "SELECT bonus_sp, bonus_tp FROM characters WHERE character_id=@cid",
-            parameters => parameters.AddWithValue("@cid", characterId.Value),
-            reader => new BonusPointRow(reader.GetInt32(0), reader.GetInt32(1)),
-            cancellationToken);
+        database.ReadResidentAsync(
+            CharacterResidentRow.Shape, characterId.Value, static row => row.BonusPoints, cancellationToken);
 }
 
 /// <summary>The <c>character_hotkey_slots</c> table.</summary>
@@ -89,6 +73,7 @@ internal sealed class SqliteCharacterHotkeyTable(SqliteDatabase database) : ICha
         database.ReadAllAsync(
             "SELECT hotkey_value FROM character_hotkey_slots WHERE character_id=@cid "
             + "ORDER BY slot_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => reader.GetInt32(0),
             cancellationToken);
@@ -103,6 +88,7 @@ internal sealed class SqliteCharacterDimensionTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT sort_order, dim_key, val1, val2 FROM character_dimensions "
             + "WHERE character_id=@cid ORDER BY sort_order",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new DimensionRow(
                 reader.GetInt32(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetInt32(3)),
@@ -118,6 +104,7 @@ internal sealed class SqliteCharacterComboPageTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT page_index, body FROM character_dark_knight_combo_skill_pages "
             + "WHERE character_id=@cid ORDER BY page_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new ComboPageRow(
                 reader.GetInt32(0),
@@ -134,6 +121,7 @@ internal sealed class SqliteCharacterShieldDeckTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT slot_index, shield_item_id FROM character_knight_shield_deck "
             + "WHERE character_id=@cid ORDER BY slot_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new ShieldSlotRow(reader.GetInt32(0), reader.GetInt32(1)),
             cancellationToken);
@@ -165,6 +153,7 @@ internal sealed class SqliteCharacterActiveQuestTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT slot, quest_id, trigger_value FROM character_active_quests "
             + "WHERE character_id=@cid ORDER BY slot",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new ActiveQuestRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)),
@@ -180,6 +169,7 @@ internal sealed class SqliteCharacterQuestNotifyTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT quest_id FROM character_quest_notify_selections WHERE character_id=@cid "
             + "ORDER BY slot_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => reader.GetInt32(0),
             cancellationToken);
@@ -195,6 +185,7 @@ internal sealed class SqliteCharacterQuestClearFlagTable(SqliteDatabase database
         database.ReadAllAsync(
             "SELECT slot_index, flag_value FROM character_invisible_flags "
             + "WHERE character_id=@cid ORDER BY slot_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new QuestClearFlagRow(reader.GetInt32(0), reader.GetInt32(1)),
             cancellationToken);
@@ -209,6 +200,7 @@ internal sealed class SqliteCharacterGrowthWeaponTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT stage_id FROM character_growth_weapon_stages WHERE character_id=@cid "
             + "ORDER BY sort_order",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => reader.GetInt32(0),
             cancellationToken);
@@ -224,6 +216,7 @@ internal sealed class SqliteCharacterDailyChallengeEntryTable(SqliteDatabase dat
             "SELECT entry_index, track_like_id, value_a, value_b "
             + "FROM character_daily_challenge_entries "
             + "WHERE character_id=@cid AND group_index=@group ORDER BY entry_index",
+            SqliteOwner.Character(characterId.Value).With(groupIndex),
             parameters =>
             {
                 parameters.AddWithValue("@cid", characterId.Value);
@@ -243,6 +236,7 @@ internal sealed class SqliteCharacterDailyChallengeTailTable(SqliteDatabase data
         database.ReadAllAsync(
             "SELECT id_value FROM character_daily_challenge_tail_ids WHERE character_id=@cid "
             + "ORDER BY sort_order",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => reader.GetInt32(0),
             cancellationToken);
@@ -257,6 +251,7 @@ internal sealed class SqliteCharacterDailyScheduleTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT sort_order, param_a, mode_or_state, content_id, param_b "
             + "FROM character_daily_schedule_states WHERE character_id=@cid ORDER BY sort_order",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new DailyScheduleRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3),
@@ -348,13 +343,13 @@ internal sealed class SqliteCharacterCreatureTable(SqliteDatabase database)
                    held.creature_mode1_field0b, held.creature_field_after_value,
                    held.creature_text, held.creature_tail_flag
             FROM items held
-            WHERE held.creature_field04 IS NOT NULL
-              AND EXISTS (
-                  SELECT 1 FROM item_slots place
-                  WHERE place.owner_scope = 'character' AND place.owner_id = @cid
-                    AND place.core_uid = held.item_uid)
+            WHERE held.item_uid IN (
+                  SELECT place.core_uid FROM item_slots place
+                  WHERE place.owner_scope = 'character' AND place.owner_id = @cid)
+              AND held.creature_field04 IS NOT NULL
             ORDER BY held.item_uid;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterPetStorageRow(
                 0, reader.GetInt64(0), reader.GetInt32(1), reader.GetInt32(2),
@@ -375,6 +370,7 @@ internal sealed class SqliteCharacterAchievementTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT sort_order, achievement_id, p1, p2, p3, p4 "
             + "FROM character_achievement_complete WHERE character_id=@cid ORDER BY sort_order",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CharacterAchievementStorageRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3),
@@ -391,6 +387,7 @@ internal sealed class SqliteCharacterCollectionBoxTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT box_index, slot_index, item_id FROM character_collectbox_slots "
             + "WHERE character_id=@cid ORDER BY box_index, slot_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new CollectionBoxRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)),
@@ -406,6 +403,7 @@ internal sealed class SqliteCharacterExpertRecipeTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT recipe_id FROM character_expert_job_recipes WHERE character_id=@cid "
             + "ORDER BY recipe_id",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => reader.GetInt32(0),
             cancellationToken);
@@ -420,6 +418,7 @@ internal sealed class SqliteCharacterPvpMissionTable(SqliteDatabase database)
         database.ReadAllAsync(
             "SELECT sort_order, mission_id, progress_value FROM character_pvp_missions "
             + "WHERE character_id=@cid ORDER BY sort_order",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new PvpMissionRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)),

@@ -160,7 +160,7 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         // with the published session, so this conjunct admits exactly the connections the two
         // before it do.
         var result = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
+            : await currentViews.TryLoadReturnAsync(session, cancellationToken).ConfigureAwait(false);
         if (session is null || result is null
             || onlineCharacters.PositionOf(session) is not { } position)
         {
@@ -208,8 +208,10 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         foreach (var participant in participants)
         {
             var memberSession = sessions.TryGetInWorld(participant.CharacterId, out var inWorld) ? inWorld : null;
+            // The leader's own view was read above, in this same job, and nothing has written since.
             var memberRuntime = memberSession is null ? null
-                : await currentViews.TryLoadAsync(memberSession, cancellationToken).ConfigureAwait(false);
+                : memberSession == session ? result
+                : await currentViews.TryLoadReturnAsync(memberSession, cancellationToken).ConfigureAwait(false);
             if (memberSession is null
                 || memberSession.AccountId != participant.AccountId
                 || memberRuntime is null
@@ -329,7 +331,7 @@ internal sealed partial class GamePartyTransitionCommandHandler :
 
     private sealed record ReturnMember(
         SelectedSessionIdentity Session,
-        SelectCharacterResult Runtime,
+        TownReturnView Runtime,
         CharacterPositionState Position);
 
     // The returning members, plus every character the whole-run end released that did not answer the return
@@ -387,7 +389,7 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         CommandExecutionContext execution, NetworkDispatchContext context,
         SelectedSessionIdentity session, CancellationToken cancellationToken)
     {
-        var result = await currentViews.TryLoadAsync(session, cancellationToken)
+        var result = await currentViews.TryLoadReturnAsync(session, cancellationToken)
             .ConfigureAwait(false);
         if (result is null || onlineCharacters.PositionOf(session) is not { } position)
         {

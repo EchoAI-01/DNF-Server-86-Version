@@ -54,17 +54,24 @@ public sealed partial class PartyService(
                 return [];
 
             // The parties led by someone standing here, in the order of their keys.
-            return area.Members
-                .Where(member => member.SharesTownPresence)
-                .Select(member => membership.TryGetValue(member.CharacterId, out var party)
-                    && party.Lease is null && party.IsLeader(member.CharacterId) ? party : null)
-                .OfType<PartyInstance>()
-                .OrderBy(party => party.Key)
-                .Where(party => query.Category is null || party.Settings.Category == query.Category)
-                .Where(party => query.ModeTargetRaw is null
-                    || party.Settings.ModeTargetRaw == query.ModeTargetRaw)
-                .Select(Snapshot)
-                .ToArray();
+            List<PartyInstance>? led = null;
+            for (var index = 0; index < area.Members.Count; index++)
+            {
+                var member = area.Members[index];
+                if (member.SharesTownPresence
+                    && membership.TryGetValue(member.CharacterId, out var party)
+                    && party.Lease is null && party.IsLeader(member.CharacterId)
+                    && (query.Category is null || party.Settings.Category == query.Category)
+                    && (query.ModeTargetRaw is null || party.Settings.ModeTargetRaw == query.ModeTargetRaw))
+                    (led ??= []).Add(party);
+            }
+            if (led is null)
+                return [];
+            led.Sort(static (left, right) => Comparer<PartyKey>.Default.Compare(left.Key, right.Key));
+            var snapshots = new PartySnapshot[led.Count];
+            for (var index = 0; index < led.Count; index++)
+                snapshots[index] = Snapshot(led[index]);
+            return snapshots;
         }
     }
 
@@ -449,15 +456,7 @@ public sealed partial class PartyService(
                 || party.MemberCount == 0)
                 return null;
 
-            return new PartyMembershipSnapshot(
-                key,
-                party.LeaderCharacterId,
-                party.Settings,
-                party.Title,
-                [.. party.Members
-                    .Where(member => member is not null)
-                    .Select(member => new PartyMembershipMember(
-                        member!.Character.CharacterId, member.Slot))]);
+            return party.Membership();
         }
     }
 
@@ -710,6 +709,28 @@ public sealed partial class PartyService(
             ?? throw new InvalidOperationException("A party has no leader.");
 
         internal bool IsLeader(CharacterId characterId) => LeaderCharacterId == characterId;
+
+        private PartyMembershipSnapshot? membership;
+        private long membershipRevision;
+
+        /// <summary>
+        /// Who is in which slot, who leads, and the settings. A running dungeon asks for this on
+        /// every view; every change of slots bumps <see cref="Revision"/>, and the leader, settings
+        /// and title are compared as they stand.
+        /// </summary>
+        internal PartyMembershipSnapshot Membership()
+        {
+            if (membership is { } kept && membershipRevision == Revision
+                && kept.LeaderCharacterId == LeaderCharacterId
+                && ReferenceEquals(kept.Settings, Settings) && ReferenceEquals(kept.Title, Title))
+                return kept;
+            var members = ImmutableArray.CreateBuilder<PartyMembershipMember>(Members.Length);
+            foreach (var member in Members)
+                if (member is not null)
+                    members.Add(new PartyMembershipMember(member.Character.CharacterId, member.Slot));
+            membershipRevision = Revision;
+            return membership = new PartyMembershipSnapshot(Key, LeaderCharacterId, Settings, Title, members.DrainToImmutable());
+        }
 
         internal PartyMemberState? Find(CharacterId characterId) =>
             Members.FirstOrDefault(member => member?.Character.CharacterId == characterId);

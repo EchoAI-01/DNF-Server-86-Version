@@ -26,7 +26,7 @@ internal sealed class SqliteItemDomainStore : IItemDomainStore, IGuildWarehouseC
     {
         var scope = ItemLifecycleScope.In(transaction);
         return SqliteItemDomainStoreSession.In(transaction.Enlist(StoreIdentity,
-            () => new SqliteDatabaseParticipant(connectionString, transaction.IsReadOnly)), scope, contentsEvents);
+            () => new SqliteDatabaseParticipant(connectionString, transaction.IsReadOnly, transaction)), scope, contentsEvents);
     }
 }
 
@@ -70,17 +70,24 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
     public async ValueTask<IReadOnlyList<ItemReference>> GetAllAsync(ContainerId container, CancellationToken ct)
     {
         Active();
+        // One statement for the whole container: read slot by slot, a whole bag cost a statement
+        // per occupied slot, and whole bags are read on every entry, room and drop.
         var place = OwnerOf(container);
-        var slots = new List<int>();
-        await using (var command = await owner.CommandAsync(ct).ConfigureAwait(false))
+        var rows = await owner.ReadAsync(ReadContainerStatement, Key(place), async (command, token) =>
         {
-            command.CommandText = "SELECT slot_index FROM item_slots WHERE owner_scope=@scope AND owner_id=@owner AND list_type=@list ORDER BY slot_index";
             BindPlace(command, place);
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false)) slots.Add(reader.GetInt32(0));
-        }
-        var result = new List<ItemReference>(slots.Count);
-        foreach (var slot in slots) result.Add((await GetAsync(container, slot, ct).ConfigureAwait(false))!);
+            await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            var held = new List<(int Slot, ItemSnapshot Snapshot)>();
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                var slot = reader.GetInt32(SlotRowWidth);
+                if (slot < 0 || reader.IsDBNull(0)) throw new InvalidDataException("An occupied slot names no item.");
+                held.Add((slot, Decode(reader, container, slot).Snapshot));
+            }
+            return held;
+        }, ct).ConfigureAwait(false);
+        var result = new List<ItemReference>(rows.Count);
+        foreach (var (slot, snapshot) in rows) result.Add(Reference(container, slot, snapshot));
         return result;
     }
     private async ValueTask<(long Uid, ItemSnapshot Snapshot)> ResolveAsync(ItemReference reference, CancellationToken ct)
@@ -159,8 +166,8 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
                 return Reference(container, slot, merged);
             }
             if (foreign) uid = await InsertAsync(incoming, ct).ConfigureAwait(false);
-            await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-            command.CommandText = "INSERT INTO item_slots(owner_scope,owner_id,list_type,slot_index,kind,id,core_uid,count) VALUES(@scope,@owner,@list,@slot,@kind,@id,@uid,@count)";
+            await using var commandLease = await owner.LeaseAsync("INSERT INTO item_slots(owner_scope,owner_id,list_type,slot_index,kind,id,core_uid,count) VALUES(@scope,@owner,@list,@slot,@kind,@id,@uid,@count)", ct).ConfigureAwait(false);
+            var command = commandLease.Command;
             BindPlace(command, OwnerOf(container));
             command.Parameters.AddWithValue("@slot", slot);
             command.Parameters.AddWithValue("@kind", incoming.IsPile ? "template" : "world");
@@ -191,8 +198,8 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
         return await Mutate(async () =>
         {
             await SaveAsync(row.Uid, next, ct).ConfigureAwait(false);
-            await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-            command.CommandText = "UPDATE item_slots SET count=@count,id=@id WHERE core_uid=@uid";
+            await using var commandLease = await owner.LeaseAsync("UPDATE item_slots SET count=@count,id=@id WHERE core_uid=@uid", ct).ConfigureAwait(false);
+            var command = commandLease.Command;
             command.Parameters.AddWithValue("@count", PhysicalCount(next));
             command.Parameters.AddWithValue("@id", next.IsPile ? next.ItemId : row.Uid);
             command.Parameters.AddWithValue("@uid", row.Uid);
@@ -261,18 +268,45 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
     private async ValueTask<(long Uid, ItemSnapshot Snapshot)?> ReadAsync(ContainerId container, int slot, CancellationToken ct)
     {
         if (slot < 0) throw new ArgumentOutOfRangeException(nameof(slot));
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = """
-            SELECT i.item_uid,i.item_core,s.kind,s.count,
-                i.avatar_expire_date,i.avatar_clear_id,i.avatar_jewel_socket,i.avatar_color1,i.avatar_color2,i.avatar_delete_date,
-                i.creature_field04,i.creature_mode_flag,i.creature_progress_value,i.creature_mode1_field0a,
-                i.creature_mode1_field0b,i.creature_field_after_value,i.creature_text,i.creature_tail_flag,i.is_mirror,i.mirror_source_uid,i.appearance_item_id,i.guardian_gem_keys,i.equipment_unlock_at_utc_ticks,i.disjoint_prohibited
-            FROM item_slots s JOIN items i ON i.item_uid=s.core_uid
-            WHERE s.owner_scope=@scope AND s.owner_id=@owner AND s.list_type=@list AND s.slot_index=@slot
-            """;
-        BindPlace(command, OwnerOf(container)); command.Parameters.AddWithValue("@slot", slot);
-        await using var r = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+        var place = OwnerOf(container);
+        return await owner.ReadAsync(ReadSlotStatement, Key(place).With(((long)place.List << 32) | (uint)slot),
+            async (command, token) =>
+            {
+                BindPlace(command, place); command.Parameters.AddWithValue("@slot", slot);
+                await using var r = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+                return await r.ReadAsync(token).ConfigureAwait(false) ? Decode(r, container, slot) : ((long, ItemSnapshot)?)null;
+            }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Whose positions a read of <paramref name="place"/> is about, for the ledger's cache.</summary>
+    /// <remarks>Item snapshots are records the store never changes in place, which is what lets one
+    /// read's answer be handed to the next.</remarks>
+    private static SqliteOwner Key((string Scope, int Owner, int List) place) =>
+        (place.Scope == "account" ? SqliteOwner.Account(place.Owner) : SqliteOwner.Character(place.Owner)).With(place.List);
+
+    private const string ReadSlotStatement = $"""
+        SELECT {SlotRowColumns}
+        FROM item_slots s JOIN items i ON i.item_uid=s.core_uid
+        WHERE s.owner_scope=@scope AND s.owner_id=@owner AND s.list_type=@list AND s.slot_index=@slot
+        """;
+    private const string ReadContainerStatement = $"""
+        SELECT {SlotRowColumns},s.slot_index
+        FROM item_slots s LEFT JOIN items i ON i.item_uid=s.core_uid
+        WHERE s.owner_scope=@scope AND s.owner_id=@owner AND s.list_type=@list
+        ORDER BY s.slot_index
+        """;
+
+    /// <summary>The columns <see cref="Decode"/> reads, in its order.</summary>
+    private const string SlotRowColumns =
+        "i.item_uid,i.item_core,s.kind,s.count," +
+        "i.avatar_expire_date,i.avatar_clear_id,i.avatar_jewel_socket,i.avatar_color1,i.avatar_color2,i.avatar_delete_date," +
+        "i.creature_field04,i.creature_mode_flag,i.creature_progress_value,i.creature_mode1_field0a," +
+        "i.creature_mode1_field0b,i.creature_field_after_value,i.creature_text,i.creature_tail_flag,i.is_mirror,i.mirror_source_uid," +
+        "i.appearance_item_id,i.guardian_gem_keys,i.equipment_unlock_at_utc_ticks,i.disjoint_prohibited";
+    private const int SlotRowWidth = 24;
+
+    private static (long Uid, ItemSnapshot Snapshot) Decode(SqliteDataReader r, ContainerId container, int slot)
+    {
         var uid = r.GetInt64(0);
         var core = InventoryItemCore.Decode((byte[])r.GetValue(1)) with { GuardianGems = new(r.GetInt64(21)) };
         var pile = r.GetString(2) == "template";
@@ -344,27 +378,27 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
     }
     private async ValueTask<long> InsertAsync(ItemSnapshot snapshot, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await owner.LeaseAsync("""
             INSERT INTO items(item_core,avatar_expire_date,avatar_clear_id,avatar_jewel_socket,avatar_color1,avatar_color2,avatar_delete_date,
                 creature_field04,creature_mode_flag,creature_progress_value,creature_mode1_field0a,creature_mode1_field0b,creature_field_after_value,creature_text,creature_tail_flag,is_mirror,mirror_source_uid,appearance_item_id,guardian_gem_keys,equipment_unlock_at_utc_ticks,disjoint_prohibited)
             SELECT @core,@expire,@clear,@socket,@color1,@color2,@delete,@field04,@mode,@progress,@mode1a,@mode1b,@after,@text,@tail,@mirror,@mirrorSource,@appearance,@guardianGems,@unlockAt,@disjointProhibited
             WHERE @expire IS NULL OR NOT EXISTS(SELECT 1 FROM items WHERE avatar_expire_date IS NOT NULL AND substr(item_core,6,4)=substr(@core,6,4))
             RETURNING item_uid;
-            """;
+            """, ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         BindSnapshot(command, snapshot);
         var uid = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return uid is null ? throw new InvalidOperationException("An avatar with this legacy identity already exists.") : Convert.ToInt64(uid);
     }
     private async ValueTask SaveAsync(long uid, ItemSnapshot snapshot, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await owner.LeaseAsync("""
             UPDATE items SET item_core=@core,avatar_expire_date=@expire,avatar_clear_id=@clear,avatar_jewel_socket=@socket,
                 avatar_color1=@color1,avatar_color2=@color2,avatar_delete_date=@delete,creature_field04=@field04,
                 creature_mode_flag=@mode,creature_progress_value=@progress,creature_mode1_field0a=@mode1a,creature_mode1_field0b=@mode1b,
                 creature_field_after_value=@after,creature_text=@text,creature_tail_flag=@tail,is_mirror=@mirror,mirror_source_uid=@mirrorSource,appearance_item_id=@appearance,guardian_gem_keys=@guardianGems,equipment_unlock_at_utc_ticks=@unlockAt,disjoint_prohibited=@disjointProhibited,updated_at=CURRENT_TIMESTAMP WHERE item_uid=@uid
-            """;
+            """, ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         BindSnapshot(command, snapshot); command.Parameters.AddWithValue("@uid", uid);
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidDataException("Item row disappeared.");
     }
@@ -385,22 +419,22 @@ internal sealed partial class SqliteItemDomainStoreSession(SqliteDatabasePartici
     }
     private async ValueTask DeleteSlotAsync(ContainerId container, int slot, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = "DELETE FROM item_slots WHERE owner_scope=@scope AND owner_id=@owner AND list_type=@list AND slot_index=@slot";
+        await using var commandLease = await owner.LeaseAsync("DELETE FROM item_slots WHERE owner_scope=@scope AND owner_id=@owner AND list_type=@list AND slot_index=@slot", ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         BindPlace(command, OwnerOf(container)); command.Parameters.AddWithValue("@slot", slot);
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidDataException("Item slot disappeared.");
     }
     private async ValueTask SetSlotCountAsync(long uid, int count, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = "UPDATE item_slots SET count=@count WHERE core_uid=@uid";
+        await using var commandLease = await owner.LeaseAsync("UPDATE item_slots SET count=@count WHERE core_uid=@uid", ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@count", count); command.Parameters.AddWithValue("@uid", uid);
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidDataException("Item does not have exactly one position.");
     }
     private async ValueTask RemoveRowAsync(long uid, CancellationToken ct)
     {
-        await using var command = await owner.CommandAsync(ct).ConfigureAwait(false);
-        command.CommandText = "DELETE FROM items WHERE item_uid=@uid AND NOT EXISTS(SELECT 1 FROM item_slots WHERE core_uid=@uid)";
+        await using var commandLease = await owner.LeaseAsync("DELETE FROM items WHERE item_uid=@uid AND NOT EXISTS(SELECT 1 FROM item_slots WHERE core_uid=@uid)", ct).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@uid", uid);
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) throw new InvalidOperationException("Only an unheld item can be deleted.");
     }

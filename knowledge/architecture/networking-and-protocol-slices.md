@@ -66,7 +66,7 @@ updated: 2026-12-13
 | Payload codec | `*PayloadCodec.cs` | Channel 简单无体消息可省 |
 | 入站解包器 | `*MessageDecoder.cs` | 纯出站协议可省 |
 | 出站编码器 | `*ResponseEncoder.cs` / `*NoticeEncoder.cs` | 纯入站遥测可省；通过 `OnePayload(message, ...)` 读取消息类型 |
-| 薄消息 handler | `*Handler.cs` | 在执行器外仅原样传入消息与精确 `NetworkDispatchContext` 调用一次 `ICommandBus.SendAsync` |
+| 薄消息 handler | `*Handler.cs` | 在执行器外仅原样传入消息与精确 `NetworkDispatchContext` 调用一次 `ICommandBus.SendAsync`；登记过的执行器外车道先尝试，车道不接手时再发 CMD |
 | 协议 CMD + Handler | `<Verb>Command.cs` | 实现 `IProtocolCommand<TResult>` 与 `ICommandHandler<TCommand,TResult>`；仅纯遥测无 CMD |
 
 ### 切片硬约束
@@ -78,6 +78,7 @@ updated: 2026-12-13
    - `AddGameCmdMessageDecoder<T>(ClientMessageType.X)` 由目录成员推出线级 opcode（多 opcode 解到同成员用 `AddGameCmdFamilyDecoder`）；
    - `AddProtocolCommandHandler` 与 `RegisterProtocolMessageHandler` 精确配对绑定；启动时检查**所有已注册解码器可产出的成员都必须有对应 handler**（缺失即启动失败）；
    - 纯遥测走 `RegisterTelemetryMessageHandler`，构造器仅允许注入日志；
+   - 协议 handler 构造器只允许注入 `ICommandBus`、日志与继承 `IOffExecutorLane` 的具名车道接口（如 `ITownStepLane`）。每条车道都是单执行器的例外，须在[运行时规范](runtime-and-clock.md#执行器外车道)登记它触碰的状态与保持的顺序；
    - `OpcodeArchitectureTests` 校验解码键并扫描源码拒绝 `OnePayload` 首参写魔法数字。
 5. **扇出变长字段上限证明**：凡客户端可控且会向其他连接扇出的变长字段，必须在解码或领域规则中证明存在长度上限与编码字节上限，防止挤爆第三方连接的 1 MiB 发送队列导致误断线。
 

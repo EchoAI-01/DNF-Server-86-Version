@@ -25,6 +25,11 @@ public sealed class ItemReference(object session, ContainerId container, int sto
     public BusinessSlot? BusinessSlot { get; } = businessSlot;
     public int SlotIndex => BusinessSlot?.Index ?? StorageSlotIndex;
     public ItemSnapshot Snapshot => value.DeepCopy();
+    /// <summary>What <see cref="ItemSnapshot.ToCore"/> gives of <see cref="Snapshot"/>, without copying the rest of it.</summary>
+    public InventoryItemCoreState Core => value.ToCore();
+    /// <summary><see cref="Snapshot"/>'s avatar detail, a copy of its own.</summary>
+    public InventoryAvatarDetailState? AvatarDetail =>
+        value.AvatarDetail is { } avatar ? avatar with { JewelSocket = [.. avatar.JewelSocket] } : null;
     public int ItemId => value.ItemId;
     public int Count => value.Count;
     public ItemTraits Type => value.Type;

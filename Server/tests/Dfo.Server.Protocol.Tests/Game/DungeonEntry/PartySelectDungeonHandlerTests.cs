@@ -274,6 +274,92 @@ public sealed class PartySelectDungeonHandlerTests
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Opening_selection_removes_only_visible_members_once_and_cancel_restores_the_party(bool shared)
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var sessions = new Sessions(Leader, Member, Bystander);
+            var runtime = new PartyRuntime((Leader, EntryFor(Leader)), (Member, EntryFor(Member)),
+                (Bystander, EntryFor(Bystander)));
+            var views = new RuntimeCurrentView(runtime);
+            var areas = new SessionPresenceDomainService();
+            var online = new Dfo.Server.Application.Characters.OnlineCharacterRuntimeDomainService(
+                TimeProvider.System, areas.Locations);
+            var key = new TownAreaKey(EntryFor(Leader).World.Channel.ChannelId, 1, 1);
+            var origin = new CharacterPositionState(1, 1, 400, 300, 1);
+            areas.Locations.Begin(Leader, key, origin, shared);
+            areas.Locations.Begin(Member, key, origin with { X = 430 }, shared);
+            areas.Locations.Begin(Bystander, key, origin with { X = 460 }, true);
+            var sender = new Sender();
+            var events = new SelectionEvents();
+            var town = ProtocolAlgorithmFixture.Create<TownAreaProjectionDelivery>(
+                areas, sessions, online, views, events, new NoopPartyTownProjection(), sender,
+                SharedTownMovementDomainService.Instance);
+            var intents = new Intents();
+            var parties = new Parties(Snapshot());
+            var open = DungeonSelectionTestDriver.Enter(new UnchangedState(), sessions, views, new PartyVisits(),
+                intents, sender, town, NullLogger<EnterSelectDungeonHandler>.Instance, parties);
+            var request = new EnterSelectDungeonRequest(GameMessageMetadata.Empty, DungeonId);
+
+            await open.HandleAsync(Dispatch(Leader), request, default);
+            await open.HandleAsync(Dispatch(Leader), request, default);
+
+            Assert.Equal(shared ? 2 : 0, events.Transfers.Count);
+            Assert.Equal(shared ? new[] { Leader.WireUserId, Member.WireUserId } : [],
+                events.Transfers.Select(message => message.WireUserId));
+            foreach (var message in events.Transfers)
+            {
+                var bytes = DungeonSelectionPayloadCodec.EncodeUserArea(message.WireUserId, message.Spawn, message.AreaId);
+                Assert.Equal(10, bytes.Length);
+                Assert.Equal(message.WireUserId, BinaryPrimitives.ReadUInt16LittleEndian(bytes));
+                Assert.Equal(0xFF, bytes[2]);
+                Assert.Equal(0xFF, bytes[3]);
+            }
+            Assert.Equal(origin, online.PositionOf(Leader));
+            Assert.Null(online.StandingOf(Leader));
+            Assert.Null(online.StandingOf(Member));
+            foreach (var participant in new[] { Leader, Member })
+                Assert.DoesNotContain(sender.Messages(participant.ConnectionId),
+                    frame => frame is UserAreaNotification or AreaUsersNotification);
+
+            var back = DungeonSelectionTestDriver.Back(sessions, views, online, new RollbackRuns(),
+                new DungeonRunDeliveryRegistry(), sender, town, NullLogger<BackToVillageHandler>.Instance,
+                parties, intents);
+            await back.HandleAsync(Dispatch(Leader), new BackToVillageRequest(GameMessageMetadata.Empty), default);
+
+            Assert.Equal(origin, online.StandingOf(Leader)!.Position);
+            Assert.Equal(key, online.StandingOf(Member)!.Area);
+            Assert.Equal(2, events.Returns.Count);
+            Assert.All(events.Returns, arrival => Assert.Equal(TownArrivalKind.DungeonReturn, arrival.Kind));
+        });
+    }
+
+    private sealed class SelectionEvents : ProjectionEventService
+    {
+        public List<UserAreaNotification> Transfers { get; } = [];
+        public List<TownParticipantPublished> Returns { get; } = [];
+
+        public override ValueTask<NotificationDelivery> ProjectAsync<TNotification>(
+            NotificationAudience audience, TNotification notification, CancellationToken token)
+        {
+            Assert.IsNotType<TownAreaRosterReconciled>(notification);
+            if (notification is TownParticipantTransferred transfer)
+            {
+                Assert.Equal(Bystander, Assert.Single(Assert.IsType<NotificationAudience.TheseSessions>(audience).Sessions));
+                Transfers.Add(transfer.Destination);
+            }
+            if (notification is TownParticipantPublished arrival)
+            {
+                Assert.Equal(Bystander, Assert.Single(Assert.IsType<NotificationAudience.TheseSessions>(audience).Sessions));
+                Returns.Add(arrival);
+            }
+            return ValueTask.FromResult(new NotificationDelivery([]));
+        }
+    }
+
     [Fact]
     public async Task A_follower_cannot_open_a_solo_selection_while_in_a_party()
     {
@@ -1526,6 +1612,13 @@ public sealed class PartySelectDungeonHandlerTests
         {
             onRefresh?.Invoke();
             return ValueTask.FromResult(result);
+        }
+
+        public ValueTask<Dfo.Server.Data.World.DungeonEntryView> RefreshDungeonAsync(
+            Dfo.Server.Data.World.DungeonEntryView view, CancellationToken cancellationToken)
+        {
+            onRefresh?.Invoke();
+            return ValueTask.FromResult(view);
         }
     }
 

@@ -49,6 +49,7 @@ internal sealed class SqliteCharacterItemTable(SqliteDatabase database) : IChara
               AND place.list_type IN (0, 1, 2, 3, 7, 38)
             ORDER BY place.list_type, place.slot_index, held.item_uid;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
             reader => new CharacterItemRow(
                 reader.GetInt64(0),
@@ -63,13 +64,18 @@ internal sealed class SqliteCharacterItemTable(SqliteDatabase database) : IChara
     /// <summary>The container a character's worn pieces sit in.</summary>
     private const int EquipmentListType = (int)InventoryContainerType.Equipment;
 
+    /// <remarks>
+    /// CROSS JOIN keeps the account's characters as the outer loop. The database carries no planner
+    /// statistics, and without them SQLite starts from every character-owned slot instead, so each
+    /// read grew with the whole server's equipment rather than with one account's.
+    /// </remarks>
     public ValueTask<IReadOnlyList<WornItemRow>> ReadWornByAccountAsync(
         AccountId accountId, CancellationToken cancellationToken) =>
         database.ReadAllAsync(
             $"""
             SELECT roster.character_id, held.item_uid, place.slot_index, held.item_core, held.appearance_item_id, held.guardian_gem_keys
             FROM characters roster
-            JOIN item_slots place
+            CROSS JOIN item_slots place
               ON place.owner_scope = 'character' AND place.owner_id = roster.character_id
             JOIN items held ON held.item_uid = place.core_uid
             WHERE roster.account_id = @accountId AND roster.delete_flag = 0
@@ -141,6 +147,7 @@ internal sealed class SqliteAccountCargoItemTable(SqliteDatabase database) : IAc
               AND place.list_type = 12
             ORDER BY place.list_type, place.slot_index, held.item_uid;
             """,
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@accountId", accountId.Value),
             reader => new AccountCargoItemRow(
                 reader.GetInt64(0),
@@ -173,6 +180,7 @@ internal sealed class SqliteCharacterTitleBookTable(SqliteDatabase database)
             + "WHERE place.owner_scope='character' AND place.owner_id=@cid "
             + "AND place.list_type BETWEEN 19 AND 23 "
             + "ORDER BY place.list_type, place.slot_index",
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@cid", characterId.Value),
             reader => new TitleBookRow(
                 // Handed up as read. The category narrows to a byte only after it has been found

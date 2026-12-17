@@ -803,7 +803,7 @@ public sealed class CharacterEntryInventoryTests
         new CharacterSettingsEntryState([], [], 0),
         new CharacterSkillsEntryState(
             [], [], new CharacterSkillPointBasisState(0, 0), null, null),
-        new CharacterQuestEntryState([], [], [], new byte[30_000]),
+        new CharacterQuestEntryState([], [], [], QuestClearFlags.Empty),
         new CharacterProgressionEntryState(
             [], 0, 255, 0, 0, 0, 0, 0, 0, false, 1, [], new byte[6], [], [], [], []),
         new CharacterFeaturesEntryState(

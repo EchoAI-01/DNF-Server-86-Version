@@ -409,9 +409,9 @@ internal sealed class PvpRoomFixture
             {
                 DepartureReasons.Add(reason);
                 if (!InTown.Remove(session.CharacterId)) continue;
-                results.Add(new TownDepartureResult(session,
-                    new TownAreaMembershipChange(TownAreaMembershipChangeKind.Left, session.CharacterId, null, null, reason),
-                    new TownAreaKey(Channel.ChannelId, Standing.TownId, Standing.AreaId), true));
+                var area = new TownAreaKey(Channel.ChannelId, Standing.TownId, Standing.AreaId);
+                results.Add(new TownDepartureResult(new TownAreaMember(session, area, Standing, true),
+                    new TownAreaMembershipChange(TownAreaMembershipChangeKind.Left, session.CharacterId, null, null, reason)));
             }
             return results;
         }

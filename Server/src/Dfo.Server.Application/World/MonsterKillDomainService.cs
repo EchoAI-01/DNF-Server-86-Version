@@ -27,8 +27,10 @@ internal sealed class MonsterKillDomainService : IMonsterKillDomainService
     private static bool AcceptsKill(DungeonRunState run, int code)
     {
         var order = run.Layout.OrderedCombatantCodes;
-        return !order.Contains(code)
-            || order.FirstOrDefault(target => !run.KillSummary.ByMonsterCode.ContainsKey(target)) == code;
+        if (!order.Contains(code))
+            return true;
+        var killed = run.KillSummary.ByMonsterCode;
+        return order.FirstOrDefault(target => !killed.ContainsKey(target)) == code;
     }
 
     public ValueTask<bool> IsCurrentRoomClearedAsync(

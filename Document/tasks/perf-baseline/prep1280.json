@@ -1,0 +1,22 @@
+[
+ {
+  "model": "C",
+  "sec": 45,
+  "gc": 0,
+  "market": 1,
+  "audit": true,
+  "bossLast": 1,
+  "spread": 0,
+  "fixture": "seed",
+  "readbuffer": 8192,
+  "tempo": 100,
+  "pace": 60,
+  "skip": true,
+  "tag": "Wake",
+  "arm": "Wake",
+  "series": "N1280",
+  "label": "Prep1280",
+  "n": 1280,
+  "channels": 8
+ }
+]

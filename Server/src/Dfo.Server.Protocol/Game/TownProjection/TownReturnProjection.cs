@@ -45,7 +45,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
     /// </param>
     public async ValueTask<IReadOnlyList<IGameServerMessage>> FramesAsync(
         SelectedSessionIdentity session,
-        SelectCharacterResult result,
+        TownReturnView result,
         CharacterPositionState position,
         CancellationToken cancellationToken,
         IReadOnlyList<TownParticipantEntryState>? visiblePeers = null,
@@ -53,7 +53,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
     {
         var frames = FramesWithState(session, result, position, visiblePeers);
         var townFrames = ownState ? frames : [.. frames.Skip(1)];
-        if (result.Events is null) return townFrames;
+        if (!result.IncludeEvents) return townFrames;
 
         var activityFrames = await managedEvents.ComposeAsync(
             new ManagedEventClientContext.TownReturn(session, result, ownState), cancellationToken).ConfigureAwait(false);
@@ -62,7 +62,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
 
     private static IReadOnlyList<IGameServerMessage> FramesWithState(
         SelectedSessionIdentity session,
-        SelectCharacterResult result,
+        TownReturnView result,
         CharacterPositionState position,
         IReadOnlyList<TownParticipantEntryState>? visiblePeers)
     {
@@ -70,7 +70,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(position);
 
-        var spawn = result.World.Channel.Spawn with
+        var spawn = result.Display.Spawn with
         {
             TownId = position.TownId,
             AreaId = position.AreaId,
@@ -97,7 +97,7 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
             ];
         }
 
-        var participant = Participant(result, position);
+        var participant = result.Display.At(position);
 
         return
         [
@@ -117,22 +117,6 @@ internal sealed class TownReturnProjection(ManagedEventClientProjection managedE
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(position);
-
-        var equipment = result.CharacterInventory.Containers
-            .SingleOrDefault(value => value.ContainerType == InventoryContainerType.Equipment)
-            ?.Items ?? [];
-        return new TownParticipantEntryState(
-            result.Character,
-            result.CharacterEntry.Public,
-            equipment,
-            result.CharacterEntry.Features.Pets,
-            result.World.Channel.Spawn with
-            {
-                TownId = position.TownId,
-                AreaId = position.AreaId,
-                X = position.X,
-                Y = position.Y,
-                Direction = position.Direction,
-            });
+        return result.ToParticipant().At(position);
     }
 }

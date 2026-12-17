@@ -19,24 +19,35 @@ namespace Dfo.Server.Application.Characters;
 /// <summary>Shared projections of character facts, without login placement or recovery.</summary>
 internal static class CharacterStateProjection
 {
-    internal static CharacterEntryState CompleteRuntimeIdentityProjection(CharacterEntryState entry, bool inDungeon)
+    internal static CharacterEntryState CompleteRuntimeIdentityProjection(CharacterEntryState entry, bool inDungeon) =>
+        inDungeon ? entry with { Public = CompleteRuntimeIdentityProjection(entry.Public, inDungeon) } : entry;
+
+    internal static CharacterPublicEntryState CompleteRuntimeIdentityProjection(CharacterPublicEntryState state, bool inDungeon)
     {
         // Full USERINFO refreshes must preserve the live dungeon state without
         // persisting that temporary state back into the entry profile.
-        if (!inDungeon) return entry;
-        var identity = entry.Public.Identity
+        if (!inDungeon) return state;
+        var identity = state.Identity
             ?? throw new InvalidDataException("The selected character has no public identity.");
-        return entry with { Public = entry.Public with { Identity = identity with { UserState = 1 } } };
+        return state with { Identity = identity with { UserState = 1 } };
     }
 
     internal static CharacterEntryState CompleteAppearanceProjection(ICharacterAppearanceRuleService appearance,
-        ActiveCharacterState character, CharacterEntryState entry, CharacterInventoryEntryState inventory)
+        ActiveCharacterState character, CharacterEntryState entry, CharacterInventoryEntryState inventory) =>
+        CompleteAppearanceProjection(appearance, character, entry,
+            inventory.Containers.SingleOrDefault(x => x.ContainerType == InventoryContainerType.Equipment)?.Items ?? []);
+
+    internal static CharacterEntryState CompleteAppearanceProjection(ICharacterAppearanceRuleService appearance,
+        ActiveCharacterState character, CharacterEntryState entry, IReadOnlyList<InventoryItemState> equipment) =>
+        entry with { Public = CompleteAppearanceProjection(appearance, character, entry.Public, equipment) };
+
+    internal static CharacterPublicEntryState CompleteAppearanceProjection(ICharacterAppearanceRuleService appearance,
+        ActiveCharacterState character, CharacterPublicEntryState state, IReadOnlyList<InventoryItemState> equipment)
     {
-        var equipment = inventory.Containers.SingleOrDefault(x => x.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
         var display = appearance.Resolve(
             new(CharacterCareer.FromPacked(character.Identity.Job, character.Identity.GrowType)), equipment,
-            new(null, checked((byte)entry.Public.VisibilityBits)));
-        return entry with { Public = entry.Public with { Display = display, CloneTitleItemId = display.TitleAppearanceItemId } };
+            new(null, checked((byte)state.VisibilityBits)));
+        return state with { Display = display, CloneTitleItemId = display.TitleAppearanceItemId };
     }
 
     internal static async ValueTask<CharacterRosterEntryState> BuildRosterEntryAsync(
@@ -50,14 +61,14 @@ internal static class CharacterStateProjection
         var characters = new List<CharacterRosterMemberState>(roster.Characters.Count);
         foreach (var summary in roster.Characters.OrderBy(value => value.SlotIndex))
         {
-            var entry = summary.CharacterId == selectedId
-                ? selectedEntry
-                : await entries.LoadAsync(accountId, summary.CharacterId, cancellationToken).ConfigureAwait(false);
+            var (progress1, progress2) = summary.CharacterId == selectedId
+                ? (selectedEntry.Public.DerivedStats.Progress1, selectedEntry.Public.DerivedStats.Progress2)
+                : await entries.ReadRosterProgressAsync(accountId, summary.CharacterId, cancellationToken).ConfigureAwait(false);
             characters.Add(new CharacterRosterMemberState(
                 summary.CharacterId, summary.SlotIndex, summary.Name, summary.Job, summary.GrowType,
                 summary.Level,
-                checked((uint)Math.Max(0, entry.Public.DerivedStats.Progress1)),
-                checked((uint)Math.Max(0, entry.Public.DerivedStats.Progress2)),
+                checked((uint)Math.Max(0, progress1)),
+                checked((uint)Math.Max(0, progress2)),
                 0,
                 summary.Appearances ?? throw new InvalidDataException(
                     "The account roster this frame is drawn from did not work out appearances."),
@@ -163,10 +174,7 @@ internal static class CharacterStateProjection
                 box.BoxIndex,
                 box.Slots.Select(slot => slot.ItemId).ToArray()))
             .ToArray();
-        var clearedQuestFlags = entry.Quests.VisibilityFlags
-            .Select((value, questId) => (questId, value))
-            .Where(pair => pair.value != 0)
-            .ToDictionary(pair => pair.questId, pair => checked((int)pair.value));
+        var clearedQuestFlags = entry.Quests.ClearFlags.Set;
 
         return new WorldContentSubject(
             character.Progression.Level,

@@ -57,7 +57,9 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
             var item=await s.CreateAsync(new(){ItemId=2747466,LegacyKind=1,Type=ItemTraits.Equipment},default);
             await s.PutAsync(ContainerId.ForCharacter(Character,InventoryContainerType.Equipment),12,item,default);
         });
-        Assert.Contains(6567,await f.WriteAsync(async()=>await f.Achievements.UnlockSatisfiedAchievementsAsync(Character,default)));
+        // Wearing it was followed up at its commit; nothing is left for an explicit check to unlock.
+        Assert.Contains(6567,(await f.Achievements.GetAsync(Character,default)).Where(x=>x.P1==0).Select(x=>x.AchievementId));
+        Assert.DoesNotContain(6567,await f.WriteAsync(async()=>await f.Achievements.UnlockSatisfiedAchievementsAsync(Character,default)));
     }
     [PvfFact]
     public async Task Existing_level_unlocks_once_and_does_not_grant_hardcore_titles_to_ordinary_characters()
@@ -106,7 +108,9 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
         });
         var before = f.ItemsAndPositions();
         var completed = await f.WriteAsync(async () => await f.Achievements.UnlockSatisfiedAchievementsAsync(Character, default));
-        Assert.Contains(6580, completed); Assert.DoesNotContain(6567, completed);
+        // Possession was followed up at the items' commit; the weapon only sits in the bag.
+        var done = (await f.Achievements.GetAsync(Character, default)).Where(x => x.P1 == 0).Select(x => x.AchievementId).ToArray();
+        Assert.Contains(6580, done); Assert.DoesNotContain(6567, done); Assert.DoesNotContain(6567, completed);
         Assert.Equal(before, f.ItemsAndPositions());
         await f.DrainAsync();
         Assert.Single(f.ItemUids(26688));
@@ -157,18 +161,18 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
         {Reads++; throw new InvalidOperationException("Completed rules must not load a snapshot.");}
     }
     [PvfFact]
-    public async Task Rolled_back_facts_have_no_progress_and_duplicate_envelopes_do_not_count_twice()
+    public async Task Rolled_back_kills_have_no_progress_and_a_committed_kill_counts_once()
     {
         await using var f = new Fixture(definitions:new FakeDefinitions([new(9001,1,99,new("huntmonster",-1,[-1,-1,-1,30],1),[])]));
         await f.WriteAsync(async () => await f.Achievements.PrepareAsync(Character,80,default));
         await TestGameplay.RunAsync(f.Services, async () =>
         {
-            await using (var tx=f.Scope.Begin()) await f.Events.EnqueueAsync(new MonsterDefeated(Character,100,0,1,0));
+            await using (var tx=f.Scope.Begin()) await f.Gameplay.RecordMonsterDefeatedAsync(new(Character,100,0,1,0),default);
         });
-        await f.DrainAsync();
         Assert.Equal(30,(await f.Achievements.GetAsync(Character,default)).Single(x=>x.AchievementId==9001).P1);
-        var envelope = new DomainEventEnvelope<MonsterDefeated>(Guid.NewGuid(),Guid.NewGuid(),DateTimeOffset.UtcNow,Guid.NewGuid(),new(Character,100,0,1,0));
-        for (var i=0;i<2;i++) await f.WriteAsync(async () => await f.Services.GetRequiredService<AchievementDomainService>().HandleAsync(envelope,default));
+        // A kill is followed up once, right after its commit; nothing is left for a drain to deliver again.
+        await f.KillAsync(new(Character,100,0,1,0));
+        await f.DrainAsync();
         Assert.Equal(29,(await f.Achievements.GetAsync(Character,default)).Single(x=>x.AchievementId==9001).P1);
         var before=f.Scalar("SELECT SUM(p1) FROM character_achievement_complete");
         await f.WriteAsync(async () => await f.Achievements.ReconcileAsync(Character,9001,default));
@@ -287,9 +291,67 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
         var definition=new AchievementDefinition(9001,1,99,new("huntmonster",-1,[-1,-1,-1,2],1),[]){PrerequisiteGroups=[[77,78],[79]]};
         await using var f=new Fixture(definitions:new FakeDefinitions([definition,definition with{Id=9002,SupportedRestrictions=false}]));
         f.Sql("INSERT INTO character_invisible_flags(character_id,slot_index,flag_value) VALUES(1,79,1)");
-        await f.SendAsync(new MonsterDefeated(Character,100,0,1,0));await f.DrainAsync();
+        // Entering the game prepares every rule's row; a kill only counts toward the ones it names.
+        await f.WriteAsync(async()=>await f.Achievements.PrepareAsync(Character,80,default));
+        await f.KillAsync(new MonsterDefeated(Character,100,0,1,0));
         Assert.Equal(1,(await f.Achievements.GetAsync(Character,default)).Single(x=>x.AchievementId==9001).P1);
         Assert.Equal(2,(await f.Achievements.GetAsync(Character,default)).Single(x=>x.AchievementId==9002).P1);
+    }
+    [PvfFact]
+    public async Task A_fact_counts_only_toward_the_rules_it_names_and_a_completion_settles_the_rules_that_follow_it()
+    {
+        var facts=new CountedFacts();
+        await using var f=new Fixture(definitions:new FakeDefinitions([
+            new(9001,1,99,new("huntmonster",-1,[-1,-1,100,1],1),[]),
+            new(9002,1,99,new("huntmonster",-1,[-1,-1,200,5],1),[]),
+            // Names achievement 9001, so it completes when 9001 does.
+            new(9003,1,99,new("clear quest",-1,[9001],1),[]),
+            new(9004,1,99,new("condition under clear",6,[5,-1,1],1),[])]),facts:facts);
+        await f.WriteAsync(async()=>await f.Achievements.PrepareAsync(Character,80,default));
+        long P1(int id)=>f.Scalar($"SELECT p1 FROM character_achievement_complete WHERE achievement_id={id}");
+        var reads=facts.Reads;
+
+        await f.KillAsync(new(Character,300,0,1,0));
+        await f.WriteAsync(async()=>await f.Gameplay.RecordDungeonCompletedAsync(new(Character,1,0),default));
+        await f.DrainAsync();
+        // Neither names a rule: nothing is read, and the clear is not even recorded as consumed.
+        Assert.Equal(reads,facts.Reads);
+        Assert.Equal(0,f.Scalar("SELECT COUNT(*) FROM achievement_consumed_facts"));
+        Assert.Equal([1,5,1,1],new[]{P1(9001),P1(9002),P1(9003),P1(9004)});
+
+        await f.WriteAsync(async()=>await f.Gameplay.RecordDungeonCompletedAsync(new(Character,5,0),default));
+        await f.DrainAsync();
+        Assert.Equal(1,f.Scalar("SELECT COUNT(*) FROM achievement_consumed_facts"));
+        await f.KillAsync(new(Character,100,0,1,0));
+        Assert.Equal([0,5,0,0],new[]{P1(9001),P1(9002),P1(9003),P1(9004)});
+    }
+    [PvfFact]
+    public async Task A_bag_change_asks_only_the_rules_naming_a_changed_item()
+    {
+        var facts=new CountedFacts();
+        await using var f=new Fixture(definitions:new FakeDefinitions([new(9001,1,99,new("seeking",-1,[7463,1],1),[])]),facts:facts);
+        await f.WriteAsync(async()=>await f.Achievements.PrepareAsync(Character,80,default));
+        var bag=ContainerId.ForCharacter(Character,InventoryContainerType.Main);
+        var followUps=f.Services.GetRequiredService<DomainEventFollowUps>();
+        ValueTask Change(InventoryContentsChanged change)=>f.WriteAsync(()=>{followUps.Follow(change);return ValueTask.CompletedTask;});
+        var reads=facts.Reads;
+
+        await Change(new(bag){ChangedItemIds=[3037]});
+        Assert.Equal(reads,facts.Reads);
+        await Change(new(bag){ChangedItemIds=[3037,7463]});
+        Assert.True(facts.Reads>reads);
+        reads=facts.Reads;
+        // Unknown items ask every bag rule.
+        await Change(new(bag));
+        Assert.True(facts.Reads>reads);
+    }
+    private sealed class CountedFacts : IAchievementCharacterFactsDomainService
+    {
+        public int Reads {get;private set;}
+        public ValueTask<AchievementCharacterFacts> ReadAsync(CharacterId character,CancellationToken ct)
+        {Reads++;return ValueTask.FromResult(new AchievementCharacterFacts(80,new HashSet<int>()));}
+        public ValueTask<AchievementCharacterFacts> ReadForUnlockAsync(CharacterId character,IReadOnlyList<AchievementDefinition> pending,CancellationToken ct)
+        {Reads++;return ValueTask.FromResult(new AchievementCharacterFacts(80,new HashSet<int>()));}
     }
     [PvfFact]
     public async Task Taking_a_title_cannot_bypass_ordinary_equipment_eligibility()
@@ -412,6 +474,13 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
         public ItemSnapshot UnsealForEquip(ItemSnapshot item) => throw new InvalidOperationException("Rejected equip must not unseal.");
         public ValueTask<bool> CanWearAsync(CharacterId character,int itemId,CancellationToken ct)=>ValueTask.FromResult(false);
     }
+    /// <summary>Every inventory fact followed up after a commit, as the subscribers received it.</summary>
+    private sealed class FollowedContents { public List<InventoryContentsChanged> Facts { get; } = []; }
+    private sealed class FollowedContentsRecorder(FollowedContents followed) : IDomainEventSubscriber<InventoryContentsChanged>
+    {
+        public ValueTask HandleAsync(DomainEventEnvelope<InventoryContentsChanged> message, CancellationToken ct)
+        { followed.Facts.Add(message.Payload); return ValueTask.CompletedTask; }
+    }
     private sealed class FakeDefinitions(IReadOnlyList<AchievementDefinition> definitions) : IAchievementDefinitionSource
     {public IReadOnlyList<AchievementDefinition> Load()=>definitions;}
     private sealed class Fixture : IAsyncDisposable
@@ -421,6 +490,8 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
         public ServiceProvider Services {get;}
         public DomainTransactionScope Scope=>Services.GetRequiredService<DomainTransactionScope>();
         public IEventService Events=>Services.GetRequiredService<IEventService>();
+        public ICharacterGameplayFactDomainService Gameplay=>Services.GetRequiredService<ICharacterGameplayFactDomainService>();
+        public FollowedContents Followed=>Services.GetRequiredService<FollowedContents>();
         public IAchievementDomainService Achievements=>Services.GetRequiredService<IAchievementDomainService>();
         public ITitleBookDomainService Titles=>Services.GetRequiredService<ITitleBookDomainService>();
         public Fixture(string? path=null,IAchievementDefinitionSource? definitions=null,IEquipmentWearDomainService? wear=null,IAchievementCharacterFactsDomainService? facts=null)
@@ -434,12 +505,15 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
             if(definitions is not null)services.AddSingleton(definitions);
             if(wear is not null)services.AddSingleton(wear);
             if(facts is not null)services.AddSingleton(facts);
+            services.AddSingleton<FollowedContents>();
+            services.AddRuntimeEventSubscriber<InventoryContentsChanged,FollowedContentsRecorder>();
             Services=services.BuildServiceProvider();
             _=Services.GetRequiredService<SqliteDatabase>();
             if(owns) Sql("INSERT INTO accounts(account_id,m_id,password_hash) VALUES(1,'test','test'); INSERT INTO characters(character_id,account_id,slot_index,name,job,level,exp) VALUES(1,1,0,'test',0,80,0)");
             if(owns) Sql($"UPDATE characters SET exp={Services.GetRequiredService<IExperienceRuleService>().CharacterScale().ExperienceForLevel(80)} WHERE character_id=1");
         }
         public async ValueTask SendAsync<T>(T fact) where T:class,IDomainEvent => await WriteAsync(async()=> {await Events.EnqueueAsync(fact);});
+        public ValueTask KillAsync(MonsterDefeated kill) => WriteAsync(async()=> await Gameplay.RecordMonsterDefeatedAsync(kill,default));
         public async ValueTask WriteAsync(Func<ValueTask> action) {await TestGameplay.RunAsync(Services, async () => {await using var tx=Scope.Begin(); await action(); await tx.CommitAsync(default);});}
         public async ValueTask<T> WriteAsync<T>(Func<ValueTask<T>> action) {return await TestGameplay.RunAsync(Services, async () => {await using var tx=Scope.Begin(); var result=await action(); await tx.CommitAsync(default); return result;});}
         public async ValueTask DrainAsync() {var dispatcher=Services.GetRequiredService<DomainEventDispatcher>(); for(var i=0;i<8;i++) if(await dispatcher.DrainOnceAsync()==0) break;}

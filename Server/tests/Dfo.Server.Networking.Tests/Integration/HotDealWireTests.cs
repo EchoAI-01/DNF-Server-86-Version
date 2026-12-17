@@ -44,6 +44,7 @@ public sealed class HotDealWireTests
         var before = player.Frames.Count();
         await SetCampaignAsync(server, now.AddDays(-1), now.AddDays(1), ct);
         await player.ReadUntilAsync(frame => IsSpecialist(frame) && frame.Body[0] == 1, ct);
+        await SettleRefreshesAsync(server, player, ct);
         Assert.Equal([2, 1], Operations(player.Frames.Skip(before)).TakeLast(2));
 
         before = player.Frames.Count();
@@ -368,6 +369,20 @@ public sealed class HotDealWireTests
 
     private static IEnumerable<int> Operations(IEnumerable<WireFrame> frames) =>
         frames.Where(IsSpecialist).Select(frame => (int)frame.Body[0]);
+
+    /// <summary>Reads every refresh the configuration changes so far have caused.</summary>
+    /// <remarks>
+    /// Each change refreshes on its own, and a refresh shows the campaign as it is when it runs, so the
+    /// first one may already show the later change. Its placement then ends the read early and the
+    /// later refresh lands after it unless the deliveries are waited out.
+    /// </remarks>
+    private static async Task SettleRefreshesAsync(CharacterizationHost server, WireClient player, CancellationToken ct)
+    {
+        while ((long)(await server.QueryAsync(
+                   "SELECT COUNT(*) FROM domain_event_deliveries WHERE subscriber_id='managed-event.refresh' AND state=0", ct))[0][0]! != 0)
+            await Task.Delay(10, ct);
+        await player.FenceAsync(ct);
+    }
 
     internal static async Task SetCampaignAsync(CharacterizationHost server, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     {

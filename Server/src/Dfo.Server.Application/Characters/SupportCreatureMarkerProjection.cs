@@ -14,35 +14,47 @@ internal static class SupportCreatureMarkerProjection
         CancellationToken cancellationToken)
     {
         if (!inventory.Containers.Any(container => container.ContainerType == InventoryContainerType.Equipment
-            && container.Items.Any(item => item.SlotIndex == 25 && item.Core.ItemKind == 5))) return inventory;
+            && container.Items.Any(IsSupportCreature))) return inventory;
         var containers = new List<InventoryContainerState>(inventory.Containers.Count);
         foreach (var container in inventory.Containers)
         {
-            if (container.ContainerType != InventoryContainerType.Equipment)
-            {
-                containers.Add(container);
-                continue;
-            }
-
-            var items = new List<InventoryItemState>(container.Items.Count);
-            foreach (var item in container.Items)
-            {
-                if (item.SlotIndex != 25 || item.Core.ItemKind != 5)
+            containers.Add(container.ContainerType != InventoryContainerType.Equipment ? container
+                : container with
                 {
-                    items.Add(item);
-                    continue;
-                }
-
-                var lifetime = await rules.CreatureLifetimeAsync(
-                    item.Core.ItemId, preparedAt, cancellationToken).ConfigureAwait(false);
-                var marker = Resolve(
-                    lifetime, item.Core.ExpireTime, item.Core.Marker16, preparedAt);
-                items.Add(item with { Noti2CreatureMarker = marker });
-            }
-            containers.Add(container with { Items = items });
+                    Items = await CompleteEquipmentAsync(container.Items, rules, preparedAt, cancellationToken)
+                        .ConfigureAwait(false),
+                });
         }
         return inventory with { Containers = containers };
     }
+
+    /// <summary><see cref="CompleteAsync"/> for the equipment container's items alone.</summary>
+    public static async ValueTask<IReadOnlyList<InventoryItemState>> CompleteEquipmentAsync(
+        IReadOnlyList<InventoryItemState> equipment,
+        ICharacterEntryPreparationRuleService rules,
+        DateTimeOffset preparedAt,
+        CancellationToken cancellationToken)
+    {
+        if (!equipment.Any(IsSupportCreature)) return equipment;
+        var items = new List<InventoryItemState>(equipment.Count);
+        foreach (var item in equipment)
+        {
+            if (!IsSupportCreature(item))
+            {
+                items.Add(item);
+                continue;
+            }
+
+            var lifetime = await rules.CreatureLifetimeAsync(
+                item.Core.ItemId, preparedAt, cancellationToken).ConfigureAwait(false);
+            var marker = Resolve(
+                lifetime, item.Core.ExpireTime, item.Core.Marker16, preparedAt);
+            items.Add(item with { Noti2CreatureMarker = marker });
+        }
+        return items;
+    }
+
+    private static bool IsSupportCreature(InventoryItemState item) => item.SlotIndex == 25 && item.Core.ItemKind == 5;
 
     public static uint Resolve(
         CreatureEquipmentLifetime lifetime,

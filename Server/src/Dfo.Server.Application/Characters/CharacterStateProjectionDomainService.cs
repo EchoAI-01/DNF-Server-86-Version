@@ -1,6 +1,8 @@
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Game;
+using Dfo.Server.Data.Inventory;
+using Dfo.Server.Data.World;
 namespace Dfo.Server.Application.Characters;
 
 internal sealed class CharacterStateProjectionDomainService(
@@ -9,38 +11,52 @@ internal sealed class CharacterStateProjectionDomainService(
 {
     public async ValueTask<SelectCharacterResult> RefreshAsync(SelectCharacterResult result, CancellationToken cancellationToken)
     {
-        var character = characters.Get(result.Character.Identity.CharacterId);
+        var equipment = result.CharacterInventory.Containers.SingleOrDefault(
+            value => value.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
+        var (character, state, refreshedSkills) = await RefreshCoreAsync(result.Character, result.CharacterEntry.Public,
+            result.CharacterEntry.Skills, result.World.Channel.SkillGroup, equipment, cancellationToken).ConfigureAwait(false);
+        return result with
+        {
+            Character = character,
+            CharacterEntry = result.CharacterEntry with { Public = state, Skills = refreshedSkills },
+        };
+    }
+
+    public async ValueTask<DungeonEntryView> RefreshDungeonAsync(DungeonEntryView view, CancellationToken cancellationToken)
+    {
+        var (character, state, refreshedSkills) = await RefreshCoreAsync(view.Character, view.Public, view.Skills,
+            view.SkillGroup, view.Equipment, cancellationToken).ConfigureAwait(false);
+        return view with { Character = character, Public = state, Skills = refreshedSkills };
+    }
+
+    private async ValueTask<(ActiveCharacterState, CharacterPublicEntryState, CharacterSkillsEntryState)> RefreshCoreAsync(
+        ActiveCharacterState active, CharacterPublicEntryState state, CharacterSkillsEntryState pages,
+        SkillGroup group, IReadOnlyList<InventoryItemState> equipment, CancellationToken cancellationToken)
+    {
+        var character = characters.Get(active.Identity.CharacterId);
         var identity = await character.IdentityAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Character identity is unavailable.");
         var progress = await character.ProgressAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Character progression is unavailable.");
         var stats = await character.BaseStatsAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Character base stats are unavailable.");
-        var group = result.World.Channel.SkillGroup;
         var facts = await skills.ReadAsync(character.Id, cancellationToken, group).ConfigureAwait(false)
             ?? throw new InvalidDataException("Character skills are unavailable.");
         var ledger = await points.LedgerAsync(character.Id, cancellationToken, group).ConfigureAwait(false)
             ?? throw new InvalidDataException("Character skill ledger is unavailable.");
         var builds = await skills.BuildsAsync(character.Id, cancellationToken, group).ConfigureAwait(false);
-        var refreshed = result with
+        active = active with { Identity = identity, Progression = progress };
+        state = state with
         {
-            Character = result.Character with { Identity = identity, Progression = progress },
-            CharacterEntry = result.CharacterEntry with
-            {
-                Public = result.CharacterEntry.Public with
-                {
-                    DerivedStats = CharacterBaseStatProjection.Apply(result.CharacterEntry.Public.DerivedStats, stats),
-                    Extras = result.CharacterEntry.Public.Extras with { CharacterExperience = progress.Experience, SkillTreeIndex = builds.SkillTreeIndex },
-                },
-                Skills = result.CharacterEntry.Skills with
-                {
-                    Pages = facts.Pages,
-                    SkillPointBasis = facts.PointBasis,
-                    ProtocolMirror = ledger.ToProtocolMirror(),
-                },
-            },
+            DerivedStats = CharacterBaseStatProjection.Apply(state.DerivedStats, stats),
+            Extras = state.Extras with { CharacterExperience = progress.Experience, SkillTreeIndex = builds.SkillTreeIndex },
         };
-        return refreshed with { CharacterEntry = CharacterStateProjection.CompleteAppearanceProjection(appearanceRules,
-            refreshed.Character, refreshed.CharacterEntry, refreshed.CharacterInventory) };
+        pages = pages with
+        {
+            Pages = facts.Pages,
+            SkillPointBasis = facts.PointBasis,
+            ProtocolMirror = ledger.ToProtocolMirror(),
+        };
+        return (active, CharacterStateProjection.CompleteAppearanceProjection(appearanceRules, active, state, equipment), pages);
     }
 }

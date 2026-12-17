@@ -693,6 +693,9 @@ public sealed class OrdinaryQuestEffectTests
             "xp"=>"CREATE TRIGGER fail_late BEFORE UPDATE OF exp ON characters WHEN NEW.character_id=1 BEGIN SELECT RAISE(ABORT,'late xp'); END",
             _=>"CREATE TRIGGER fail_late BEFORE UPDATE OF trigger_value ON character_active_quests WHEN NEW.character_id=1 AND NEW.quest_id=2002 BEGIN SELECT RAISE(ABORT,'late related trigger'); END"
         };
+        // The seeded items were followed up at their commit; put the related quest back behind them so the
+        // finish has its trigger to rewrite.
+        shop.Sql("UPDATE character_active_quests SET trigger_value=3 WHERE character_id=1 AND quest_id=2002");
         shop.Sql(trigger);
         SqliteException cause;
         if(fault=="trigger")

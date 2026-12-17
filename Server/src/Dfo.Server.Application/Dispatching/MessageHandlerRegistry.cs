@@ -110,8 +110,9 @@ public sealed class MessageHandlerRegistry
                 || MessageClrTypeOf(item.HandlerType) != item.MessageClrType)
                 throw new InvalidOperationException("The thin handler has an incompatible message or command binding.");
             if (item.HandlerType.GetConstructors().SelectMany(x => x.GetParameters()).Any(x =>
-                    x.ParameterType != typeof(ICommandBus) && !IsLogger(x.ParameterType)))
-                throw new InvalidOperationException("A protocol command handler may inject only the command bus and logging.");
+                    x.ParameterType != typeof(ICommandBus) && !IsLogger(x.ParameterType) && !IsLane(x.ParameterType)))
+                throw new InvalidOperationException(
+                    "A protocol command handler may inject only the command bus, an off-executor lane and logging.");
         }
 
         foreach (var command in commandList.Where(x => x.Route == CommandRouteKind.Protocol))
@@ -148,6 +149,10 @@ public sealed class MessageHandlerRegistry
                 return type.GetGenericArguments()[0];
         return null;
     }
+
+    // A lane is named by its own interface, so each injection says which exception to the executor it uses.
+    private static bool IsLane(Type type) => type.IsInterface && type != typeof(IOffExecutorLane)
+        && typeof(IOffExecutorLane).IsAssignableFrom(type);
 
     private static bool IsLogger(Type type) => type == typeof(ILogger)
         || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ILogger<>);

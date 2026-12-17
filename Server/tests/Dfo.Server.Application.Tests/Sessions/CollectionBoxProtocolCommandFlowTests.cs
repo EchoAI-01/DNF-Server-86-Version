@@ -218,7 +218,7 @@ public sealed class CollectionBoxProtocolCommandFlowTests(ITestOutputHelper outp
         services.AddSingleton<ICollectionBoxDefinitionSource,Definitions>();
         services.AddSingleton(trace);
         var clock=(TimeProvider)services.Last(x=>x.ServiceType==typeof(TimeProvider)).ImplementationInstance!;
-        services.AddSingleton<TimeProvider>(new ObservedClock(clock,trace));
+        services.AddSingleton<TimeProvider>(p=>new ObservedClock(clock,trace,p));
         services.AddScoped<GameCollectionBoxCommandHandler>();services.AddScoped<ICommandHandler<GameCollectionBoxCommand,bool>,ObserveWhole>();
         services.AddSingleton<CollectionBoxDomainService>();
         services.AddSingleton<ICollectionBoxDomainService>(p=>new Observe(p.GetRequiredService<CollectionBoxDomainService>(),p,trace));
@@ -250,11 +250,13 @@ public sealed class CollectionBoxProtocolCommandFlowTests(ITestOutputHelper outp
         public async ValueTask<bool> HandleAsync(CommandExecutionContext context,GameCollectionBoxCommand command,CancellationToken ct)
         {trace.Contexts.Add(context);trace.BeforeWhole?.Invoke();trace.InWhole=true;try{var result=await actual.HandleAsync(context,command,ct);trace.Results.Add(result);return result;}finally{trace.InWhole=false;}}
     }
-    private sealed class ObservedClock(TimeProvider actual,Trace trace):TimeProvider
+    private sealed class ObservedClock(TimeProvider actual,Trace trace,IServiceProvider services):TimeProvider
     {
         public override DateTimeOffset GetUtcNow()
         {
-            if(trace.InWhole&&trace.Attempts.LastOrDefault()?.Transaction.Completion==DomainTransactionCompletion.Committed)
+            // After the command's commit nothing of its own is open; a transaction open then is a follow-up's.
+            if(trace.InWhole&&trace.Attempts.LastOrDefault()?.Transaction.Completion==DomainTransactionCompletion.Committed
+                &&services.GetRequiredService<DomainTransactionScope>().Current is null)
             {
                 if(trace.FaultKind=="clock")throw trace.Cause;
                 var at=actual.GetUtcNow().AddSeconds(trace.MonotonicClock?trace.ClockValues.Count:0);trace.ClockValues.Add(at);return at;

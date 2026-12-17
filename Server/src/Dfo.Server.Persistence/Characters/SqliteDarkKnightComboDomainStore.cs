@@ -52,7 +52,7 @@ internal sealed class SqliteDarkKnightComboDomainStore : IDarkKnightComboDomainS
         ArgumentNullException.ThrowIfNull(transaction);
         var database = transaction.Enlist(
             this.StoreIdentity,
-            () => new SqliteDatabaseParticipant(this.connectionString));
+            () => new SqliteDatabaseParticipant(this.connectionString, transaction: transaction));
         return database.Facet(
             FacetKey, owner => new SqliteDarkKnightComboDomainStoreSession(owner, this.pages));
     }
@@ -115,9 +115,9 @@ internal sealed class SqliteDarkKnightComboDomainStoreSession
     private async ValueTask RefuseUnlessOwnedAsync(
         OwnedCharacterId characterId, CancellationToken cancellationToken)
     {
-        await using var command = await this.owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText =
-            "SELECT 1 FROM characters WHERE character_id=@character AND account_id=@account AND delete_flag=0;";
+        await using var commandLease = await this.owner.LeaseAsync(
+            "SELECT 1 FROM characters WHERE character_id=@character AND account_id=@account AND delete_flag=0;", cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", characterId.Character.Value);
         command.Parameters.AddWithValue("@account", characterId.Account.Value);
         if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
@@ -201,12 +201,12 @@ internal sealed class ComboPageSection(
     protected override async ValueTask FillAsync(
         OwnedCharacterId place, DarkKnightComboEntryState value, CancellationToken cancellationToken)
     {
-        await using var command = await this.Owner.CommandAsync(cancellationToken).ConfigureAwait(false);
-        command.CommandText = """
+        await using var commandLease = await this.Owner.LeaseAsync("""
             INSERT INTO character_dark_knight_combo_skill_pages(character_id, page_index, body)
             VALUES(@character, @page, @body)
             ON CONFLICT(character_id, page_index) DO UPDATE SET body=@body;
-            """;
+            """, cancellationToken).ConfigureAwait(false);
+        var command = commandLease.Command;
         command.Parameters.AddWithValue("@character", place.Character.Value);
         command.Parameters.AddWithValue("@page", value.PageIndex);
         command.Parameters.AddWithValue("@body", value.EncodedBody);

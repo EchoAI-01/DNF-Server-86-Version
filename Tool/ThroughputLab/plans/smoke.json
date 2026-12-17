@@ -1,0 +1,91 @@
+[
+  {
+    "label": "SmallRaw",
+    "tag": "Raw",
+    "n": 160,
+    "channels": 4,
+    "gc": 4
+  },
+  {
+    "label": "SmallCore",
+    "tag": "Staff",
+    "n": 160,
+    "channels": 4,
+    "width": 8,
+    "ratio": 2,
+    "opt": {
+      "LAB_READS": 2,
+      "LAB_DUE": 1
+    },
+    "tempo": 100,
+    "readbuffer": 8192
+  },
+  {
+    "tag": "Home",
+    "label": "SmallHome",
+    "audit": true,
+    "width": 8,
+    "ratio": 2,
+    "opt": {
+      "LAB_DUE": 1,
+      "LAB_READS": 2,
+      "LAB_SAME_BANK": 1,
+      "LAB_BULK": 1,
+      "LAB_SWEEP": 1
+    },
+    "kind": "packed",
+    "hosts": 4,
+    "channels": 4,
+    "n": 160,
+    "file": 1,
+    "common": 1,
+    "distinct": 0,
+    "home": 1
+  },
+  {
+    "tag": "Island",
+    "label": "SmallSplit",
+    "audit": true,
+    "width": 8,
+    "ratio": 2,
+    "opt": {
+      "LAB_DUE": 1,
+      "LAB_READS": 2
+    },
+    "kind": "packed",
+    "hosts": 4,
+    "distinct": 1,
+    "n": 160,
+    "channels": 4,
+    "tempo": 100,
+    "pace": 60,
+    "sec": 45,
+    "spread": 0,
+    "fixture": "rich",
+    "readbuffer": 8192,
+    "model": "C"
+  },
+  {
+    "tag": "Island",
+    "label": "FullSplit",
+    "audit": true,
+    "width": 8,
+    "ratio": 2,
+    "opt": {
+      "LAB_DUE": 1,
+      "LAB_READS": 2
+    },
+    "kind": "packed",
+    "hosts": 4,
+    "distinct": 1,
+    "n": 1280,
+    "channels": 4,
+    "tempo": 100,
+    "pace": 60,
+    "sec": 45,
+    "spread": 0,
+    "fixture": "seed",
+    "readbuffer": 8192,
+    "model": "C"
+  }
+]

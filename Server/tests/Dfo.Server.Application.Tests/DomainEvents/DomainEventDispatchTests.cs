@@ -307,6 +307,33 @@ public sealed partial class DomainEventDispatchTests
     }
 
     [Fact]
+    public async Task A_commit_wakes_only_the_subscriber_groups_it_gave_deliveries_and_a_rollback_wakes_none()
+    {
+        await using var f = new Fixture();
+        var wakeups = f.Services.GetRequiredService<DomainEventWakeups>();
+        string[] Woken() => new[] { "counter", "audit", "live" }.Where(id => wakeups.Reader(id).TryRead(out _)).ToArray();
+
+        await f.SendAsync(new QuestFinished(1, 2));
+        Assert.Equal(["counter"], Woken());
+
+        await TestGameplay.RunAsync(f.Services, async () =>
+        {
+            await using var tx = f.Scope.Begin();
+            await f.Events.EnqueueAsync(new QuestFinished(2, 2));
+            await f.Events.EnqueueAsync(new Awarded("a", 2));
+            await tx.CommitAsync(default);
+        });
+        Assert.Equal(["counter", "audit", "live"], Woken());
+
+        await TestGameplay.RunAsync(f.Services, async () =>
+        {
+            await using var tx = f.Scope.Begin();
+            await f.Events.EnqueueAsync(new Awarded("a", 2));
+        });
+        Assert.Empty(Woken());
+    }
+
+    [Fact]
     public async Task Event_hosted_service_starts_with_no_subscriptions_and_needs_no_database_or_protocol_services()
     {
         var services = new ServiceCollection().AddLogging();

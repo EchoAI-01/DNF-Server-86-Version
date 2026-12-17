@@ -55,31 +55,44 @@ internal static class TownDepartureProjection
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(departed);
-        var departures = departed.Select(departure => new TownAreaDeparture(
-            departure.Session,
-            departure.Change,
-            departure.PreviousArea,
-            departure.SharedTownPresence,
-            departure.SharedTownPresence ? TownArrivalProjection.TownScope(departure.PreviousArea) : null)).ToArray();
-        if (departures.Length == 0)
+        if (departed.Count == 0)
             return [];
 
-        foreach (var departure in departures)
+        foreach (var departure in departed)
             if (departure.Change.ClosedExpertStore is { } closure)
                 await ExpertStoreProjection.ClosedAsync(sessions, townAreas, projections, closure, includeOwner: true, cancellationToken).ConfigureAwait(false);
-        foreach (var area in departures
-            .Where(departure => departure.SharedTownPresence)
-            .Select(departure => departure.PreviousArea)
-            .Distinct())
+
+        // Read the live audience after the whole batch has left: an earlier snapshot can still
+        // hold a teammate who is entering selection in the same batch.
+        HashSet<TownAreaKey>? redrawn = null;
+        foreach (var departure in departed)
         {
-            await TownArrivalProjection.TownPublishCurrentRosterCoreAsync(sessions, townAreas, projections, currentViews, area, cancellationToken)
-                .ConfigureAwait(false);
+            var previous = departure.Previous;
+            if (!previous.SharesTownPresence) continue;
+            if (departure.Change.DepartureReason == TownAreaDepartureReason.DungeonSelection)
+            {
+                // A21 removes a known remote actor whose town/area differs from its own (NOTI-0x0017).
+                // FF:FF goes only to observers; the character keeps its real return position.
+                var position = previous.Position;
+                var away = new EntrySpawnState(byte.MaxValue, byte.MaxValue, position.X, position.Y,
+                    position.Direction, AreaState: 0, IsTransient: false);
+                await TownMovementProjection.PublishPeerTransferAsync(sessions, townAreas, projections, previous,
+                    new UserAreaNotification(previous.Session.WireUserId, away, away.AreaId), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else if ((redrawn ??= []).Add(previous.Area))
+            {
+                await TownArrivalProjection.TownPublishCurrentRosterCoreAsync(sessions, townAreas, projections,
+                    currentViews, previous.Area, cancellationToken).ConfigureAwait(false);
+            }
         }
-        foreach (var departure in departures)
+        foreach (var departure in departed)
         {
-            await PartyTownProjection.PartyTownRefreshMovedPartyAsync(sessions, townAreas, projections, projectionState, parties, 
-                departure.Session, departure.PreviousScope, cancellationToken).ConfigureAwait(false);
+            var previous = departure.Previous;
+            await PartyTownProjection.PartyTownRefreshMovedPartyAsync(sessions, townAreas, projections, projectionState, parties,
+                previous.Session, previous.SharesTownPresence ? TownArrivalProjection.TownScope(previous.Area) : null,
+                cancellationToken).ConfigureAwait(false);
         }
-        return departures.Select(departure => departure.Change).ToArray();
+        return departed.Select(departure => departure.Change).ToArray();
     }
 }

@@ -79,6 +79,8 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
 
     private const string ConstantBytes = "constant bytes an encoder copies into a frame: written by the initializer, only read afterwards (every use read in TASK-30)";
 
+    private const string CatalogIndex = "an index derived from the content catalog, rebuilt whenever the source hands out another catalog; never game state";
+
     private const string LazyRules = "immutable rules loaded once from content (first index warmed before listening, ContentWarmupTests); never game state";
 
     private static Type ProtocolType(string name) => typeof(ProtocolModule).Assembly.GetType(name, throwOnError: true)!;
@@ -118,6 +120,8 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
             "会话离开参与者的独立事务", "process-local uncertain outcomes of exact departures, keyed by identity value to prevent a retry after selection release"),
         [typeof(Dfo.Server.Application.Execution.GameplayCloseCauses)] = new(Category.E1, ProducerRow,
             "call-chain metadata: the CMD that asked for a close, per connection context (TASK-29 section 3 item 9)"),
+        [typeof(Dfo.Server.Application.DomainEvents.DomainEventFollowUps)] = new(Category.E1, ProducerRow,
+            "call-chain metadata: how deep follow-ups are nested on this flow; what they queue lives in each transaction"),
         [typeof(Dfo.Server.Application.DomainEvents.DomainEventCallChains)] = new(Category.E1, ProducerRow,
             "call-chain metadata: the CMD that published an event delivery (TASK-29 section 3 item 9)"),
         [typeof(Dfo.Server.Application.DomainEvents.FailedDomainEventAttempts)] = new(Category.E1, ProducerRow,
@@ -129,6 +133,10 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
 
         // E2: immutable content, rule caches and constant tables.
         [typeof(Dfo.Server.Application.Characters.CharacterSkillRuleService)] = new(Category.E2, ContentRow, LazyRules),
+        [typeof(Dfo.Server.Application.Achievements.AchievementRuleService)] = new(Category.E2, ContentRow, CatalogIndex),
+        [typeof(Dfo.Server.Application.Achievements.TitleBookRuleService)] = new(Category.E2, ContentRow, CatalogIndex),
+        [typeof(Dfo.Server.Application.Quests.QuestAvailabilityRuleService)] = new(Category.E2, ContentRow,
+            "the quests the loaded catalog could ever offer, settled once per catalog instance; never game state"),
         [typeof(Dfo.Server.Application.Characters.CharacterStatRuleService)] = new(Category.E2, ContentRow, LazyRules),
         [typeof(Dfo.Server.Application.Events.JoustRuleService)] = new(Category.E2, ContentRow, LazyRules),
         [typeof(ExperienceRuleService)] = new(Category.E2, ContentRow, LazyRules),

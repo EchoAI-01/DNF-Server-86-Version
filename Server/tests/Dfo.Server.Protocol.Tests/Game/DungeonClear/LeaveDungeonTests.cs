@@ -699,7 +699,7 @@ public sealed class LeaveDungeonTests
     /// </remarks>
     private static SelectCharacterResult Entry()
     {
-        var result = SelectCharacterPayloadTestData.Create();
+        var result = SelectCharacterPayloadTestData.CreateComplete();
         return result with
         {
             Character = result.Character with

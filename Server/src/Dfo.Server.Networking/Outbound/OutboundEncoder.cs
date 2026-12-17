@@ -1,3 +1,4 @@
+using System.Buffers;
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Networking.Framing;
@@ -15,6 +16,9 @@ internal sealed class RegistryOutboundEncoder(
     ServerMessageEncoderRegistry encoders,
     ILogger<RegistryOutboundEncoder> logger) : IOutboundMessageEncoder
 {
+    // The per-frame Debug line below names the connection; nothing else in an encoding does.
+    public bool LogsEachFrame => logger.IsEnabled(LogLevel.Debug);
+
     public byte[] EncodeMessage(NetworkConnectionContext connection, IServerNetworkMessage message)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -33,36 +37,64 @@ internal sealed class RegistryOutboundEncoder(
                 $"'{connection.EndpointKind}'.");
         }
 
-        using var buffer = new MemoryStream();
-        foreach (var frame in entry.Encoder.Encode(message))
-            Write(buffer, connection, frame, message, checkLength: false);
-        return buffer.ToArray();
+        var buffer = Rent();
+        var frames = entry.Encoder.Encode(message);
+        for (var index = 0; index < frames.Count; index++)
+            Write(buffer, connection, frames[index], message, checkLength: false);
+        return Return(buffer);
     }
 
     public byte[] EncodeBatch(NetworkConnectionContext connection, IReadOnlyList<IServerNetworkMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(messages);
-        var entries = messages.Select(message =>
-        {
-            ArgumentNullException.ThrowIfNull(message);
-            var entry = encoders.Find(message.GetType()) ?? throw new InvalidOperationException(
-                $"Server message '{message.GetType().Name}' has no registered encoder.");
-            if (entry.Endpoint != connection.EndpointKind)
-                throw new InvalidOperationException($"Server message '{message.GetType().Name}' has an incompatible endpoint.");
-            return entry;
-        }).ToArray();
-        using var buffer = new MemoryStream();
+        // Every message is checked before any is encoded: a batch is all or nothing.
+        for (var i = 0; i < messages.Count; i++)
+            _ = BatchEntry(connection, messages[i]);
+        var buffer = Rent();
         for (var i = 0; i < messages.Count; i++)
         {
-            foreach (var frame in entries[i].Encoder.Encode(messages[i]))
-                Write(buffer, connection, frame, messages[i], checkLength: true);
+            var frames = BatchEntry(connection, messages[i]).Encoder.Encode(messages[i]);
+            for (var index = 0; index < frames.Count; index++)
+                Write(buffer, connection, frames[index], messages[i], checkLength: true);
         }
 
-        return buffer.ToArray();
+        return Return(buffer);
     }
 
-    private void Write(MemoryStream buffer, NetworkConnectionContext connection, byte[] frame,
+    private ServerMessageEncoderRegistry.Entry BatchEntry(NetworkConnectionContext connection, IServerNetworkMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var entry = encoders.Find(message.GetType()) ?? throw new InvalidOperationException(
+            $"Server message '{message.GetType().Name}' has no registered encoder.");
+        if (entry.Endpoint != connection.EndpointKind)
+            throw new InvalidOperationException($"Server message '{message.GetType().Name}' has an incompatible endpoint.");
+        return entry;
+    }
+
+    // Each encoding is assembled in a buffer kept by the thread and copied out whole, instead of a
+    // stream grown and copied anew for every batch. Taken while in use, so a nested encoding gets
+    // its own; one grown past the cap is let go rather than held.
+    [ThreadStatic] private static ArrayBufferWriter<byte>? scratch;
+    private const int ScratchKept = 1 << 20;
+
+    private static ArrayBufferWriter<byte> Rent()
+    {
+        var buffer = scratch ?? new ArrayBufferWriter<byte>(4096);
+        scratch = null;
+        buffer.ResetWrittenCount();
+        return buffer;
+    }
+
+    private static byte[] Return(ArrayBufferWriter<byte> buffer)
+    {
+        var bytes = buffer.WrittenSpan.ToArray();
+        if (buffer.Capacity <= ScratchKept)
+            scratch = buffer;
+        return bytes;
+    }
+
+    private void Write(ArrayBufferWriter<byte> buffer, NetworkConnectionContext connection, byte[] frame,
         IServerNetworkMessage message, bool checkLength)
     {
         if (checkLength && (frame is null || frame.Length > DnfFrameProtocol.MaximumFrameLength))
@@ -78,6 +110,7 @@ internal sealed class RegistryOutboundEncoder(
                 connection.ConnectionId, frame[0], (ushort)(frame[1] | (frame[2] << 8)),
                 frame.Length, message.GetType().Name);
         // Copied before the next message is encoded: an encoder may reuse its buffer.
-        buffer.Write(frame);
+        frame.CopyTo(buffer.GetSpan(frame.Length));
+        buffer.Advance(frame.Length);
     }
 }

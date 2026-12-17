@@ -860,7 +860,7 @@ public sealed class SelectDungeonHandlerTests
     /// </summary>
     private static SelectCharacterResult Entry()
     {
-        var result = SelectCharacterPayloadTestData.Create();
+        var result = SelectCharacterPayloadTestData.CreateComplete();
         Assert.Equal(
             CarriedInTheSessionsCopy,
             Assert.Single(result.CharacterEntry.Quests.ActiveQuests).QuestId);
@@ -1302,6 +1302,9 @@ public sealed class SelectDungeonHandlerTests
         public ValueTask<SelectCharacterResult> RefreshAsync(
             SelectCharacterResult result,
             CancellationToken cancellationToken) => ValueTask.FromResult(result);
+
+        public ValueTask<Dfo.Server.Data.World.DungeonEntryView> RefreshDungeonAsync(
+            Dfo.Server.Data.World.DungeonEntryView view, CancellationToken cancellationToken) => ValueTask.FromResult(view);
     }
 
     private sealed class NoopRuns : DungeonRunServiceStub

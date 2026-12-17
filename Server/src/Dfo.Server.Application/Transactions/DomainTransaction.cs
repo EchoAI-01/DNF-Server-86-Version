@@ -31,6 +31,13 @@ internal sealed class DomainTransaction(
     private readonly Dictionary<object, Func<CancellationToken, ValueTask>> afterCommit = [];
     public bool IsReadOnly => readOnly;
     public bool IsRollbackOnly { get; private set; }
+    public bool IsDurableRequired { get; private set; }
+
+    public void RequireDurable()
+    {
+        if (this.settled || this.IsReadOnly) throw new InvalidOperationException("Only an open writable transaction can require durability.");
+        this.IsDurableRequired = true;
+    }
     public void RequireRollback()
     {
         if (settled) throw SettledGuard("The transaction is already settled.");

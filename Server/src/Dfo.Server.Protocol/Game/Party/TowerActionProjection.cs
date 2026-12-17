@@ -178,7 +178,7 @@ internal static class TowerActionProjection
                         new InventoryFullSnapshotMessage(restored.CharacterInventory.Containers.Single(value => value.ContainerType == InventoryContainerType.Main),
                             restored.CharacterInventory, restored.AccountInventory, restored.World.PreparedAt)], []), token).ConfigureAwait(false);
                 }
-                entries.Add(new TownAreaEntry(member, runtime, position));
+                entries.Add(new TownAreaEntry(member, TownReturnView.From(runtime), position));
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

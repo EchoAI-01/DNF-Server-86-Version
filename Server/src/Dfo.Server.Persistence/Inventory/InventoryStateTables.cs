@@ -18,6 +18,7 @@ internal sealed class SqliteCharacterContainerStateTable(SqliteDatabase database
             WHERE character_id = @characterId
             ORDER BY list_type;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
             reader => new ContainerStateRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)),
@@ -61,6 +62,7 @@ internal sealed class SqliteAccountCargoStateTable(SqliteDatabase database)
             WHERE account_id = @accountId
             LIMIT 2;
             """,
+            SqliteOwner.Account(accountId.Value),
             parameters => parameters.AddWithValue("@accountId", accountId.Value),
             reader => new AccountCargoStateRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)),
@@ -97,6 +99,7 @@ internal sealed class SqliteCharacterCarriedGoldTable(SqliteDatabase database)
             WHERE s.character_id = @characterId
             LIMIT 1;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
             reader => new CarriedGoldRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)),
@@ -177,6 +180,7 @@ internal sealed class SqliteCharacterGoldLimitTable(SqliteDatabase database)
             WHERE character_id = @characterId
             LIMIT 1;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
             reader => new GoldLimitRow(reader.GetInt32(0), reader.GetInt32(1)),
             cancellationToken);
@@ -210,6 +214,7 @@ internal sealed class SqliteCharacterItemEffectTable(SqliteDatabase database)
             WHERE character_id = @characterId
             ORDER BY sort_order;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
             reader => new ItemValueRow(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3)),
             cancellationToken);
@@ -229,6 +234,7 @@ internal sealed class SqliteCharacterItemLockTable(SqliteDatabase database)
             WHERE character_id = @characterId
             ORDER BY equipment_lock_id;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
             reader => new ItemLockRow(
                 reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2),
@@ -254,6 +260,7 @@ internal sealed class SqliteCharacterRentalTable(SqliteDatabase database, TimePr
             WHERE character_id = @characterId
             ORDER BY item_id;
             """,
+            SqliteOwner.Character(characterId.Value),
             parameters => parameters.AddWithValue("@characterId", characterId.Value),
             reader => new RentalRow(
                 reader.GetInt32(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3)),

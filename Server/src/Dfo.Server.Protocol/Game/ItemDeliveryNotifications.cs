@@ -30,7 +30,7 @@ internal sealed class ItemDeliveryRefreshHandler(ISelectedSessionDomainService s
             var item = bound is null ? null : await bound.Container.GetAsync(slot.Index, ct).ConfigureAwait(false);
             if (item is null) continue;
             var wire = A21InventoryLayout.ToGameSlot(slot);
-            changed.Add((wire, new(item.ItemUid, wire.Index, item.Snapshot.ToCore(), item.Snapshot.AvatarDetail)));
+            changed.Add((wire, new(item.ItemUid, wire.Index, item.Core, item.AvatarDetail)));
         }
         if (!sessions.IsInWorld(session)) return [];
         return [.. ItemGrantWireProjection.SlotFrames(changed, notification.At),

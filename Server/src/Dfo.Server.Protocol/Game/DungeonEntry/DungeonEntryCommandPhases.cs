@@ -31,7 +31,7 @@ internal sealed partial class DungeonEntryCoordinator
         CommandExecutionContext execution,
         NetworkConnectionId requesterConnection,
         SelectedSessionIdentity requester,
-        SelectCharacterResult requesterRuntime,
+        DungeonEntryView requesterRuntime,
         PartySnapshot roster,
         SelectDungeonRequest message,
         DungeonEntryFacts facts,
@@ -45,7 +45,7 @@ internal sealed partial class DungeonEntryCoordinator
             sessions.IsInWorld(owner)
                 ? RefuseAsync(connection, SelectDungeonRefusal.SelectionCohortUnavailable, 0, ct) : ValueTask.CompletedTask;
         var attachments = await ResolveAttachmentsAsync(
-            requester, requesterRuntime, roster, cancellationToken).ConfigureAwait(false);
+            requester, requesterRuntime, message.PracticeMode == 0, roster, cancellationToken).ConfigureAwait(false);
         if (attachments.BlockedSlot is { } blockedSlot)
         {
             await RefuseAsync(requesterConnection, SelectDungeonRefusal.SelectionCohortUnavailable, blockedSlot,
@@ -164,11 +164,11 @@ internal sealed partial class DungeonEntryCoordinator
         {
             departureSink.Register(runId, attachments.Members.Select(value => value.Session).ToArray());
 
-            var refreshed = new Dictionary<CharacterId, SelectCharacterResult>();
+            var refreshed = new Dictionary<CharacterId, DungeonEntryView>();
             foreach (var attachment in attachments.Members.OrderBy(value => value.Slot))
             {
                 refreshed[attachment.Session.CharacterId] = await currentState
-                    .RefreshAsync(attachment.Runtime, cancellationToken).ConfigureAwait(false);
+                    .RefreshDungeonAsync(attachment.Runtime, cancellationToken).ConfigureAwait(false);
             }
 
             var orderedAttachments = attachments.Members.OrderBy(value => value.Slot).ToArray();
@@ -204,7 +204,7 @@ internal sealed partial class DungeonEntryCoordinator
                 : null;
             var supportRelations = ordinaryNonPractice
                 ? orderedAttachments.SelectMany(member =>
-                    (refreshed[member.Session.CharacterId].Account?.Relations.CharacterRelations ?? [])
+                    refreshed[member.Session.CharacterId].SupportRelations
                     .Where(relation => relation.OwnerCharacterId == member.Session.CharacterId
                         && StateSynchronizationPayloadCodec.CanEncodeSupportSkills(relation))).ToArray()
                 : [];
@@ -245,17 +245,14 @@ internal sealed partial class DungeonEntryCoordinator
                 foreach (var source in receiverFirst)
                 {
                     var sourceState = refreshed[source.Session.CharacterId];
-                    var equipment = sourceState.CharacterInventory.Containers
-                        .SingleOrDefault(value => value.ContainerType ==
-                            Dfo.Server.Data.Inventory.InventoryContainerType.Equipment)
-                        ?.Items ?? [];
+                    var equipment = sourceState.Equipment;
                     var isPeer = source.Session.CharacterId != receiver.Session.CharacterId;
                     frames.Add(new ExtendedUserStateMessage(
                         sourceState.Character,
-                        sourceState.CharacterEntry.Public,
-                        sourceState.CharacterEntry.Skills,
+                        sourceState.Public,
+                        sourceState.Skills,
                         equipment,
-                        sourceState.World.PreparedAt,
+                        sourceState.PreparedAt,
                         isPeer ? source.Session.WireUserId : null,
                         isPeer && entryWeakness is not null ? entryWeakness[source.Session.CharacterId] : (byte)100));
                 }
@@ -266,7 +263,7 @@ internal sealed partial class DungeonEntryCoordinator
                     && visit.Run.Participant is { } entrant)
                 {
                     frames.Add(new Dfo.Server.Protocol.Game.LuckyCharacter.LuckyCharacterListMessage(lucky));
-                    frames.Add(new SkillStateMessage(refreshed[receiver.Session.CharacterId].CharacterEntry.Skills));
+                    frames.Add(new SkillStateMessage(refreshed[receiver.Session.CharacterId].Skills));
                     frames.Add(FatigueAccelerationStateMessage.FromBurning(entrant.BurnsFatigue));
                 }
                 frames.Add(new UserStateNotification(allWireUserIds, 0x01));
@@ -291,13 +288,13 @@ internal sealed partial class DungeonEntryCoordinator
                     frames.Add(new Dfo.Server.Protocol.Game.MirrorDungeonEntry.MirrorDungeonMissionNotification(mission.QuestId));
                 frames.Add(supportRelations.Length == 0
                     ? new SupportTagNotification()
-                    : new SupportCharacterStateMessage(supportRelations, refreshed[receiver.Session.CharacterId].World.PreparedAt));
+                    : new SupportCharacterStateMessage(supportRelations, refreshed[receiver.Session.CharacterId].PreparedAt));
                 foreach (var debit in entered.InventoryChanges.Where(x => x.CharacterId == receiver.Session.CharacterId))
                 {
                     var slot = A21InventoryLayout.ToGameSlot(debit.Slot);
                     frames.Add(debit.Remaining is { } remaining
-                        ? new InventoryDeltaMessage(slot.Space, [new Dfo.Server.Data.Inventory.InventoryItemState(null, slot.Index, remaining)], refreshed[receiver.Session.CharacterId].World.PreparedAt)
-                        : GameInventoryDelivery.ClearedSlotNotification(slot.Space, slot.Index, refreshed[receiver.Session.CharacterId].World.PreparedAt));
+                        ? new InventoryDeltaMessage(slot.Space, [new Dfo.Server.Data.Inventory.InventoryItemState(null, slot.Index, remaining)], refreshed[receiver.Session.CharacterId].PreparedAt)
+                        : GameInventoryDelivery.ClearedSlotNotification(slot.Space, slot.Index, refreshed[receiver.Session.CharacterId].PreparedAt));
                 }
                 if (layout.Mode is DungeonRunMode.Guardian { Plan: var guardianPlan })
                 {
@@ -310,7 +307,7 @@ internal sealed partial class DungeonEntryCoordinator
                     frames.Add(new Dfo.Server.Protocol.Game.Altar.AltarMapMessage(visit.Run));
                     frames.Add(GameInventoryDelivery.CarriedGoldNotification(
                         await characters.Get(receiver.Session.CharacterId).GoldAsync(cancellationToken).ConfigureAwait(false),
-                        refreshed[receiver.Session.CharacterId].World.PreparedAt));
+                        refreshed[receiver.Session.CharacterId].PreparedAt));
                 }
                 else if (layout.Mode is DungeonRunMode.Tournament { Plan: var tournament })
                 {
@@ -331,9 +328,8 @@ internal sealed partial class DungeonEntryCoordinator
                 if (layout.Mode is DungeonRunMode.Despair { Plan: var tower } && despair.PresentsFloorApc(tower.Floor))
                 {
                     var view = refreshed[receiver.Session.CharacterId];
-                    var equipment = view.CharacterInventory.Containers.SingleOrDefault(x => x.ContainerType ==
-                        Dfo.Server.Data.Inventory.InventoryContainerType.Equipment)?.Items ?? [];
-                    var appearance = (view.CharacterEntry.Public.Display
+                    var equipment = view.Equipment;
+                    var appearance = (view.Public.Display
                         ?? throw new InvalidDataException("Refreshed character view has no resolved appearance.")).Parts;
                     frames.Add(new DespairApcInfoNotification(0, view.Character, appearance, equipment));
                     frames.Add(new DespairApcInfoNotification(checked((byte)tower.Floor), view.Character, appearance, equipment));
@@ -465,7 +461,7 @@ internal sealed partial class DungeonEntryCoordinator
     }
 
     private CohortObservation ObserveCurrentCohort(
-        IReadOnlyList<(SelectedSessionIdentity Session, SelectCharacterResult Runtime, byte Slot)> members,
+        IReadOnlyList<(SelectedSessionIdentity Session, DungeonEntryView Runtime, byte Slot)> members,
         DungeonRunId runId,
         long expectedRoomVersion,
         bool requireRunMatch)
@@ -510,16 +506,19 @@ internal sealed partial class DungeonEntryCoordinator
 
     private async ValueTask<EntryAttachments> ResolveAttachmentsAsync(
         SelectedSessionIdentity requester,
-        SelectCharacterResult requesterRuntime,
+        DungeonEntryView requesterRuntime,
+        bool includeSupport,
         PartySnapshot roster,
         CancellationToken cancellationToken)
     {
-        var members = new List<(SelectedSessionIdentity Session, SelectCharacterResult Runtime, byte Slot)>();
+        var members = new List<(SelectedSessionIdentity Session, DungeonEntryView Runtime, byte Slot)>();
         foreach (var member in roster.Members.OrderBy(value => value.Slot))
         {
             var current = sessions.TryGetInWorld(member.CharacterId, out var inWorld) ? inWorld : null;
+            // The requester's view was read by this command already, with the same support choice.
             var runtime = current is null ? null
-                : await currentViews.TryLoadAsync(current, cancellationToken).ConfigureAwait(false);
+                : current == requester ? requesterRuntime
+                : await currentViews.TryLoadDungeonAsync(current, includeSupport, cancellationToken).ConfigureAwait(false);
             if (current is null
                 || current.AccountId != member.Character.AccountId
                 || current.WireUserId != member.WireUserId
@@ -620,7 +619,7 @@ internal sealed partial class DungeonEntryCoordinator
             cancellationToken);
 
     private sealed record EntryAttachments(
-        IReadOnlyList<(SelectedSessionIdentity Session, SelectCharacterResult Runtime, byte Slot)> Members,
+        IReadOnlyList<(SelectedSessionIdentity Session, DungeonEntryView Runtime, byte Slot)> Members,
         byte? BlockedSlot);
 
     private sealed record CohortObservation(

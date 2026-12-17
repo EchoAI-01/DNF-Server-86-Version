@@ -69,6 +69,12 @@ public interface ICharacterInventoryEntryRepository
         AccountId accountId,
         CharacterId characterId,
         CancellationToken cancellationToken);
+
+    /// <summary>The items of <see cref="LoadCharacterAsync"/> that sit in the equipment container, read without the rest.</summary>
+    async ValueTask<IReadOnlyList<ItemReference>> LoadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken) =>
+        [.. (await LoadCharacterAsync(accountId, characterId, cancellationToken).ConfigureAwait(false)).CharacterItems
+            .Where(item => item.ContainerId.TryGetCharacterOwner(out _, out var type) && type == InventoryContainerType.Equipment)];
 }
 
 public interface IAccountInventoryEntryRepository
@@ -84,6 +90,13 @@ public interface ICharacterInventoryEntryDomainService
     /// <summary>Reads current rows without selection-time maintenance or normalization.</summary>
     ValueTask<CharacterInventoryEntryState> ReadCurrentAsync(
         AccountId accountId, CharacterId characterId, CancellationToken cancellationToken);
+
+    /// <summary>The equipment container of <see cref="ReadCurrentAsync"/>, read without the rest.</summary>
+    /// <remarks>What others are shown of a character is what it wears; the rest of what it carries is its own.</remarks>
+    async ValueTask<IReadOnlyList<InventoryItemState>> ReadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken) =>
+        (await ReadCurrentAsync(accountId, characterId, cancellationToken).ConfigureAwait(false)).Containers
+            .SingleOrDefault(container => container.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
 
     ValueTask<CharacterInventoryEntryState> LoadAsync(
         AccountId accountId,

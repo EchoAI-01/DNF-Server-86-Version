@@ -55,13 +55,13 @@ internal sealed class SelectCharacterSessionEntryService(
         {
             if (!sessions.TryGetInWorld(occupant.CharacterId, out var owner))
                 continue;
-            var otherResult = await currentViews.TryLoadAsync(owner, cancellationToken).ConfigureAwait(false);
-            if (occupant.Session != owner || otherResult is null)
+            var other = await currentViews.TryReadParticipantAsync(owner, cancellationToken).ConfigureAwait(false);
+            if (occupant.Session != owner || other is null)
             {
                 continue;
             }
 
-            existing.Add(CreateTownParticipant(otherResult, occupant.Position));
+            existing.Add(other.At(occupant.Position));
             audience.Add(owner);
         }
 
@@ -73,7 +73,7 @@ internal sealed class SelectCharacterSessionEntryService(
             new TownPresenceSynchronizationState(
                 position.TownId,
                 position.AreaId,
-                CreateTownParticipant(result, position),
+                result.ToParticipant().At(position),
                 existing));
     }
 
@@ -92,7 +92,7 @@ internal sealed class SelectCharacterSessionEntryService(
                 ? sessions.IsInWorld(exact) ? exact : null
                 : sessions.TryGetInWorld(value.CharacterId, out var found) ? found : null;
             if (owner is null
-                || await currentViews.TryLoadAsync(owner, cancellationToken).ConfigureAwait(false) is not { } current)
+                || await currentViews.TryReadParticipantAsync(owner, cancellationToken).ConfigureAwait(false) is not { } current)
                 continue;
             identities.Add(CreatePvpParticipant(current));
         }
@@ -100,7 +100,7 @@ internal sealed class SelectCharacterSessionEntryService(
         // committed or gone since the adjacent state was composed would otherwise be shown wrongly.
         var rooms = pvpRooms.RoomsOn(session.ListenerPort).Select(PvpRoomLobbyView.Of).ToArray();
         return new PvpLobbySynchronizationState(
-            identities, rooms, CreatePvpParticipant(result));
+            identities, rooms, CreatePvpParticipant(result.ToParticipant()));
     }
 
     /// <summary>Which characters should hear that this one has joined them.</summary>
@@ -115,7 +115,7 @@ internal sealed class SelectCharacterSessionEntryService(
         new(
             [.. pvp.ReadyOn(session.ListenerPort, session.CharacterId)
                 .Select(value => value.CharacterId)],
-            CreatePvpParticipant(result));
+            CreatePvpParticipant(result.ToParticipant()));
 
     /// <remarks>
     /// The selection has already entered the world; this begins what the character is like while
@@ -142,40 +142,6 @@ internal sealed class SelectCharacterSessionEntryService(
         pvp.MarkReady(new PvpLobbyParticipant(session.CharacterId, session.ListenerPort, session));
     }
 
-    private static PvpParticipantEntryState CreatePvpParticipant(SelectCharacterResult result)
-    {
-        var equipment = result.CharacterInventory.Containers
-            .SingleOrDefault(value =>
-                value.ContainerType == Dfo.Server.Data.Inventory.InventoryContainerType.Equipment)
-            ?.Items ?? [];
-        return new PvpParticipantEntryState(
-            result.Character,
-            result.CharacterEntry.Public,
-            equipment,
-            result.CharacterEntry.Features.Pets);
-    }
-
-    private static TownParticipantEntryState CreateTownParticipant(
-        SelectCharacterResult result,
-        CharacterPositionState position)
-    {
-        var equipment = result.CharacterInventory.Containers
-            .SingleOrDefault(value =>
-                value.ContainerType == Dfo.Server.Data.Inventory.InventoryContainerType.Equipment)
-            ?.Items ?? [];
-        var spawn = result.World.Channel.Spawn with
-        {
-            TownId = position.TownId,
-            AreaId = position.AreaId,
-            X = position.X,
-            Y = position.Y,
-            Direction = position.Direction,
-        };
-        return new TownParticipantEntryState(
-            result.Character,
-            result.CharacterEntry.Public,
-            equipment,
-            result.CharacterEntry.Features.Pets,
-            spawn);
-    }
+    private static PvpParticipantEntryState CreatePvpParticipant(TownParticipantEntryState participant) =>
+        new(participant.Character, participant.Public, participant.Equipment, participant.Pets);
 }

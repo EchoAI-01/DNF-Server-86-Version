@@ -160,6 +160,43 @@ public sealed class GameplayDispatchTests
         Assert.DoesNotContain(nameof(ClientMessageType.GamePi), exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_protocol_handler_may_inject_a_named_off_executor_lane_and_nothing_else()
+    {
+        Assert.NotNull(Registry<LaneHandler>());
+        var marker = Assert.Throws<InvalidOperationException>(() => Registry<MarkerHandler>());
+        Assert.Contains("off-executor lane", marker.Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => Registry<ServiceHandler>());
+    }
+
+    private static MessageHandlerRegistry Registry<THandler>() where THandler : class, IProtocolCommandMessageHandler<RecordingCommand>
+    {
+        var services = new ServiceCollection();
+        services.AddNetworkMessageDispatching();
+        services.RegisterProtocolMessageHandler<THandler, ChannelConnectRequest, RecordingCommand>(ClientMessageType.ChannelConnect);
+        services.AddProtocolCommandHandler<RecordingCommand, bool, RecordingBody>(
+            new ProtocolCommandMessageBinding(ClientMessageType.ChannelConnect, typeof(ChannelConnectRequest)));
+        using var provider = services.AddSessionSafetyStandIns().BuildServiceProvider();
+        return provider.GetRequiredService<MessageHandlerRegistry>();
+    }
+
+    private interface IProbeLane : IOffExecutorLane;
+    private sealed class LaneHandler(ICommandBus bus, IProbeLane lane) : ClientMessageHandler<ChannelConnectRequest>, IProtocolCommandMessageHandler<RecordingCommand>
+    {
+        protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, ChannelConnectRequest message, CancellationToken ct)
+        { _ = lane; await bus.SendAsync(new RecordingCommand(context, message), ct); }
+    }
+    private sealed class MarkerHandler(ICommandBus bus, IOffExecutorLane lane) : ClientMessageHandler<ChannelConnectRequest>, IProtocolCommandMessageHandler<RecordingCommand>
+    {
+        protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, ChannelConnectRequest message, CancellationToken ct)
+        { _ = lane; await bus.SendAsync(new RecordingCommand(context, message), ct); }
+    }
+    private sealed class ServiceHandler(ICommandBus bus, Recorder recorder) : ClientMessageHandler<ChannelConnectRequest>, IProtocolCommandMessageHandler<RecordingCommand>
+    {
+        protected override async ValueTask HandleMessageAsync(NetworkDispatchContext context, ChannelConnectRequest message, CancellationToken ct)
+        { _ = recorder; await bus.SendAsync(new RecordingCommand(context, message), ct); }
+    }
+
     private static ServiceProvider Build(Action<IServiceCollection> configure)
     {
         var services = new ServiceCollection();

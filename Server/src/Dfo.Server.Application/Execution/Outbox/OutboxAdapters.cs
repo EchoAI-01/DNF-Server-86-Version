@@ -224,10 +224,20 @@ internal sealed class OutboxNetworkMessageSender : INetworkMessageSender, IComma
 
     private byte[] EncodeEach(NetworkConnectionContext connection, IReadOnlyList<IServerNetworkMessage> messages, CommandRegistrationAttempt? attempt = null)
     {
-        using var buffer = new MemoryStream();
-        foreach (var message in messages)
-            buffer.Write(EncodeMessage(connection, message, attempt));
-        return buffer.ToArray();
+        if (messages.Count == 1)
+            return EncodeMessage(connection, messages[0], attempt);
+        var parts = new byte[messages.Count][];
+        var length = 0;
+        for (var index = 0; index < parts.Length; index++)
+            length += (parts[index] = EncodeMessage(connection, messages[index], attempt)).Length;
+        var bytes = new byte[length];
+        var at = 0;
+        foreach (var part in parts)
+        {
+            part.CopyTo(bytes, at);
+            at += part.Length;
+        }
+        return bytes;
     }
 
     private bool TryFind(NetworkConnectionId connectionId, out NetworkConnectionContext connection)

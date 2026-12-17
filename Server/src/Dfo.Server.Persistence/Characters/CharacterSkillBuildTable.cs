@@ -7,20 +7,21 @@ internal sealed class SqliteCharacterSkillBuildTable(SqliteDatabase database) : 
 {
     public async ValueTask<CharacterSkillBuilds> ReadAsync(CharacterId id, CancellationToken ct)
     {
-        var active = await database.ReadAllAsync(
-            "SELECT COALESCE(active_skill_build,0) FROM characters WHERE character_id=@cid",
-            p => p.AddWithValue("@cid", id.Value), r => r.GetInt32(0), ct);
-        if (active.Count != 1) throw new InvalidOperationException("Skill build character is unavailable.");
+        var active = await database.ReadResidentAsync(
+            CharacterResidentRow.Shape, id.Value, static row => row.ActiveSkillBuild, ct)
+            ?? throw new InvalidOperationException("Skill build character is unavailable.");
         var rows = await database.ReadAllAsync(
             "SELECT build_id,unlocked FROM character_skill_builds WHERE character_id=@cid ORDER BY build_id",
+            SqliteOwner.Character(id.Value),
             p => p.AddWithValue("@cid", id.Value), r => new CharacterSkillBuild(new(r.GetInt32(0)), r.GetInt32(1) != 0), ct);
-        if (rows.Count != 0) return new(new(active[0]), rows);
+        if (rows.Count != 0) return new(new(active), rows);
         // A character whose pages were never changed is projected without writes: page 0, a locked
         // page 1 and any page holding skills. Its first change materializes this state.
         var ids = await database.ReadAllAsync(
             "SELECT DISTINCT page_index FROM character_skills WHERE character_id=@cid AND mode='pve'",
+            SqliteOwner.Character(id.Value),
             p => p.AddWithValue("@cid", id.Value), r => r.GetInt32(0), ct);
-        return new(new(active[0]), ids.Append(0).Append(1).Distinct().Order()
+        return new(new(active), ids.Append(0).Append(1).Distinct().Order()
             .Select(i => new CharacterSkillBuild(new(i), i != 1)).ToArray());
     }
 

@@ -29,7 +29,7 @@ evidence:
   - eacd6d279731:Docs/Refactor/TableOwnershipRuling.md
   - eacd6d279731:Docs/Agent/ArchitecturePhilosophy.md
   - eacd6d279731:Docs/Agent/RefactorPreferences.md
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # 分层架构、领域建模与新功能接入规范
@@ -47,7 +47,7 @@ updated: 2026-12-13
 | `Dfo.Server.Abstractions` | 接缝层：`IServerModule`、各领域服务/仓储/内容源/网络/配置契约 | 仅引用 `Data` |
 | `Dfo.Server.Application` | **领域编排核心**：玩法执行器、发件箱、命令总线、显式工作单元、消息分发、领域与规则服务 | 仅引用 `Abstractions`、`Data`；**严禁引用 `Protocol`/`Infrastructure`/`Persistence`/`Networking`** |
 | `Dfo.Server.Infrastructure` | PVF 内容源实现、频道脚本解析、启动配置快照 | 引用 `Dfo.Pvf`、`Abstractions`、`Data`；**不引用 `Persistence`** |
-| `Dfo.Server.Persistence` | SQLite 仓储/存储、`Schema/` 唯一建表归属、`Database/` 事务参与者 | 仅经 `Abstractions` 消费应用契约；**不引用 `Infrastructure` 与 `Dfo.Pvf`** |
+| `Dfo.Server.Persistence` | SQLite 仓储/存储、`Schema/` 唯一建表归属、`Database/` 事务参与者；执行器上的账本批提交、属主读缓存与常驻行及其接入条件见[执行器数据库路径规范](executor-persistence.md) | 仅经 `Abstractions` 消费应用契约；**不引用 `Infrastructure` 与 `Dfo.Pvf`** |
 | `Dfo.Server.Networking` | TouchSocket 传输、帧适配、发送队列、注册表（不含任何单协议知识） | 仅引用 `Abstractions`、`Data`；**不引用 `Application`/`Protocol`** |
 | `Dfo.Server.Protocol` | 协议纵向切片（消息、codec、decoder、encoder、薄 handler、协议 CMD 及注册） | 单向引用 `Abstractions`、`Application`、`Data`、`Networking` |
 | `Dfo.Server.HttpApi` | Kestrel、中间件、gate 接口（`/api/gate/v1/*`）、token 认证与限流 | 仅引用 `Abstractions`、`Application`、`Data` |
@@ -130,10 +130,11 @@ updated: 2026-12-13
 
 - **严禁判别列复用语义**：禁止用单个类型列决定同一载荷列代表两种不同业务含义（如历史 `character_item_values` 已拆为 `character_item_cooldowns` 与 `character_item_effects`）。
 - **唯一建表与离线迁移（`DatabaseSchemaMigration`）**：
-  - 唯一表结构声明位于 `Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs`，当前 **`Version = 107`**（写入 SQLite `PRAGMA user_version`）。
+  - 唯一表结构声明位于 `Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs`，当前 **`Version = 108`**（写入 SQLite `PRAGMA user_version`）。
   - 服务端启动只接受空库（全量建表）或等于当前 `Version` 的库；**旧库一律拒绝启动**，服务端不执行运行时自动补列或迁移。
   - 修改 `CharacterDatabaseSchema` 必须在**同一改动**中完成三件事：① `Version` +1；② 在 `Tool/DbMigrate` 新增迁移步骤并登记到 `Migrator.Steps`；③ 补齐 `Tool/DbMigrate.Tests`（`SchemaVersionTests` 强制校验“从旧库迁移的结果”与“服务端新建库”结构完全一致）。
   - 运维升级顺序：停服 → 运行 `DbMigrate <db路径>`（自动 `VACUUM INTO` 备份后升级）→ 启动新版服务端。
+- **库里没有规划器统计，多表联查要固定联表顺序**：库不建 `sqlite_stat1`，也不运行 `ANALYZE` 或 `PRAGMA optimize`，SQLite 只能按启发式选联表顺序。外层应是单个账号或角色的小集合、或应走某个部分索引时，用 `CROSS JOIN` 固定左表为外层，或把关联改写成 `IN` 子查询，并用 `EXPLAIN QUERY PLAN` 或[语句级统计](performance-measurement.md#剖析方法与坑)核对没有全表扫描、临时排序和自动索引。选错顺序的代价随全服数据量增长：按账号读各角色穿戴、按到期时间找待解锁装备都曾从全服 `item_slots` 起步，单次十余万个虚拟机步，固定顺序后降到几十到两百步。按某列排序或取 `MAX` 的高频查询要有覆盖“属主列 + 排序列”的索引。
 
 ## 四、新功能接入流程与架构漂移审核
 

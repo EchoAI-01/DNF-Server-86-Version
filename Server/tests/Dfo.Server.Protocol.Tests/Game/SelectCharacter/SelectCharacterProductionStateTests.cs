@@ -228,6 +228,108 @@ public sealed class SelectCharacterProductionStateTests
         });
     }
 
+    [Fact]
+    public async Task Participant_IsWhatTheWholeViewShowsOthers_WithoutReadingTheRestOfIt()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var seed = SelectCharacterPayloadTestData.CreateComplete();
+            var session = SelectedSessionIdentity.Create(seed.Account.AccountId, seed.Character.Identity.CharacterId,
+                new Dfo.Server.Data.Networking.NetworkConnectionId("participant"), 1, 10011);
+            var positions = new OnlineCharacterRuntimeDomainService(TimeProvider.System, new OnlineCharacterLocationDomainService());
+            positions.Begin(session, new CharacterPositionState(1, 1, 185, 215, 2), 100);
+            // In a dungeon the public identity is projected over the stored one; the narrow read has to see that too.
+            var participation = new Participation { Owner = new DungeonParticipationOwner(DungeonParticipationMode.Ordinary, Guid.NewGuid()) };
+
+            var whole = (await Query(new Sources(seed, []), seed, positions, participation: participation)
+                .ReadAsync(session, default)).ToParticipant();
+            var narrow = new Sources(seed, []);
+            var participant = await Query(narrow, seed, positions, participation: participation)
+                .ReadParticipantAsync(session, default);
+
+            Assert.Equivalent(whole, participant, strict: true);
+            Assert.Equal(
+                new Dfo.Server.Protocol.Game.StateSynchronization.CurrentUserStateMessage(
+                    whole.Character, whole.Public, whole.Equipment, whole.Pets).EncodeBody(),
+                new Dfo.Server.Protocol.Game.StateSynchronization.CurrentUserStateMessage(
+                    participant.Character, participant.Public, participant.Equipment, participant.Pets).EncodeBody());
+            Assert.Equal((0, 0), narrow.AdjacentPosition);
+        });
+    }
+
+    [Fact]
+    public async Task Participant_view_is_kept_until_its_owner_changes_or_a_second_passes()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var seed = SelectCharacterPayloadTestData.CreateComplete();
+            var session = SelectedSessionIdentity.Create(seed.Account.AccountId, seed.Character.Identity.CharacterId,
+                new Dfo.Server.Data.Networking.NetworkConnectionId("participant"), 1, 10011);
+            var positions = new OnlineCharacterRuntimeDomainService(TimeProvider.System, new OnlineCharacterLocationDomainService());
+            positions.Begin(session, new CharacterPositionState(1, 1, 185, 215, 2), 100);
+            var participation = new Participation();
+            var sources = new Sources(seed, []);
+            var clock = new SettableTimeProvider(seed.World.PreparedAt);
+            var changes = new OwnerChanges();
+            var query = Query(sources, seed, positions, participation: participation, clock: clock, ownerChanges: changes);
+
+            var first = await query.ReadParticipantAsync(session, default);
+            // What the live session decides is applied on every reading, kept view or not.
+            positions.StepTo(session, 300, 220, 4);
+            participation.Owner = new DungeonParticipationOwner(DungeonParticipationMode.Ordinary, Guid.NewGuid());
+            clock.Now = seed.World.PreparedAt.AddMilliseconds(999);
+            var kept = await query.ReadParticipantAsync(session, default);
+
+            Assert.Equal(1, sources.EntryLoads);
+            Assert.Same(first.Equipment, kept.Equipment);
+            Assert.Equal((short)300, kept.Character.Position.X);
+            Assert.Equal((short)300, kept.Spawn.X);
+            Assert.Equal(1, kept.Public.Identity!.UserState);
+            Assert.NotEqual(1, first.Public.Identity!.UserState);
+
+            // A write to the character, or the second passing, builds it again.
+            changes.Stamp++;
+            await query.ReadParticipantAsync(session, default);
+            Assert.Equal(2, sources.EntryLoads);
+            await query.ReadParticipantAsync(session, default);
+            Assert.Equal(2, sources.EntryLoads);
+            clock.Now = clock.Now.AddSeconds(1);
+            await query.ReadParticipantAsync(session, default);
+            Assert.Equal(3, sources.EntryLoads);
+
+            // Selected again, the character is another session: nothing of the last one is shown.
+            positions.EndExact(session);
+            var again = SelectedSessionIdentity.Create(seed.Account.AccountId, seed.Character.Identity.CharacterId,
+                new Dfo.Server.Data.Networking.NetworkConnectionId("participant"), 2, 10011);
+            positions.Begin(again, new CharacterPositionState(1, 1, 185, 215, 2), 100);
+            await query.ReadParticipantAsync(again, default);
+            Assert.Equal(4, sources.EntryLoads);
+
+            // Without stored changes to go by, every reading reads.
+            var unstamped = new Sources(seed, []);
+            var plain = Query(unstamped, seed, positions, participation: participation, clock: clock);
+            await plain.ReadParticipantAsync(again, default);
+            await plain.ReadParticipantAsync(again, default);
+            Assert.Equal(2, unstamped.EntryLoads);
+            changes.Stamp = null;
+            await query.ReadParticipantAsync(again, default);
+            await query.ReadParticipantAsync(again, default);
+            Assert.Equal(6, sources.EntryLoads);
+        });
+    }
+
+    private sealed class OwnerChanges : Dfo.Server.Abstractions.Persistence.IStoredOwnerChanges
+    {
+        public long? Stamp { get; set; } = 1;
+        public long? StampOf(CharacterId character, AccountId account) => Stamp;
+    }
+
+    private sealed class SettableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private sealed class Participation : IDungeonParticipationDomainService
     {
         public DungeonParticipationOwner? Owner { get; set; }
@@ -238,10 +340,11 @@ public sealed class SelectCharacterProductionStateTests
     }
 
     private static CharacterCurrentStateQueryDomainService Query(
-        Sources sources, SelectCharacterResult seed, IOnlineCharacterRuntimeDomainService positions, IAchievementDomainService? achievements = null, IDungeonParticipationDomainService? participation = null) =>
+        Sources sources, SelectCharacterResult seed, IOnlineCharacterRuntimeDomainService positions, IAchievementDomainService? achievements = null, IDungeonParticipationDomainService? participation = null,
+        TimeProvider? clock = null, Dfo.Server.Abstractions.Persistence.IStoredOwnerChanges? ownerChanges = null) =>
         new(sources, sources, sources, sources, sources, new Dfo.Server.Application.Characters.CharacterAppearanceRuleService(), sources, sources,
             new CharacterEntryPreparationRuleService(sources, sources, sources, logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Dfo.Server.Application.Characters.CharacterEntryPreparationRuleService>.Instance),
-            TestRequired.Absent<ICharacterSkillStateDomainService>(), sources, sources, sources, positions, new FixedTimeProvider(seed.World.PreparedAt), achievements: achievements ?? TestRequired.Absent<Dfo.Server.Abstractions.Achievements.IAchievementDomainService>(), events: EmptyEvents(), epicBook: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IEpicBookDomainService>(), titles: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ITitleBookDomainService>((method, _) => method.Name == "GetAsync" ? ValueTask.FromResult<IReadOnlyList<CharacterTitleBookCategoryState>>(seed.CharacterEntry.Features.Collections.TitleBooks) : null), collections: TestRequired.Absent<Dfo.Server.Abstractions.Characters.ICollectionBoxDomainService>(), southern: TestRequired.Absent<Dfo.Server.Abstractions.World.ISouthernDaleQuestDomainService>(), crystalExchange: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IGiantDragonCrystalExchangeDomainService>(), dungeonParticipation: participation ?? new Participation(), strikerSelections: NoStrikerSelection(), disguises: TestRequired.Absent<ITownDisguiseDomainService>());
+            TestRequired.Absent<ICharacterSkillStateDomainService>(), sources, sources, sources, positions, clock ?? new FixedTimeProvider(seed.World.PreparedAt), achievements: achievements ?? TestRequired.Absent<Dfo.Server.Abstractions.Achievements.IAchievementDomainService>(), events: EmptyEvents(), epicBook: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IEpicBookDomainService>(), titles: TestRequired.Absent<Dfo.Server.Abstractions.Achievements.ITitleBookDomainService>((method, _) => method.Name == "GetAsync" ? ValueTask.FromResult<IReadOnlyList<CharacterTitleBookCategoryState>>(seed.CharacterEntry.Features.Collections.TitleBooks) : null), collections: TestRequired.Absent<Dfo.Server.Abstractions.Characters.ICollectionBoxDomainService>(), southern: TestRequired.Absent<Dfo.Server.Abstractions.World.ISouthernDaleQuestDomainService>(), crystalExchange: TestRequired.Absent<Dfo.Server.Abstractions.Quests.IGiantDragonCrystalExchangeDomainService>(), dungeonParticipation: participation ?? new Participation(), strikerSelections: NoStrikerSelection(), disguises: TestRequired.Absent<ITownDisguiseDomainService>(), ownerChanges: ownerChanges ?? new OwnerChanges { Stamp = null });
 
     [Theory]
     [InlineData(false, 0)]
@@ -530,19 +633,23 @@ public sealed class SelectCharacterProductionStateTests
         }
         ValueTask<AccountInventoryEntryState> IAccountInventoryEntryDomainService.LoadAsync(
             AccountId id, CharacterId cid, CancellationToken ct) => ValueTask.FromResult(seed.AccountInventory);
-        public ValueTask<CharacterEntryState> LoadAsync(AccountId id, CharacterId cid, CancellationToken ct, DateTimeOffset? premiumAt = null) =>
-            ValueTask.FromResult(seed.CharacterEntry with
-            {
-                Skills = seed.CharacterEntry.Skills with { ProtocolMirror = null },
-                Features = seed.CharacterEntry.Features with
+        public int EntryLoads { get; private set; }
+        public ValueTask<CharacterEntryState> LoadAsync(AccountId id, CharacterId cid, CancellationToken ct, DateTimeOffset? premiumAt = null)
+        {
+            EntryLoads++;
+            return ValueTask.FromResult(seed.CharacterEntry with
                 {
-                    Collections = seed.CharacterEntry.Features.Collections with
+                    Skills = seed.CharacterEntry.Skills with { ProtocolMirror = null },
+                    Features = seed.CharacterEntry.Features with
                     {
-                        CollectionBoxes = seed.CharacterEntry.Features.Collections.CollectionBoxes
-                            .Select(value => value with { Protocol = null }).ToArray(),
+                        Collections = seed.CharacterEntry.Features.Collections with
+                        {
+                            CollectionBoxes = seed.CharacterEntry.Features.Collections.CollectionBoxes
+                                .Select(value => value with { Protocol = null }).ToArray(),
+                        },
                     },
-                },
-            });
+                });
+        }
         ValueTask<AccountEntryState> IAccountEntryStateDomainService.LoadAsync(AccountId id, CancellationToken ct, DateTimeOffset? premiumAt) =>
             ValueTask.FromResult(seed.Account);
         ValueTask<AccountSettingsEntryState> IAccountEntryStateDomainService.LoadSettingsAsync(

@@ -116,13 +116,10 @@ internal sealed partial class GameCardCommandHandler(
 
         var session = selectedSessions.FindByConnection(context.Connection.ConnectionId);
 
-        // The published session as well as the identity, because a paid flip is priced by the
-        // level the character stands at and the level is one of the things a published session
-        // carries. Reading it here is a read of state this handler does not own and does not
-        // change; what is done with it is the command's.
-        var published = session is null ? null
-            : await currentViews.TryLoadAsync(session, cancellationToken).ConfigureAwait(false);
-        if (session is null || published is null)
+        // Paid pricing reads the level inside the award transaction; delivery needs only the time.
+        var preparedAt = session is null ? null
+            : await currentViews.TryReadPreparedAtAsync(session, cancellationToken).ConfigureAwait(false);
+        if (session is null || preparedAt is null)
         {
             logger.LogWarning(
                 "Select card {ConnectionId}: no published session, ignoring {Kind} position {Index}",
@@ -172,7 +169,7 @@ internal sealed partial class GameCardCommandHandler(
         if (message.Kind is ClearRewardCardKind.Free)
             cardPresentation.Cancel(session.CharacterId, run.RunId);
 
-        await ProjectAsync(execution, session, message.Kind, result, published.World.PreparedAt, cancellationToken).ConfigureAwait(false);
+        await ProjectAsync(execution, session, message.Kind, result, preparedAt.Value, cancellationToken).ConfigureAwait(false);
     }
     private async ValueTask ProjectAsync(CommandExecutionContext execution, SelectedSessionIdentity session, ClearRewardCardKind kind, SelectCardResult result, DateTimeOffset at, CancellationToken ct)
     {

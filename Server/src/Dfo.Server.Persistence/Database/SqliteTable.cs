@@ -28,21 +28,25 @@ internal static class SqliteTable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        return database.ReadAsync(
-            async (command, token) =>
-            {
-                Prepare(command, statement, bind);
-                var rows = new List<TRow>();
-                await using var reader = await command.ExecuteReaderAsync(token)
-                    .ConfigureAwait(false);
-                while (await reader.ReadAsync(token).ConfigureAwait(false))
-                {
-                    rows.Add(read(reader));
-                }
+        return database.ReadAsync(statement, All(bind, read), cancellationToken);
+    }
 
-                return (IReadOnlyList<TRow>)rows;
-            },
-            cancellationToken);
+    /// <summary>
+    /// <see cref="ReadAllAsync{TRow}(SqliteDatabase, string, Action{SqliteParameterCollection}, Func{SqliteDataReader, TRow}, CancellationToken)"/>
+    /// for <paramref name="owner"/>'s rows, which <paramref name="bind"/> binds and nothing else does.
+    /// </summary>
+    /// <remarks>The rows are shared with every later read of the same owner; see
+    /// <see cref="SqliteDatabase.ReadAsync{TResult}(string, SqliteOwner, Func{SqliteCommand, CancellationToken, ValueTask{TResult}}, CancellationToken)"/>.</remarks>
+    public static ValueTask<IReadOnlyList<TRow>> ReadAllAsync<TRow>(
+        this SqliteDatabase database,
+        string statement,
+        SqliteOwner owner,
+        Action<SqliteParameterCollection> bind,
+        Func<SqliteDataReader, TRow> read,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        return database.ReadAsync(statement, owner, All(bind, read), cancellationToken);
     }
 
     /// <summary>The first row the statement returns, or nothing when it returns none.</summary>
@@ -55,16 +59,52 @@ internal static class SqliteTable
         where TRow : class
     {
         ArgumentNullException.ThrowIfNull(database);
-        return database.ReadAsync(
-            async (command, token) =>
-            {
-                Prepare(command, statement, bind);
-                await using var reader = await command.ExecuteReaderAsync(token)
-                    .ConfigureAwait(false);
-                return await reader.ReadAsync(token).ConfigureAwait(false) ? read(reader) : null;
-            },
-            cancellationToken);
+        return database.ReadAsync(statement, First(bind, read), cancellationToken);
     }
+
+    /// <summary>
+    /// <see cref="ReadFirstAsync{TRow}(SqliteDatabase, string, Action{SqliteParameterCollection}, Func{SqliteDataReader, TRow}, CancellationToken)"/>
+    /// for <paramref name="owner"/>'s rows, which <paramref name="bind"/> binds and nothing else does.
+    /// </summary>
+    public static ValueTask<TRow?> ReadFirstAsync<TRow>(
+        this SqliteDatabase database,
+        string statement,
+        SqliteOwner owner,
+        Action<SqliteParameterCollection> bind,
+        Func<SqliteDataReader, TRow> read,
+        CancellationToken cancellationToken)
+        where TRow : class
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        return database.ReadAsync(statement, owner, First(bind, read), cancellationToken);
+    }
+
+    private static Func<SqliteCommand, CancellationToken, ValueTask<IReadOnlyList<TRow>>> All<TRow>(
+        Action<SqliteParameterCollection> bind, Func<SqliteDataReader, TRow> read) =>
+        async (command, token) =>
+        {
+            bind(command.Parameters);
+            var rows = new List<TRow>();
+            await using var reader = await command.ExecuteReaderAsync(token)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                rows.Add(read(reader));
+            }
+
+            return (IReadOnlyList<TRow>)rows;
+        };
+
+    private static Func<SqliteCommand, CancellationToken, ValueTask<TRow?>> First<TRow>(
+        Action<SqliteParameterCollection> bind, Func<SqliteDataReader, TRow> read)
+        where TRow : class =>
+        async (command, token) =>
+        {
+            bind(command.Parameters);
+            await using var reader = await command.ExecuteReaderAsync(token)
+                .ConfigureAwait(false);
+            return await reader.ReadAsync(token).ConfigureAwait(false) ? read(reader) : null;
+        };
 
     /// <summary>
     /// Carries the statement out and reads back the one row it answers with.
@@ -84,24 +124,17 @@ internal static class SqliteTable
         where TRow : class
     {
         ArgumentNullException.ThrowIfNull(database);
-        TRow? answer = null;
-        return WriteThenAnswer();
-
-        async ValueTask<TRow?> WriteThenAnswer()
-        {
-            await database.WriteAsync(
-                async (command, token) =>
-                {
-                    Prepare(command, statement, bind);
-                    await using var reader = await command.ExecuteReaderAsync(token)
-                        .ConfigureAwait(false);
-                    answer = await reader.ReadAsync(token).ConfigureAwait(false)
-                        ? read(reader)
-                        : null;
-                },
-                cancellationToken).ConfigureAwait(false);
-            return answer;
-        }
+        return database.WriteAsync(statement,
+            async (command, token) =>
+            {
+                bind(command.Parameters);
+                await using var reader = await command.ExecuteReaderAsync(token)
+                    .ConfigureAwait(false);
+                return await reader.ReadAsync(token).ConfigureAwait(false)
+                    ? read(reader)
+                    : null;
+            },
+            cancellationToken);
     }
 
     /// <summary>Carries the statement out, and says how many rows it touched.</summary>
@@ -112,26 +145,12 @@ internal static class SqliteTable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        var touched = 0;
-        return WriteThenCount();
-
-        async ValueTask<int> WriteThenCount()
-        {
-            await database.WriteAsync(
-                async (command, token) =>
-                {
-                    Prepare(command, statement, bind);
-                    touched = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-                },
-                cancellationToken).ConfigureAwait(false);
-            return touched;
-        }
-    }
-
-    private static void Prepare(
-        SqliteCommand command, string statement, Action<SqliteParameterCollection> bind)
-    {
-        command.CommandText = statement;
-        bind(command.Parameters);
+        return database.WriteAsync(statement,
+            async (command, token) =>
+            {
+                bind(command.Parameters);
+                return await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            },
+            cancellationToken);
     }
 }

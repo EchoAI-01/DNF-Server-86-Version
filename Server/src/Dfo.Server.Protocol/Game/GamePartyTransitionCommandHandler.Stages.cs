@@ -84,7 +84,8 @@ internal sealed partial class GamePartyTransitionCommandHandler
         return await TownArrivalProjection.ProjectAsync(sessions, townAreas, currentViews, outbox,
             weaknessState, projectWeakness, projections,
             new PartyTownProjectionDelivery(parties, townAreas, sessions, projections, projectionState),
-            townReturn, TownArrivalProjection.TownAdmissions(entries, requests, admitted), token).ConfigureAwait(false);
+            townReturn, TownArrivalProjection.TownAdmissions(entries, requests, admitted), token,
+            kind: TownArrivalKind.DungeonReturn).ConfigureAwait(false);
     }
 
     internal ValueTask<int> ReturnTownAsync(IReadOnlyList<TownAreaEntry> entries, CancellationToken token) => TownEnterAsync(entries, token);

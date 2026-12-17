@@ -7,6 +7,7 @@ using Dfo.Server.Data.Inventory;
 using Dfo.Server.Persistence.Database;
 using Dfo.Server.Persistence.Inventory;
 using Dfo.Server.Persistence.Tests.Support;
+using Dfo.Server.Testing;
 using Microsoft.Data.Sqlite;
 
 namespace Dfo.Server.Persistence.Tests.Inventory;
@@ -379,6 +380,58 @@ public sealed class SqliteInventoryEntryRepositoryTests
             // Historical world slots retain their persisted identity, independent of fixture PVF rules.
             Assert.Equal(new ItemIdentity(301), item.ItemUid);
             Assert.Equal(3003, item.Snapshot.ToCore().ItemId);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(databasePath);
+        }
+    }
+
+    [Fact]
+    public async Task Equipment_read_alone_is_the_equipment_the_whole_load_carries()
+    {
+        var databasePath = CreateDatabase();
+        try
+        {
+            await SeedSchemaAsync(databasePath);
+            await ExecuteAsync(databasePath, """
+                INSERT INTO characters(character_id, account_id) VALUES(23, 13);
+                INSERT INTO accounts(account_id) VALUES(13);
+                """);
+            await ExecuteAsync(databasePath, """
+                INSERT INTO items(item_uid, item_core)
+                VALUES(301, @carried), (302, @worn), (303, @wornToo), (304, @avatar);
+                INSERT INTO item_slots(
+                    owner_scope, owner_id, list_type, slot_index, kind, id, core_uid, count)
+                VALUES('character', 23, 0, 5, 'world', 301, 301, 1),
+                      ('character', 23, 3, 2, 'world', 302, 302, 1),
+                      ('character', 23, 3, 0, 'world', 303, 303, 1),
+                      ('character', 23, 1, 4, 'world', 304, 304, 1);
+                """,
+                ("@carried", CreateCore(1, 3003, 31)),
+                ("@worn", CreateCore(1, 4004, 41)),
+                ("@wornToo", CreateCore(1, 5005, 51)),
+                ("@avatar", CreateCore(2, 6006, 61)));
+            var side = Adopted(databasePath);
+            var account = new AccountId(13);
+            var character = new CharacterId(23);
+
+            var alone = await side.PerCall.LoadEquipmentAsync(account, character, CancellationToken.None);
+            var whole = await side.PerCall.LoadCharacterAsync(account, character, CancellationToken.None);
+            var service = new Dfo.Server.Application.Inventory.CharacterInventoryEntryDomainService(side.PerCall,
+                TestRequired.NoLegacyWornItems(), containers: TestRequired.Absent<ICharacterContainerDomainService>());
+
+            Assert.Equal([new ItemIdentity(303), new ItemIdentity(302)],
+                alone.OrderBy(item => item.SlotIndex).Select(item => item.ItemUid));
+            Assert.Equivalent(
+                whole.CharacterItems.Where(item => item.ContainerId.TryGetCharacterOwner(out _, out var type)
+                    && type == InventoryContainerType.Equipment),
+                alone, strict: true);
+            Assert.Equivalent(
+                (await service.ReadCurrentAsync(account, character, CancellationToken.None)).Containers
+                    .Single(container => container.ContainerType == InventoryContainerType.Equipment).Items,
+                await service.ReadEquipmentAsync(account, character, CancellationToken.None), strict: true);
         }
         finally
         {

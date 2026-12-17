@@ -89,6 +89,17 @@ internal sealed class InventoryEntryAssembly(
             limits);
     }
 
+    public async ValueTask<IReadOnlyList<ItemReference>> LoadEquipmentAsync(
+        AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
+    {
+        ValidateIdentifiers(accountId, characterId);
+        await RequireOwnershipAsync(accountId, characterId, cancellationToken).ConfigureAwait(false);
+        var items = await ReadCharacterItemsAsync(characterId, cancellationToken, InventoryContainerType.Equipment)
+            .ConfigureAwait(false);
+        RequireUniqueSlots(items, "character inventory");
+        return items;
+    }
+
     public async ValueTask<AccountInventoryEntryStorageRecord> LoadAccountAsync(
         AccountId accountId,
         CharacterId characterId,
@@ -131,10 +142,11 @@ internal sealed class InventoryEntryAssembly(
     /// character the item names is the owner, and the disagreement the check refused has nowhere
     /// left to happen.
     /// </remarks>
+    /// <param name="only">The one container to read; every row is still checked.</param>
     private async ValueTask<IReadOnlyList<ItemReference>> ReadCharacterItemsAsync(
-        CharacterId characterId, CancellationToken cancellationToken)
+        CharacterId characterId, CancellationToken cancellationToken, InventoryContainerType? only = null)
     {
-        var items = new List<ItemReference>();
+        var places = new List<(ContainerId Container, int Slot)>();
         var rows = await characterItems.ReadByCharacterAsync(characterId, cancellationToken)
             .ConfigureAwait(false);
         RequireOneNameEach(rows.Select(row => row.ItemUid), "character inventory");
@@ -149,17 +161,17 @@ internal sealed class InventoryEntryAssembly(
             }
 
             RequireSlot(row.SlotIndex, row.ItemUid);
-            items.Add(await ReadItemAsync(ContainerId.ForCharacter(characterId, containerType), row.SlotIndex,
-                cancellationToken).ConfigureAwait(false));
+            if (only is null || containerType == only)
+                places.Add((ContainerId.ForCharacter(characterId, containerType), row.SlotIndex));
         }
 
-        return items;
+        return await ReadItemsAsync(places, cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask<IReadOnlyList<ItemReference>> ReadCargoItemsAsync(
         AccountId accountId, CancellationToken cancellationToken)
     {
-        var items = new List<ItemReference>();
+        var places = new List<(ContainerId Container, int Slot)>();
         var rows = await cargoItems.ReadByAccountAsync(accountId, cancellationToken)
             .ConfigureAwait(false);
         RequireOneNameEach(rows.Select(row => row.ItemUid), "account cargo");
@@ -174,11 +186,10 @@ internal sealed class InventoryEntryAssembly(
             }
 
             RequireSlot(row.SlotIndex, row.ItemUid);
-            items.Add(await ReadItemAsync(ContainerId.ForAccount(accountId, containerType), row.SlotIndex,
-                cancellationToken).ConfigureAwait(false));
+            places.Add((ContainerId.ForAccount(accountId, containerType), row.SlotIndex));
         }
 
-        return items;
+        return await ReadItemsAsync(places, cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask<IReadOnlyList<InventoryContainerParameter>> ReadContainerParametersAsync(
@@ -453,9 +464,33 @@ internal sealed class InventoryEntryAssembly(
         }
     }
 
-    private async ValueTask<ItemReference> ReadItemAsync(ContainerId container, int slot, CancellationToken ct) =>
-        await new AmbientStoreAccess(transactions).ReadAsync(itemStore, session => session.GetAsync(container, slot, ct)).ConfigureAwait(false)
-        ?? throw new InvalidDataException("Inventory row has no corresponding item occupancy.");
+    /// <summary>The item in each named place, in the order named.</summary>
+    /// <remarks>
+    /// Each container is read whole, once. Read place by place, a view cost a statement per item the
+    /// character holds, and town arrivals read the view of everyone already standing there.
+    /// </remarks>
+    private async ValueTask<IReadOnlyList<ItemReference>> ReadItemsAsync(
+        IReadOnlyList<(ContainerId Container, int Slot)> places, CancellationToken ct)
+    {
+        var occupied = new Dictionary<ContainerId, Dictionary<int, ItemReference>>();
+        var items = new List<ItemReference>(places.Count);
+        foreach (var (container, slot) in places)
+        {
+            if (!occupied.TryGetValue(container, out var bySlot))
+            {
+                var all = await new AmbientStoreAccess(transactions)
+                    .ReadAsync(itemStore, session => session.GetAllAsync(container, ct)).ConfigureAwait(false);
+                // A slot stored twice is left for RequireUniqueSlots to reject, as it was when read alone.
+                bySlot = new Dictionary<int, ItemReference>(all.Count);
+                foreach (var stored in all)
+                    bySlot.TryAdd(stored.StorageSlotIndex, stored);
+                occupied.Add(container, bySlot);
+            }
+            items.Add(bySlot.TryGetValue(slot, out var item) ? item
+                : throw new InvalidDataException("Inventory row has no corresponding item occupancy."));
+        }
+        return items;
+    }
 
     private static InventoryContainerType StorageType(ItemReference item) =>
         item.ContainerId.TryGetOwner(out _, out var type) ? type

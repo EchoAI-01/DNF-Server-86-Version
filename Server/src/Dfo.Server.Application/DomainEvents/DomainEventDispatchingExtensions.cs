@@ -21,6 +21,7 @@ public static class DomainEventDispatchingExtensions
         services.TryAddSingleton<FailedDomainEventAttempts>();
         services.TryAddScoped(typeof(NotificationProjectionSubscriber<>));
         services.TryAddSingleton<EventService>();
+        services.TryAddSingleton<DomainEventFollowUps>();
         services.TryAddSingleton<IEventService>(provider => provider.GetRequiredService<EventService>());
         services.TryAddSingleton<ICommandProjections>(provider => provider.GetRequiredService<EventService>());
         services.TryAddSingleton<DomainEventDispatcher>();

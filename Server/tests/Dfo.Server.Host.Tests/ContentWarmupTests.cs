@@ -170,6 +170,8 @@ public sealed partial class ContentWarmupTests
         // Not executor content caches.
         [Infra("PvfArchiveProvider")] = Exempt("the archive itself; every warmup item opens it first"),
         [App("Effects.InventoryEffectPreflightDomainService+Standing")] = Exempt("a value computed inside one preflight call, not a content cache"),
+        [App("World.DungeonRunStore+DungeonCellAggregate")] = Exempt("a room's published snapshot, dropped on every change to the room; run state, not a content cache"),
+        [App("World.DungeonRunStore+DungeonRunAggregate")] = Exempt("a run's published kill list, dropped on every kill; run state, not a content cache"),
         [Infra("PvfEntryLifecycleContentSource")] = Exempt("slotMappings is a rule object built without reading the archive"),
         [Infra("PvfItemTooltipSource")] = Exempt("read only by GET /api/gm/v1/items/{itemId}/tooltip, a route outside gameplay (appendix B)"),
     };

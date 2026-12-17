@@ -1,0 +1,80 @@
+diff --git a/Server/tests/Dfo.Server.Application.Tests/Execution/OwnerWorkerTests.cs b/Server/tests/Dfo.Server.Application.Tests/Execution/OwnerWorkerTests.cs
+--- a/Server/tests/Dfo.Server.Application.Tests/Execution/OwnerWorkerTests.cs
++++ b/Server/tests/Dfo.Server.Application.Tests/Execution/OwnerWorkerTests.cs
+@@ -121,7 +121,7 @@
+         var buffer = new SqliteWriteBuffer(null!, TimeProvider.System, rooms: true);
+         var waiting = Signal();
+         var settled = 0;
+-        await buffer.Writer!.WaitAsync();
++        await buffer.Scope.Writer!.WaitAsync();
+         Task Submit(SelectedSessionIdentity player) => Run(executor, player, GameplayAccess.RoomKill, async ct =>
+         {
+             var db = new SqliteDatabaseParticipant(":memory:", buffer: buffer);
+@@ -149,9 +149,9 @@
+             await waiting.Task.WaitAsync(ExecutionTest.Patience);
+             Assert.False(projection.IsCompleted || pickup.IsCompleted || shutdown.IsCompleted);
+         }
+-        finally { buffer.Writer.Release(); }
++        finally { buffer.Scope.Writer.Release(); }
+         await Task.WhenAll(one, two, pickup, projection, shutdown).WaitAsync(ExecutionTest.Patience);
+-        Assert.Equal(1, buffer.Writer.CurrentCount);
++        Assert.Equal(1, buffer.Scope.Writer.CurrentCount);
+     }
+
+     [Theory]
+@@ -175,7 +175,7 @@
+         var running = Signal();
+         var finish = Signal();
+         var settled = Signal();
+-        await buffer.Writer!.WaitAsync();
++        await buffer.Scope.Writer!.WaitAsync();
+         var slow = Run(executor, Alice, GameplayAccess.RoomKill, async ct =>
+         {
+             started.SetResult();
+@@ -209,10 +209,10 @@
+             if (cancel) stop.Cancel();
+             else
+             {
+-                buffer.Writer.Release();
++                buffer.Scope.Writer.Release();
+                 // A grant cannot hold SQLite hostage while waiting to resume on this busy lane.
+-                Assert.True(await buffer.Writer.WaitAsync(TimeSpan.FromSeconds(2)));
+-                buffer.Writer.Release();
++                Assert.True(await buffer.Scope.Writer.WaitAsync(TimeSpan.FromSeconds(2)));
++                buffer.Scope.Writer.Release();
+             }
+             Assert.False(settled.Task.IsCompleted);
+         }
+diff --git a/Server/tests/Dfo.Server.Persistence.Tests/Database/BufferedPersistenceTests.cs b/Server/tests/Dfo.Server.Persistence.Tests/Database/BufferedPersistenceTests.cs
+--- a/Server/tests/Dfo.Server.Persistence.Tests/Database/BufferedPersistenceTests.cs
++++ b/Server/tests/Dfo.Server.Persistence.Tests/Database/BufferedPersistenceTests.cs
+@@ -31,7 +31,7 @@
+         {
+             await using var tx = f.Scope.Begin();
+             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+-            await f.Buffer.Writer!.WaitAsync(deadline.Token);
++            await f.Buffer.Scope.Writer!.WaitAsync(deadline.Token);
+             try
+             {
+                 await f.Buffer.BeginAsync(WriteIntent.MonsterKill, [Who], deadline.Token);
+@@ -39,7 +39,7 @@
+                 Assert.True(f.Buffer.TryRepeat(Snapshot, Snapshot.Award with { Total = 10 }));
+                 if (commit) await tx.CommitAsync(deadline.Token);
+             }
+-            finally { f.Buffer.Writer.Release(); }
++            finally { f.Buffer.Scope.Writer.Release(); }
+             if (!commit) await tx.DisposeAsync();
+             Assert.Equal(commit ? 10 : 5, (await f.Characters.FindProgressAsync(Who, default))!.Experience);
+         }
+diff --git a/Server/tests/Dfo.Server.Persistence.Tests/Database/UnifiedParticipantTests.cs b/Server/tests/Dfo.Server.Persistence.Tests/Database/UnifiedParticipantTests.cs
+--- a/Server/tests/Dfo.Server.Persistence.Tests/Database/UnifiedParticipantTests.cs
++++ b/Server/tests/Dfo.Server.Persistence.Tests/Database/UnifiedParticipantTests.cs
+@@ -47,7 +47,7 @@
+             await using var provider=services.BuildServiceProvider();
+             var db=provider.GetRequiredService<SqliteDatabase>();
+             var store=provider.GetRequiredService<SqliteWriteBuffer>();
+-            var writer=store.Writer!;
++            var writer=store.Scope.Writer!;
+             void Enlist(DomainTransaction tx)
+             {
+                 current.Current=tx;

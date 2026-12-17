@@ -1,0 +1,112 @@
+diff --git a/src/Program.cs b/src/Program.cs
+--- a/src/Program.cs
++++ b/src/Program.cs
+@@ -21,85 +21,28 @@
+  await w.ExchangeAsync(8,Gameplay.Roster(),[new(0,2)],timeout,ct);
+  return w;
+ }
+-if(reps==0){
+-for(int i=0;i<n;i++){
+- await using var w=await Login(i);
+- for(int j=0;j<((i%20>=8&&i%20<12)?6:1);j++){
+- Console.WriteLine($"create {i} {j}");await w.ExchangeAsync(5,Gameplay.Create($"Ct{i:D3}z{j}"),[new(1,5,true)],timeout,ct);}
+- await w.ExchangeAsync(3,[],[new(1,3,true)],timeout,ct);
++
++if (hosts!=4 || n!=160 || !File.Exists("lab-only.flag")) throw new InvalidOperationException();
++var metrics = new BenchMetrics();
++var peers = new List<GameSession>();
++async Task<GameSession> Join(int i)
++{
++    var connection=await Login(i);
++    var session=new GameSession(new(){CompositionMode=true,TimeoutSeconds=12,
++        KillMilliseconds=60,LoadingMilliseconds=130,SellPickedEquipment=false},null!,accounts[i],i,metrics);
++    await session.Attach(connection,ct);
++    await session.CompositionAreaAsync(ct);
++    await session.MoveTownAsync(ct);
++    peers.Add(session);
++    return session;
+ }
+-return;}
+-var market=Environment.GetEnvironmentVariable("MARKET")=="1";
+-var spread=Environment.GetEnvironmentVariable("SPREAD")=="1";
+-var pace=int.Parse(Environment.GetEnvironmentVariable("KILL_MS") ?? "60");
+-var metrics=new BenchMetrics();var sessions=new System.Collections.Concurrent.ConcurrentDictionary<int,GameSession>();
+-using var log=new StreamWriter("events.jsonl");
+-var origin=Stopwatch.GetTimestamp();
+-var failures=0;
+-double Now()=>Stopwatch.GetElapsedTime(origin).TotalSeconds;
+-void Log(object x){var row=JsonSerializer.Serialize(x);lock(log)log.WriteLine(row);}
+-metrics.OperationChanged+=o=>{if(o.EndTick.HasValue)Log(new{type="op",t=Now(),start=o.StartTick,end=o.EndTick,i=o.Player,action=o.Action,ms=o.Milliseconds,outcome=o.Outcome,kind=o.Kind.ToString(),phase=o.StartPhase});};
+-await Parallel.ForEachAsync(Enumerable.Range(0,n),new ParallelOptions{MaxDegreeOfParallelism=6},async (i,_)=>{
+- var w=await Login(i);
+- var s=new GameSession(new(){CompositionMode=true,TimeoutSeconds=12,KillMilliseconds=pace,LoadingMilliseconds=130,SellPickedEquipment=false},null!,accounts[i],i,metrics);
+- await s.Attach(w,ct);sessions[i]=s;
+- if(i%20>=12 || (i%20<6 && (i%20+i/20)%2==0))await s.CompositionAreaAsync(ct);
+- Console.WriteLine($"ready {i} {s.UserId}");});
+-for(int i=7;i<n;i+=20)await sessions[i-1].JoinPartyAsync(sessions[i],ct);
+-if(sessions.Values.Select(s=>s.UserId).Distinct().Count()!=n)throw new Exception("duplicate uid");
+-foreach(var i in Enumerable.Range(0,n).Where(i=>i%20>=12))await sessions[i].MoveTownAsync(ct);
+-await Task.Delay(1500);
+-int[] monitored = Enumerable.Range(0,n).Where(i=>i%20>=12 && (i%20<=15 || (!market && i%20>=18))).ToArray();
+-foreach (var i in monitored) sessions[i].TrackFrom(sessions[i^1]);
+-foreach (var i in Enumerable.Range(0,n).Where(i=>i%20 is 6 or 7))sessions[i].WatchCombat();
+-origin=Stopwatch.GetTimestamp();metrics.BeginMeasurement();File.WriteAllText("ticks",$"{origin} {Stopwatch.Frequency}");Console.WriteLine("measuring");
+-async Task Until(double t){if(t>Now())await Task.Delay(TimeSpan.FromSeconds(Math.Max(0,t-Now())));}
+-async Task Lane(int i){
+- int role=i%20;var s=sessions[i];var rand=new Random(20261214+i);
+- string label=role switch{<4=>"solo144",<6=>"solo145",6=>"party144",8 or 9=>"tower",10 or 11=>"quests",16 or 17 when market=>"market",_=>"walk"};
+- double offset=0.3+role*.49+(i/20)*.52/(n/20);
+- double interval=role switch{<4=>15, <6=>18,6=>21,8 or 9=>22,10 or 11=>22,16 or 17=>36,_=>0};
+- // The 45 s comparison uses exactly the same number of planned starts for each role.
+- if(spread && interval>0 && reps>8){
+-   var bound=role switch {<4=>6.8, <6=>16.0,6=>15.8,8 or 9 or 10 or 11=>14.8,_=>8.0};
+-   var count=Math.Ceiling((reps-8-offset)/interval);
+-   var lo=Math.Max(.1,reps-8-count*interval+.05);
+-   var hi=Math.Min(reps-8-(count-1)*interval-.05,bound);
+-   if(hi>lo)offset=lo+new Random(1551+i*123).NextDouble()*(hi-lo);
+- }
+- int j=0;var planned=offset;
+- try{
+- if(role==7||role>=18&&market||role is 16 or 17&&!market)return;
+- while(planned<reps-(interval>0?8:0.15)){
+- await Until(planned);
+- if(Now()>=reps)break;
+- var start=Now();
+- if(role<6)await s.RunDungeonAsync(CompositionCatalog.Dungeon(role<4?"dungeon.144":"dungeon.145"),true,ct);
+- else if(role==6)await s.RunDungeonAsync(CompositionCatalog.Dungeon("party.144"),true,ct,sessions[i+1]);
+- else if(role<=11){
+- if(j>0){await s.ReturnCompositionSelectionAsync(ct);await s.SelectCharacterAsync(j,ct);}
+- if(role<=9)await s.RunTowerAsync(1,ct);
+- else {await s.Quest(101,ct);await Task.Delay(280);await s.Quest(1016,ct);}
+- }else if(role is 16 or 17){
+- await s.Store(500+(i%2)*140,ct);
+- for(int b=0;b<4;b++){
+- await Task.Delay(1200);await sessions[i+2].Visit(s,b==1||b==3,ct);}
+- await s.Close(ct);
+- }else await s.MoveTownAsync(ct);
+- Log(new{type="cycle",t=Now(),i,action=label,j,planned,start,ms=(Now()-start)*1000,fatigue=s.FatigueRemaining});
+- j++;if(interval>0){planned=offset+j*interval;if(role>=8&&role<=11&&j>=6)break;}
+- else planned+=rand.Next(300,801)/1000d+(j%12==0?rand.Next(2,6):0);
+- }
+- }catch(Exception e){Interlocked.Increment(ref failures);Log(new{type="failure",t=Now(),i,action=label,j,error=e.ToString()});Console.WriteLine($"ERROR {i} {label} {j} {e.Message}");}
++for(int lane=0;lane<hosts;lane++)
++{
++    var seller=await Join(lane*20+16);
++    var buyer=await Join(lane*20+18);
++    await seller.Store(500,ct);
++    await buyer.Visit(seller,true,ct);
+ }
+-var tasks=Enumerable.Range(0,n).Select(Lane).ToArray();await Until(reps);metrics.EndMeasurement();Console.WriteLine("done");await Task.WhenAll(tasks);
+-foreach(var (i,s) in sessions){try{await s.ExitAsync(ct);}catch(Exception e){failures++;Console.WriteLine($"ERROR logout {i} {e.Message}");}finally{await s.DisposeAsync();}}
+-using(var records = new StreamWriter("parties.tsv"))
+-foreach(var record in sessions)record.Value.CombatAudit(records,record.Key);
+-using(var ledger = new StreamWriter("actors.tsv"))
+-foreach(var record in sessions)record.Value.VerifyActions(ledger,record.Key);
+-using(var peers = new StreamWriter("visibility.tsv"))
+-foreach (var i in monitored) sessions[i].Audit(peers, i);
+-Console.WriteLine($"end failures={failures}");File.WriteAllText("summary.json",JsonSerializer.Serialize(new{n,reps,market,failures,metrics.Kills,metrics.CompletedQuests,metrics.Pickups}));
+-
+-foreach (var requester in gates) requester.Dispose();
++File.WriteAllText("partial-sales-confirmed","4");
++await Task.Delay(Timeout.Infinite,ct);
++GC.KeepAlive(peers);

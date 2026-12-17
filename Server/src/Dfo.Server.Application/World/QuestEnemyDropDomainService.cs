@@ -25,20 +25,41 @@ internal sealed class QuestEnemyDropDomainService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(kill);
-        var result = new List<RolledDrop>();
+        return (await this.DrawEachAsync([kill], participant, cancellationToken).ConfigureAwait(false))[0];
+    }
+
+    public async ValueTask<IReadOnlyList<IReadOnlyList<RolledDrop>>> DrawEachAsync(
+        IReadOnlyList<QuestEnemyDropRequest> kills,
+        MonsterDropParticipant participant,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(kills);
+        var drawn = new IReadOnlyList<RolledDrop>[kills.Count];
         var bag = containers.FindContainer(participant.CharacterId, InventoryContainerType.Main);
         if (bag is null)
-            return result;
+        {
+            Array.Fill<IReadOnlyList<RolledDrop>>(drawn, []);
+            return drawn;
+        }
+        var carried = await logs.LogOf(participant.AccountId, participant.CharacterId)
+            .CarriedAsync(cancellationToken).ConfigureAwait(false);
+        // Only a carried quest's enemy rewards are drawn, and the bag only caps those: with none
+        // carried there is nothing to draw, and the bag -- read on every kill -- is left unread.
+        if (carried.Count == 0)
+        {
+            Array.Fill<IReadOnlyList<RolledDrop>>(drawn, []);
+            return drawn;
+        }
         var held = (await bag.GetAllAsync(cancellationToken).ConfigureAwait(false))
             .Where(item => item.ItemId > 0)
             .GroupBy(item => item.ItemId)
             .ToDictionary(group => group.Key, group => group.Sum(item => (long)item.Count));
-        var carried = await logs.LogOf(participant.AccountId, participant.CharacterId)
-            .CarriedAsync(cancellationToken).ConfigureAwait(false);
         var hasQuestHelper = carried.Count > 0 && (await dropBenefits.ReadAsync(participant.AccountId, cancellationToken,
             GameplayBenefitScope.For(participant.AccountId)).ConfigureAwait(false)).Effects<QuestHelperDropBenefit>().Any();
-        return await rules.DrawAsync(kill, participant,
-            carried.Select(active => active.QuestId).ToArray(), held, hasQuestHelper, cancellationToken)
-            .ConfigureAwait(false);
+        var questIds = carried.Select(active => active.QuestId).ToArray();
+        for (var index = 0; index < kills.Count; index++)
+            drawn[index] = await rules.DrawAsync(kills[index], participant, questIds, held, hasQuestHelper,
+                cancellationToken).ConfigureAwait(false);
+        return drawn;
     }
 }

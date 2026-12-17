@@ -7,6 +7,7 @@ internal sealed class SqlitePremiumServiceUsageTable(SqliteDatabase database) : 
 {
     public async ValueTask<PremiumServiceUsageRow?> ReadAsync(CharacterId id, string key, CancellationToken token) =>
         (await database.ReadAllAsync("SELECT value,last_consumed_at FROM character_daily_counters WHERE character_id=@id AND counter_key=@key",
+            SqliteOwner.Character(id.Value).With(key),
             p => { p.AddWithValue("@id", id.Value); p.AddWithValue("@key", key); },
             r => new PremiumServiceUsageRow(r.GetInt32(0), r.IsDBNull(1) ? null : DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(1))),
             token).ConfigureAwait(false)).SingleOrDefault();

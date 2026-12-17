@@ -27,6 +27,47 @@ public sealed class CurrentCharacterStateTests
     private static readonly AccountId Account = new(1);
 
     [SkippableFact]
+    public async Task Roster_progress_is_what_the_whole_entry_carries()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+            await using var fixture = new Fixture();
+            await fixture.SeedAsync();
+
+            var stats = (await fixture.Entry.LoadAsync(Account, Id, default)).Public.DerivedStats;
+
+            Assert.Equal((4, 5), (stats.Progress1, stats.Progress2));
+            Assert.Equal((stats.Progress1, stats.Progress2), await fixture.Entry.ReadRosterProgressAsync(Account, Id, default));
+        });
+    }
+
+    [SkippableFact]
+    public async Task Public_view_is_what_the_whole_entry_shows_others()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+            await using var fixture = new Fixture();
+            await fixture.SeedAsync();
+            await using (var transaction = fixture.Scope.Begin())
+            {
+                await fixture.SqlAsync("""
+                    INSERT INTO character_invisible_flags(character_id,slot_index,flag_value) VALUES(71,1,1),(71,2,1);
+                    INSERT INTO character_dimensions(character_id,sort_order,dim_key,val1,val2) VALUES(71,0,3054,1,2);
+                    """);
+                await transaction.CommitAsync(default);
+            }
+
+            var whole = await fixture.Entry.LoadAsync(Account, Id, default);
+            var view = await fixture.Entry.LoadPublicAsync(Account, Id, default);
+
+            Assert.Equivalent(whole.Public, view.Public, strict: true);
+            Assert.Equivalent(whole.Features.Pets, view.Pets, strict: true);
+        });
+    }
+
+    [SkippableFact]
     public async Task Same_character_reads_transaction_changes_rollback_commit_and_reload()
     {
         await TestGameplay.RunAsync(async () =>

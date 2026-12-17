@@ -19,6 +19,12 @@ public interface IDomainEventPersistence
     ValueTask<IReadOnlyList<PendingDomainEventDelivery>> ReadDueAsync(string subscriberId,
         DateTimeOffset now, int limit, CancellationToken cancellationToken);
     ValueTask<DateTimeOffset?> NextDueAsync(string subscriberId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Completes once the reads above see every delivery written by a use case that has already committed.
+    /// </summary>
+    /// <remarks>Storage that commits use cases in batches answers reads off the executor from the last
+    /// batch; read sooner, a just-consumed delivery would still look due.</remarks>
+    ValueTask WaitCommittedAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     /// <summary>Acquires this delivery by writing before any subscriber reads; its transaction owns the claim.</summary>
     ValueTask<bool> TryBeginAsync(Guid eventId, string subscriberId, DateTimeOffset now,
         CancellationToken cancellationToken);

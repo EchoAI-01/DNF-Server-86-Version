@@ -33,6 +33,7 @@ internal static class TownsRegistration
             provider.GetRequiredService<OnlineCharacterLocationDomainService>());
         services.TryAddSingleton<ISameChannelDomainService>(provider =>
             provider.GetRequiredService<OnlineCharacterLocationDomainService>());
+        services.TryAddSingleton<ITownStepLane, TownStepLane>();
         services.AddSessionDepartureParticipant<TownPeerDepartureParticipant>();
         return services;
     }

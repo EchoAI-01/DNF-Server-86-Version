@@ -55,6 +55,7 @@ internal sealed class LegacyUsageQuotaStore(IConsumableUsageTable consumables,
             case UsageQuotaFamily.DespairTower:
             case UsageQuotaFamily.DimensionDungeon:
                 return (await database.ReadAllAsync("SELECT value FROM character_daily_counters WHERE character_id=@id AND counter_key=@key",
+                    SqliteOwner.Character(character.Value).With(DimensionKey(key)),
                     p => { p.AddWithValue("@id", character.Value); p.AddWithValue("@key", DimensionKey(key)); },
                     r => new UsageQuotaValue(r.GetInt32(0), null), ct).ConfigureAwait(false)).SingleOrDefault();
             case UsageQuotaFamily.Consumable:

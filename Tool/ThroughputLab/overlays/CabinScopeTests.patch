@@ -1,0 +1,23 @@
+diff --git a/Server/tests/Dfo.Server.Application.Tests/Execution/RoomLootTests.cs b/Server/tests/Dfo.Server.Application.Tests/Execution/RoomLootTests.cs
+--- a/Server/tests/Dfo.Server.Application.Tests/Execution/RoomLootTests.cs
++++ b/Server/tests/Dfo.Server.Application.Tests/Execution/RoomLootTests.cs
+@@ -51,7 +51,7 @@
+         Enter(batch,Bob,new Guid(4,0,0,new byte[8]));
+         batch.Publish();
+         var buffer = new SqliteWriteBuffer(null!,TimeProvider.System,rooms:true);
+-        await buffer.Writer!.WaitAsync();
++        await buffer.Scope.Writer!.WaitAsync();
+         var started = Signal();
+         var settled = false;
+         var pickup = Run(executor,Alice,GameplayAccess.RoomLoot,async ct=>
+@@ -78,8 +78,8 @@
+             });
+             Assert.False(next.IsCompleted || shared.IsCompleted);
+         }
+-        finally { buffer.Writer.Release(); }
++        finally { buffer.Scope.Writer.Release(); }
+         await Task.WhenAll(pickup,next!,shared!).WaitAsync(ExecutionTest.Patience);
+-        Assert.Equal(1,buffer.Writer.CurrentCount);
++        Assert.Equal(1,buffer.Scope.Writer.CurrentCount);
+     }
+ }

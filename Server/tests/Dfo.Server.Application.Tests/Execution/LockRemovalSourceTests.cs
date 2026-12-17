@@ -88,6 +88,7 @@ public sealed class LockRemovalSourceTests(ITestOutputHelper output)
         ["Dfo.Server.Infrastructure/Content/PvfItemCatalogSource.cs"] = (1, "PVF content initialization (appendix F keep); stays"),
         ["Dfo.Server.Infrastructure/Content/PvfBossTowerContentSource.cs"] = (1, "PVF content initialization (appendix F keep); stays"),
         ["Dfo.Server.Networking/Runtime/A21PartyRelayService.cs"] = (1, "serialize frames from concurrent senders on one recipient TCP stream outside the gameplay executor"),
+        ["Dfo.Server.Persistence/Database/SqliteLedger.cs"] = (1, "the executor's job and the ledger's batch timer and checkpointer take turns on its one SQLite connection; no world-state gate"),
     };
 
     private static readonly Regex Semaphore = new(@"\bSemaphoreSlim\b", RegexOptions.CultureInvariant);

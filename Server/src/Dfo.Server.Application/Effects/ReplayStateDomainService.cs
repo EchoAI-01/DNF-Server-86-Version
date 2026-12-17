@@ -1,5 +1,6 @@
 using Dfo.Server.Data.ExpertJobs;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using Dfo.Server.Abstractions.Accounts;
 using Dfo.Server.Abstractions.Channel;
 using Dfo.Server.Abstractions.Characters;
@@ -143,8 +144,7 @@ internal sealed class ReplayStateDomainService(IDomainTransactionAccessor transa
         if (needs.HasFlag(ReplayProjectionNeeds.Quests))
         {
             var subject = new WorldContentSubject(progress!.Level, identity!.Job, identity.GrowType,
-                entry!.Quests.VisibilityFlags.Select((value, index) => (value, index)).Where(x => x.value != 0)
-                    .ToImmutableDictionary(x => x.index, x => (int)x.value),
+                entry!.Quests.ClearFlags.Set,
                 entry.Quests.ActiveQuests.Select(x => x.QuestId).ToImmutableArray(),
                 entry.Progression.DailyChallenges.Where(x => x.RewardClaimed).Select(x => checked((int)x.GroupId)).ToImmutableArray(),
                 entry.Features.Collections.CollectionBoxes.Select(x => new CollectionBoxProgressSubject(x.BoxIndex,
@@ -157,7 +157,8 @@ internal sealed class ReplayStateDomainService(IDomainTransactionAccessor transa
                 RoundTableQuestsOpen = await roundTable.IsOpenAsync(ct).ConfigureAwait(false),
                 RegisteredQuestOffers = await questRules.OffersAsync(session.CharacterId, ct).ConfigureAwait(false) };
             var offers = await questOffers.ReadAvailableAsync(subject, ct).ConfigureAwait(false);
-            quests = new(entry.Quests.ActiveQuests.ToImmutableArray(), entry.Quests.VisibilityFlags.ToImmutableArray(), offers.Quests.ToImmutableArray());
+            quests = new(entry.Quests.ActiveQuests.ToImmutableArray(),
+                ImmutableCollectionsMarshal.AsImmutableArray(entry.Quests.ClearFlags.ToTable()), offers.Quests.ToImmutableArray());
         }
         CharacterFatigueBalance? fatigue = null;
         if (needs.HasFlag(ReplayProjectionNeeds.Fatigue) || appearanceNeeded)

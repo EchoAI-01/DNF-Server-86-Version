@@ -104,7 +104,7 @@ public sealed class TutorialCompletionTests
         var codec = typeof(TaggedIdReportHandler).Assembly.GetType(
             "Dfo.Server.Protocol.Game.StateSynchronization.StateSynchronizationPayloadCodec")!;
         return (byte[])codec.GetMethod("EncodeEntryAccepted")!.Invoke(null,
-            [character, account, new Dfo.Server.Data.Characters.CharacterQuestEntryState([], [], [], []), (byte)1, host.Clock.GetUtcNow()])!;
+            [character, account, new Dfo.Server.Data.Characters.CharacterQuestEntryState([], [], [], Dfo.Server.Data.Characters.QuestClearFlags.Empty), (byte)1, host.Clock.GetUtcNow()])!;
     }
 
     private sealed class Rewards(bool grant = false) : ITutorialRewardDefinitionSource

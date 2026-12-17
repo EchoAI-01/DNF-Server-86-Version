@@ -595,7 +595,7 @@ public sealed partial class BossTowerProjectionConcurrencyTests
         {
             var party = OrdinaryParty();
             var views = new FixedCurrentViews();
-            var entry = SelectCharacterPayloadTestData.Create();
+            var entry = SelectCharacterPayloadTestData.CreateComplete();
             views.Publish(party.First, entry with
             {
                 World = entry.World with

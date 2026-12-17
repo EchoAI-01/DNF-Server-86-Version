@@ -1,0 +1,16 @@
+diff --git a/Server/src/Dfo.Server.Application/DomainEvents/DomainEventDispatcher.cs b/Server/src/Dfo.Server.Application/DomainEvents/DomainEventDispatcher.cs
+--- a/Server/src/Dfo.Server.Application/DomainEvents/DomainEventDispatcher.cs
++++ b/Server/src/Dfo.Server.Application/DomainEvents/DomainEventDispatcher.cs
+@@ -165,6 +165,12 @@
+     {
+         // SQLite may complete synchronously: start all groups before consuming a continuous backlog.
+         await Task.Yield();
++        if (subscriberId == "quest.inventory" && Environment.GetEnvironmentVariable("LAB_HALT_INVENTORY") == "1")
++        {
++            try { await Task.Delay(Timeout.Infinite, stoppingToken).ConfigureAwait(false); }
++            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
++            return;
++        }
+         var reader = wakeups.Reader(subscriberId);
+         while (!stoppingToken.IsCancellationRequested)
+         {

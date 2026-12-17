@@ -63,11 +63,17 @@ updated: 2026-12-13
 
 ### 1. 领域分工与事件流
 
-- **事实驱动，查询只读**：业务事实提交后进入 `IEventService`，`AchievementDomainService` 订阅 `MonsterDefeated`、`DungeonCompleted`、`QuestCompleted`、`ItemUsed`、`MaterialConsumed`、`CharacterLevelChanged`、`InventoryContentsChanged`、`AntonRaidAchievementClear` 等事件，持久化进度并发布 `AchievementProgressChanged` / `AchievementCompleted`。
+- **事实驱动，查询只读**：业务事实提交后进入 `IEventService`，`AchievementDomainService` 订阅 `MonsterDefeated`、`DungeonCompleted`、`QuestCompleted`、`ItemUsed`、`MaterialConsumed`、`CharacterLevelChanged`、`InventoryContentsChanged`、`AntonRaidAchievementClear` 等事件，持久化进度并发布 `AchievementProgressChanged` / `AchievementCompleted`。其中 `MonsterDefeated` 与 `InventoryContentsChanged` 是提交后跟进（不落库、失败丢弃不重试，无需消费去重记录），其余经可靠出件箱并以 `achievement_consumed_facts` 去重；见 [运行时规范 §3](../../architecture/runtime-and-clock.md)。
+- **计数事实只推进点名的规则**：
+  - 击杀、通关、使用物品、团本阶段这类计数事实，经规则目录索引（`IAchievementRuleService.ContributorsOf`，击杀按怪物 ID 分桶）只取可能计数的规则。没有规则匹配时不读取任何角色数据，也不写消费去重记录（重投同样不改变任何东西）。
+  - 当前 PVF 目录没有一条"狩猎怪物"规则，所以击杀对成就是零读取。
+  - 目录行准备（`PrepareAsync`）和"任务/成就依赖"规则结算，只在登录、等级变化、任务完成时整体执行。计数事实只有在完成一条规则时才追加依赖结算，因为别的规则可能点名了它。
+  - 命中的规则缺行时，按登录准备的口径补行；若该规则已由称号激活，则不补行。
 - **任务与被动成就分流**：PVF `grade=achievement` 必须走任务受理、推进与正式提交；`grade=title` 才走被动累积与状态补解锁。普通成就与称号簿查询（含查看他人 `CMD 0x01A8`）保持严格只读，不触发补结算或发奖。
 - **状态补解锁（`UnlockSatisfiedAchievementsAsync`）**：
   - 仅在登录准备阶段（`PrepareAsync`）、等级变化、任务完成与持久化容器变动（`InventoryContentsChanged`）触发；先读取已完成记录与称号永久解锁槽位，跳过已激活与含未知 P2/P3 条件的规则，无候选时不读取角色快照。
   - 当前 PVF 称号簿共可自动判定 **79 条**（等级 3、转职 1、觉醒 1、任务/成就依赖 63、持有物品/装扮/已孵化宠物 7、穿戴装备 4），依赖链迭代至不动点。
+  - 主背包、共享材料变动只检查点名了某个变化物品的持有规则。理由是持有规则只看它点名物品的数量，等级门槛在升级时会重查。带前置条件的持有规则每次变化都查，因为前置可能已在其他时机达成。变化物品未知时检查全部持有规则。当前 PVF 的持有、穿戴规则都没有前置条件。
   - 持有检查不消费物品，普通物品统计主背包与账号共享材料（不计仓库），共享材料变动触发该账号全部未删除角色检查；装扮统计穿戴与未穿戴，宠物排除蛋/装备/消耗品；穿戴检查按部位、品级与等级并排除勇者装备。不补造历史过程次数或在线时长。
   - 客户端 `CMD 0x01A1` 成就触发请求只触发服务端权威核对（`ReconcileAsync`），不采信任意客户端 delta。
 
