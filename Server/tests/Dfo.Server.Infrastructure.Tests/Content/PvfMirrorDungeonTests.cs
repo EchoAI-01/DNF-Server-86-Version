@@ -27,7 +27,7 @@ public sealed class PvfMirrorDungeonTests
         Assert.Equal(55, band.MinimumLevel);
         Assert.Equal(86, band.MaximumLevel);
         Assert.Equal(10100301, Assert.Single(band.Items).ItemId);
-        var quest = await new PvfQuestDefinitionSource(provider).GetAsync(14299, default);
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(14299, default);
         Assert.Equal(QuestGrade.Crack, quest!.Grade);
         Assert.Contains(quest.Rewards, x => x.Kind == QuestRewardKind.CrackOfDimension);
     }

@@ -179,7 +179,7 @@ updated: 2026-12-13
 | 领域业务 | `BusinessSlot` | Command、DomainService、RuleService 与领域结果唯一使用的地址；空间与局部索引不可拆分传递。 |
 | 持久化 | `LegacyInventoryStorageCoordinate` | `BusinessItemContainer` 在旧 SQLite 后端前通过 `LegacyInventoryStorageCoordinates` 做局部索引与物理 `list_type/slot_index` 转换。 |
 
-> 结构可映射 ≠ 行为允许：出售、丢弃、修理、分解、使用、移动各自独立校验允许空间（例如 `CreatureEquipment` 可结构映射，但普通 NPC 修理拒绝它）。`Main/0..2`（金币、复活币、胜点）是状态投影虚拟资源，不作为普通物品槽目标；修理全部使用 `index = -1` 哨兵。
+> 结构可映射 ≠ 行为允许：出售、丢弃、修理、分解、使用、移动各自独立校验允许空间（例如 `CreatureEquipment` 可结构映射，但普通 NPC 修理拒绝它）。`Main/0..2`（金币、复活币、胜点）是状态投影虚拟资源，不作为普通物品槽目标；修理全部使用 `index = -1` 哨兵。整表遍历（如 `BusinessItemContainer.GetAllAsync`）先用 `LegacyInventoryStorageCoordinates.IsVirtual` 跳过 `Main/0..2` 与 `352..364`，不靠映射异常；每个角色都有复活币，这一步在每次发放与拾取时都会遇到。其余未知坐标仍抛 `InventorySlotMappingException`。
 
 ### 3. 容器准入与默认/易失绑定
 

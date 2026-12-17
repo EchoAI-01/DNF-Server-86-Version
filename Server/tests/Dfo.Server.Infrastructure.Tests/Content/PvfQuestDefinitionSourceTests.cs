@@ -64,7 +64,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
         Skip.If(await source.GetAsync(1995, default) is null,
             "The selected archive does not contain the restored ancient daily quest index.");
 
@@ -81,7 +81,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var definitions = await new PvfQuestDefinitionSource(provider).GetAllAsync(default);
+        var definitions = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAllAsync(default);
         Assert.Contains(definitions, q => q.StoryStageLevel == 17 && q.RequiredLevel?.Minimum == 17);
         Assert.Contains(definitions, q => q.StoryStageLevel == 19 && q.RequiredLevel?.Minimum == 17);
     }
@@ -260,7 +260,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quests = await source.GetAllAsync(CancellationToken.None);
         var training = await source.GetTrainingAvailabilityAsync(CancellationToken.None);
@@ -320,7 +320,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var quests = await new PvfQuestDefinitionSource(provider).GetAllAsync(CancellationToken.None);
+        var quests = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAllAsync(CancellationToken.None);
 
         var seeking = quests.Where(quest => quest.SeekingItems is { Count: > 0 }).ToArray();
         Assert.NotEmpty(seeking);
@@ -336,7 +336,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var quest = await new PvfQuestDefinitionSource(provider)
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance)
             .GetAsync(1779, CancellationToken.None);
 
         Assert.NotNull(quest);
@@ -410,7 +410,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quests = await source.GetAllAsync(CancellationToken.None);
 
@@ -429,7 +429,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quest = await source.GetAsync(1, CancellationToken.None);
         Skip.If(quest is null, "This archive does not define quest 1.");
@@ -456,7 +456,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quest = await source.GetAsync(1776, CancellationToken.None);
 
@@ -474,7 +474,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var quest = await new PvfQuestDefinitionSource(provider)
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance)
             .GetAsync(1781, CancellationToken.None);
 
         Assert.NotNull(quest);
@@ -490,7 +490,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quest = await source.GetAsync(1776, CancellationToken.None);
         var reward = new QuestRewardRuleService(cycles: TestRequired.Absent<Dfo.Server.Abstractions.World.ICycleDungeonRuleService>()).Resolve(
@@ -511,7 +511,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var quest = await new PvfQuestDefinitionSource(provider)
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance)
             .GetAsync(130, CancellationToken.None);
 
         Assert.NotNull(quest);
@@ -524,7 +524,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quests = await source.GetAllAsync(CancellationToken.None);
 
@@ -544,7 +544,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var first = await source.GetAllAsync(CancellationToken.None);
         var second = await source.GetAllAsync(CancellationToken.None);
@@ -557,7 +557,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quests = await source.GetAllAsync(CancellationToken.None);
 
@@ -572,7 +572,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         Assert.Null(await source.GetAsync(int.MaxValue, CancellationToken.None));
     }
@@ -601,7 +601,7 @@ public sealed class PvfQuestDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
         var quests = await source.GetAllAsync(CancellationToken.None);
 
         // Stand-in for character progress that G3 will supply.

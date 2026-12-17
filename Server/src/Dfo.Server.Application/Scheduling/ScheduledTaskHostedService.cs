@@ -25,6 +25,7 @@ internal sealed class ScheduledTaskHostedService : BackgroundService
     private readonly Channel<Job> completed = System.Threading.Channels.Channel.CreateUnbounded<Job>(new()
     { SingleReader = true, SingleWriter = false, AllowSynchronousContinuations = false });
     private readonly HashSet<Task> executions = [];
+    private Task<bool>? completionWait;
     private readonly ICommandBus commands;
     private readonly TimeProvider clock;
     private readonly ILogger<ScheduledTaskHostedService> logger;
@@ -180,12 +181,18 @@ internal sealed class ScheduledTaskHostedService : BackgroundService
             ? TimeSpan.FromTicks(Math.Max(0, next - clock.GetUtcNow().UtcTicks)) : Timeout.InfiniteTimeSpan;
         // Recheck wall-clock changes without creating a separate polling service.
         if (delay > TimeSpan.FromMinutes(1)) delay = TimeSpan.FromMinutes(1);
-        using var wake = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var timer = Task.Delay(delay, clock, wake.Token);
-        var completion = completed.Reader.WaitToReadAsync(wake.Token).AsTask();
-        await Task.WhenAny(timer, completion).ConfigureAwait(false);
-        await wake.CancelAsync().ConfigureAwait(false);
-        try { await Task.WhenAll(timer, completion).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (wake.IsCancellationRequested) { }
+        // Only the timer is cancelled on the usual paths: the completion wait is a channel operation,
+        // and cancelling one throws inside the runtime however its task is observed. A wait that a due
+        // timer outran stays pending for the next call. Stopping cancels both.
+        completionWait ??= completed.Reader.WaitToReadAsync(ct).AsTask();
+        using var timerStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var timer = Task.Delay(delay, clock, timerStop.Token);
+        await Task.WhenAny(timer, completionWait).ConfigureAwait(false);
+        await timerStop.CancelAsync().ConfigureAwait(false);
+        await timer.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (!completionWait.IsCompleted) return;
+        var finished = completionWait;
+        completionWait = null;
+        if (finished.IsFaulted) await finished.ConfigureAwait(false);
     }
 }

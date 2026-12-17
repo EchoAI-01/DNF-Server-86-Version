@@ -157,8 +157,11 @@ public sealed class DungeonCardPresentationCoordinator(
         try
         {
             await Task.Yield();
-            await delay.WaitAsync(auto ? timing.AutoFlipDelay : timing.LayoutDelay, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
+            var due = delay.WaitAsync(auto ? timing.AutoFlipDelay : timing.LayoutDelay, token).AsTask();
+            // A flip or settlement that comes first cancels the timer; that is the usual outcome, not a failure.
+            await due.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (token.IsCancellationRequested) return;
+            await due.ConfigureAwait(false);
             ICommand<bool> command = auto ? new DungeonCardAutoFlipCommand(session, runId, token) : new DungeonCardLayoutCommand(session, runId, token);
             await commandBus.SendInternalAsync(command,
                 new InternalCommandOrigin(GameplayCallSource.Timer, GameplayCallChain.NewRoot(GameplayCallSource.Timer),

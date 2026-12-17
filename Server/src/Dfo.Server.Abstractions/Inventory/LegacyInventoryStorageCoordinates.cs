@@ -36,6 +36,15 @@ public static class LegacyInventoryStorageCoordinates
         new(BusinessInventorySpace.GuardianGem, InventoryContainerType.GuildMedal, 49, 97),
     ];
 
+    /// <summary>
+    /// Main-list positions that carry state projections rather than items: gold, revive coins and
+    /// victory points (0..2), the reserved pair and the shared-material projection (352..364).
+    /// They have no business slot by design; every character holds revive coins, so callers that
+    /// walk a whole list skip them instead of taking the unknown-coordinate throw.
+    /// </summary>
+    public static bool IsVirtual(LegacyInventoryStorageCoordinate coordinate) =>
+        coordinate.List == InventoryContainerType.Main && coordinate.Index is >= 0 and <= 2 or >= 352 and <= 364;
+
     public static LegacyInventoryStorageCoordinate ToStorage(BusinessSlot slot)
     {
         // The legacy 24/25..27 creature positions are normalized before inventory entry.

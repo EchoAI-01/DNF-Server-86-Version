@@ -14,7 +14,7 @@ public sealed class PvfQuestHelperTests
         var placements = new PvfItemPlacementDefinitionSource(provider);
         Assert.Equal(BusinessInventorySpace.Quest, (await placements.GetAsync(10088410, default))!.Destination.Space);
         Assert.Equal(BusinessInventorySpace.Material, (await placements.GetAsync(3205, default))!.Destination.Space);
-        var quest = await new PvfQuestDefinitionSource(provider).GetAsync(12014, default);
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(12014, default);
         Assert.NotNull(quest);
         Assert.Contains(quest.SeekingItems!, r => r.ItemId == 3205 && r.RequiredCount == 15);
         Assert.Contains(quest.SeekingItems!, r => r.ItemId == 10088410 && r.RequiredCount == 10);

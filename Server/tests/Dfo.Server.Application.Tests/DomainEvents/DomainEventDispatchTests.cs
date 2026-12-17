@@ -299,10 +299,42 @@ public sealed partial class DomainEventDispatchTests
     {
         await using var f = new Fixture();
         var channel = System.Threading.Channels.Channel.CreateBounded<byte>(1);
-        var waiting = f.Dispatcher.WaitForWakeOrDueAsync(channel.Reader, TimeSpan.FromHours(1), default);
+        var waiting = f.Dispatcher.WaitForWakeOrDueAsync(channel.Reader, null, TimeSpan.FromHours(1), default);
         Assert.Equal(1, f.Clock.ActiveTimers);
         channel.Writer.TryWrite(0);
         await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, f.Clock.ActiveTimers);
+    }
+
+    [Fact]
+    public async Task A_due_timer_hands_back_the_wake_wait_unfinished_and_neither_path_throws()
+    {
+        await using var f = new Fixture();
+        var channel = System.Threading.Channels.Channel.CreateBounded<byte>(1);
+        var thrown = 0;
+        var thisFlow = new AsyncLocal<bool> { Value = true };
+        void Count(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+        {
+            if (thisFlow.Value && e.Exception is OperationCanceledException) Interlocked.Increment(ref thrown);
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += Count;
+        try
+        {
+            // Due first: only the timer is cancelled, so the channel wait is handed back still waiting.
+            var pending = await f.Dispatcher.WaitForWakeOrDueAsync(channel.Reader, null, TimeSpan.FromMilliseconds(20), default)
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(pending);
+            Assert.False(pending.IsCompleted);
+
+            var woken = f.Dispatcher.WaitForWakeOrDueAsync(channel.Reader, pending, TimeSpan.FromHours(1), default);
+            channel.Writer.TryWrite(0);
+            Assert.Null(await woken.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(pending.IsCompletedSuccessfully);
+        }
+        finally { AppDomain.CurrentDomain.FirstChanceException -= Count; }
+
+        Assert.Equal(0, thrown);
         Assert.Equal(0, f.Clock.ActiveTimers);
     }
 
