@@ -3,6 +3,7 @@ using Dfo.Pvf;
 using Dfo.Pvf.Tokens;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Quests;
+using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Infrastructure.Content;
 
@@ -123,6 +124,7 @@ internal sealed class PvfQuestDefinitionSource : IQuestDefinitionSource, Dfo.Ser
         };
 
     private readonly PvfArchiveProvider _provider;
+    private readonly ILogger<PvfQuestDefinitionSource> _logger;
     private readonly Lock _gate = new();
     private Catalog? _catalog;
 
@@ -132,7 +134,11 @@ internal sealed class PvfQuestDefinitionSource : IQuestDefinitionSource, Dfo.Ser
         IReadOnlyList<int> CollisionQuestIds,
         IReadOnlyList<int> AccountCollisionQuestIds);
 
-    public PvfQuestDefinitionSource(PvfArchiveProvider provider) => _provider = provider;
+    public PvfQuestDefinitionSource(PvfArchiveProvider provider, ILogger<PvfQuestDefinitionSource> logger)
+    {
+        _provider = provider;
+        _logger = logger;
+    }
 
     public string Name => "quests";
 
@@ -163,10 +169,39 @@ internal sealed class PvfQuestDefinitionSource : IQuestDefinitionSource, Dfo.Ser
             return _catalog;
 
         lock (_gate)
-            return _catalog ??= Build(_provider.Archive);
+        {
+            if (_catalog is not null)
+                return _catalog;
+            var omitted = new List<(int QuestId, string Reason)>();
+            _catalog = Build(_provider.Archive, omitted);
+            if (omitted.Count > 0)
+                _logger.LogWarning(
+                    "Quest catalogue omits {Count} definitions it cannot interpret; NPCs and dependent quests do not see them: {Omitted}",
+                    omitted.Count, DescribeOmitted(omitted));
+            return _catalog;
+        }
     }
 
-    private static Catalog Build(PvfArchive archive)
+    /// <summary>Groups omitted quests by reason, with consecutive ids folded into ranges.</summary>
+    private static string DescribeOmitted(List<(int QuestId, string Reason)> omitted) =>
+        string.Join("; ", omitted.GroupBy(entry => entry.Reason).OrderByDescending(group => group.Count())
+            .Select(group => $"{group.Key} x{group.Count()} [{FoldRanges(group.Select(entry => entry.QuestId))}]"));
+
+    private static string FoldRanges(IEnumerable<int> ids)
+    {
+        var parts = new List<string>();
+        int? first = null, last = null;
+        foreach (var id in ids.Order())
+        {
+            if (last is { } previous && id == previous + 1) { last = id; continue; }
+            if (first is { } start) parts.Add(start == last ? $"{start}" : $"{start}-{last}");
+            first = last = id;
+        }
+        if (first is { } open) parts.Add(open == last ? $"{open}" : $"{open}-{last}");
+        return string.Join(",", parts);
+    }
+
+    private static Catalog Build(PvfArchive archive, List<(int QuestId, string Reason)> omitted)
     {
         var tags = new QuestTags(archive);
         var dailyRandomGroups = ReadDailyRandomGroups(archive);
@@ -197,10 +232,13 @@ internal sealed class PvfQuestDefinitionSource : IQuestDefinitionSource, Dfo.Ser
                 rawOrdered.Add(raw with { Definition = raw.Definition with
                     { StoryStageLevel = stage, IsStoryBookChapter = storyChapter } });
             }
-            catch (InvalidDataException)
+            catch (InvalidDataException error)
             {
                 // A declared restriction that cannot be interpreted is not unrestricted.
-                // Excluding this definition is the conservative catalogue answer.
+                // Excluding this definition is the conservative catalogue answer; Load reports it.
+                var prefix = $"Quest {questId}: ";
+                omitted.Add((questId, error.Message.StartsWith(prefix, StringComparison.Ordinal)
+                    ? error.Message[prefix.Length..].TrimEnd('.') : error.Message));
             }
         }
 

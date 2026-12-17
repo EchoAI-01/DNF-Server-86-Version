@@ -178,6 +178,7 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 - **高频事实走跟进而非出件箱**：击杀和背包变动每人每秒多次，经出件箱时每条要写事件行、每个订阅者一行投递，再各跑一个领取、完成投递行的作业，这些记账占了执行器在这两类事实上的大部分开销；它们喂给的成就、每日挑战、任务收集进度属于可丢的低价值档。在提交后另开事务而不是在原事务里用保存点：订阅者看到的是发布用例的最终状态（与出件箱时一致），失败时用普通回滚撤回它自己的全部状态，保存点撤不回参与者的内存状态。执行器上跟进事务与原事务进同一批账本提交（原事务要求落盘时除外），崩溃时两者同存同失。背包事实按容器每事务一条，随事务内后续变动扩充物品号。跟进再产生跟进时最多嵌套 4 层。需要不丢、可重放的事实仍用 `EnqueueAsync`。
 
 - **投递与唤醒**：同一事务内对新增投递的订阅组取并集，提交后每组只唤醒一次，回滚不唤醒。启动恢复、到期重试和定时扫描（`RecoveryInterval`）仍覆盖每个订阅组，少唤醒不会漏投。
+- **等待唤醒或到点**：订阅组与定时任务服务（`ScheduledTaskHostedService`）等“唤醒或到点”时只取消定时器；被定时器抢先的通道等待留给下一轮复用，只有停机才取消它。取消挂起的通道操作会在运行时内部抛一次异常，调用方用 `SuppressThrowing` 也拦不住；每组每个扫描间隔都付一次，就成了持续的异常噪声。
 - **受众以角色表达**：`NotificationAudience` 隔离领域与连接，领域服务不得为扇出通知去查目标角色的 `ConnectionId`（操作主体自身离开通知除外）。通知处理器只读，仅允许注入 `*DomainService`（由 `NotificationHandlerArchitectureTests` 守护），且必须在 `ProtocolModule` 注册并加入 `AddNotificationCatalog`。
 - **唯一通关领域事件**：`DungeonClearSettled`（`dungeon.clear-settled`）在通关发放事务内记录，每日挑战与各托管活动通过 `ManagedEventClearProgressSubscriber<TEvent>` 独立事务幂等消费。
 - **离开通知段序**：`SessionDepartureNoticeSegments.Ordered` 依次为 属主必达段 → 专家商店访客 → 城镇同区 → 队伍 → 攻坚 → 对话 → 好友 → 最近队友 → 公会 → 通用段（仅属主段 `Required`，其余 `BestEffort`）。

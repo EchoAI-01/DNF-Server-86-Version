@@ -108,7 +108,7 @@ public sealed class DungeonClearConditionContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var quest = await new PvfQuestDefinitionSource(provider).GetAsync(questId, default);
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(questId, default);
         Assert.Equal(restriction, quest!.GiveUpRestriction);
     }
 }

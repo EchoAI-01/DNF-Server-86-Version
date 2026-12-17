@@ -127,18 +127,10 @@ internal sealed class BusinessItemContainer(BusinessInventorySpace space, IItemC
         var local = new List<ItemReference>();
         foreach (var item in items)
         {
-            try
-            {
-                var slot = LegacyInventoryStorageCoordinates.ToBusiness(
-                    new(backing.Type, item.SlotIndex), item.Snapshot.LegacyKind);
-                if (slot.Space == space) local.Add(item.WithBusinessSlot(slot));
-            }
-            catch (InventorySlotMappingException) when (
-                backing.Type == InventoryContainerType.Main
-                && item.SlotIndex is >= 0 and <= 2 or >= 352 and <= 364)
-            {
-                // Legacy virtual slots are not ordinary business items.
-            }
+            var coordinate = new LegacyInventoryStorageCoordinate(backing.Type, item.SlotIndex);
+            if (LegacyInventoryStorageCoordinates.IsVirtual(coordinate)) continue;
+            var slot = LegacyInventoryStorageCoordinates.ToBusiness(coordinate, item.Snapshot.LegacyKind);
+            if (slot.Space == space) local.Add(item.WithBusinessSlot(slot));
         }
         return local;
     }

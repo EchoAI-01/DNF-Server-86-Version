@@ -23,7 +23,7 @@ public sealed class PvfQuestAcceptanceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var quest = await new PvfQuestDefinitionSource(provider).GetAsync(questId, default);
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(questId, default);
 
         Assert.NotNull(quest);
         Assert.Equal(5u, quest.InitialTrigger);
@@ -36,7 +36,7 @@ public sealed class PvfQuestAcceptanceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var quest = await source.GetAsync(questId, CancellationToken.None);
 
@@ -60,7 +60,7 @@ public sealed class PvfQuestAcceptanceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var hunting = (await source.GetAllAsync(CancellationToken.None))
             .Where(quest => quest.ObjectiveTypeCode is "hunt monster" or "hunt enemy")
@@ -104,7 +104,7 @@ public sealed class PvfQuestAcceptanceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
         var quests = await source.GetAllAsync(CancellationToken.None);
 
         Assert.Contains(quests, quest => quest.ObjectiveTypeCode == "hunt monster"
@@ -122,7 +122,7 @@ public sealed class PvfQuestAcceptanceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
 
         var giving = (await source.GetAllAsync(CancellationToken.None))
             .Where(quest => quest.EventItems is { Count: > 0 })

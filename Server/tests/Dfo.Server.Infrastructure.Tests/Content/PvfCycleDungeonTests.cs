@@ -16,7 +16,7 @@ public sealed class PvfCycleDungeonTests
     public async Task Circle_rewards_with_job_conditions_remain_loadable()
     {
         using var file = CircleQuest();
-        var quest = await new PvfQuestDefinitionSource(file.Provider).GetAsync(7, default);
+        var quest = await new PvfQuestDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(7, default);
 
         Assert.NotNull(quest);
         Assert.Contains(quest.Rewards, x => x.Kind == QuestRewardKind.CircleDungeon);
@@ -37,7 +37,7 @@ public sealed class PvfCycleDungeonTests
     public async Task Circle_numeric_reward_metadata_is_preserved(int value)
     {
         using var file = CircleQuest(scalar: value);
-        var quest = await new PvfQuestDefinitionSource(file.Provider).GetAsync(7, default);
+        var quest = await new PvfQuestDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(7, default);
 
         Assert.NotNull(quest);
         Assert.Equal([value], Assert.Single(quest.Rewards).Values);
@@ -52,7 +52,7 @@ public sealed class PvfCycleDungeonTests
     public async Task Malformed_circle_reward_conditions_do_not_become_unrestricted_rewards(string defect)
     {
         using var file = CircleQuest(defect);
-        Assert.Null(await new PvfQuestDefinitionSource(file.Provider).GetAsync(7, default));
+        Assert.Null(await new PvfQuestDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(7, default));
     }
 
     [SkippableFact]
@@ -61,7 +61,7 @@ public sealed class PvfCycleDungeonTests
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
         var region = new PvfCycleDungeonDefinitionSource(provider).Load().Single(x => x.WorldMapId == 15);
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
         foreach (var candidate in region.Candidates)
         {
             var quest = await source.GetAsync(candidate.QuestId, default);
@@ -109,7 +109,7 @@ public sealed class PvfCycleDungeonTests
         Assert.Contains(new CycleDungeonCandidate(85, 15217), region.Candidates);
         Assert.Equal(10149700, Assert.Single(region.Rewards).ItemId);
         Assert.Equal(1, Assert.Single(region.Rewards).Count);
-        var quest = await new PvfQuestDefinitionSource(provider).GetAsync(15203, default);
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(15203, default);
         Assert.NotNull(quest);
         Assert.Equal(QuestGrade.Circle, quest.Grade);
         Assert.True(quest.IsRepeatable);

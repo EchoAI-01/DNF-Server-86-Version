@@ -50,7 +50,7 @@ public sealed class PvfQuestEnemyRewardTests
         {
             File.WriteAllBytes(path, builder.Build());
             using var provider = new PvfArchiveProvider(new PvfContentOptions { ArchivePath = path });
-            var quest = await new PvfQuestDefinitionSource(provider).GetAsync(1, CancellationToken.None);
+            var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance).GetAsync(1, CancellationToken.None);
             Assert.NotNull(quest);
             if (emptyLast) Assert.Empty(quest.EnemyRewardItems);
             else Assert.Equal(legacyLast ? QuestEnemyType.Monster : QuestEnemyType.APC,
@@ -64,7 +64,7 @@ public sealed class PvfQuestEnemyRewardTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfQuestDefinitionSource(provider);
+        var source = new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance);
         var apc = await source.GetAsync(2415, CancellationToken.None);
         Assert.Contains(new(21604, QuestEnemyType.APC, 73, -1, 4755, 1, 100, 15), apc!.EnemyRewardItems);
         var obj = await source.GetAsync(2201, CancellationToken.None);

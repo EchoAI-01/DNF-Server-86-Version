@@ -24,7 +24,7 @@ public sealed class PvfQuestParameterSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var quest = await new PvfQuestDefinitionSource(provider)
+        var quest = await new PvfQuestDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfQuestDefinitionSource>.Instance)
             .GetAsync(1016, CancellationToken.None);
         Assert.NotNull(quest);
 

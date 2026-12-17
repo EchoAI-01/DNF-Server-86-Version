@@ -153,6 +153,7 @@ internal sealed class DomainEventDispatcher(DomainEventRegistry registry, IServi
         // SQLite may complete synchronously: start all groups before consuming a continuous backlog.
         await Task.Yield();
         var reader = wakeups.Reader(subscriberId);
+        Task<bool>? pendingWake = null;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -169,7 +170,7 @@ internal sealed class DomainEventDispatcher(DomainEventRegistry registry, IServi
                 var next = await Persistence.NextDueAsync(subscriberId, stoppingToken).ConfigureAwait(false);
                 var delay = next is { } due ? due - clock.GetUtcNow() : options.RecoveryInterval;
                 delay = delay < TimeSpan.Zero ? TimeSpan.Zero : delay > options.RecoveryInterval ? options.RecoveryInterval : delay;
-                await WaitForWakeOrDueAsync(reader, delay, stoppingToken).ConfigureAwait(false);
+                pendingWake = await WaitForWakeOrDueAsync(reader, pendingWake, delay, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (GameplayExecutorStoppedException stopped)
@@ -194,23 +195,31 @@ internal sealed class DomainEventDispatcher(DomainEventRegistry registry, IServi
         }
     }
 
-    internal async Task WaitForWakeOrDueAsync(ChannelReader<byte> reader, TimeSpan delay, CancellationToken ct)
+    /// <summary>
+    /// Waits for a wake or for <paramref name="delay"/>, whichever comes first. Returns the wake wait
+    /// still pending after a due timer, for the next call to reuse, or null once it has completed.
+    /// </summary>
+    /// <remarks>
+    /// Only the timer is cancelled on the usual paths. A wake wait is a channel operation, and
+    /// cancelling one throws inside the runtime however its task is observed; recovery scans and
+    /// retries would pay that once per group and interval. Stopping still cancels both.
+    /// </remarks>
+    internal async Task<Task<bool>?> WaitForWakeOrDueAsync(ChannelReader<byte> reader, Task<bool>? pending,
+        TimeSpan delay, CancellationToken ct)
     {
-        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var signal = reader.WaitToReadAsync(wait.Token).AsTask();
-        var timer = Task.Delay(delay, clock, wait.Token);
-        try
-        {
-            var completed = await Task.WhenAny(signal, timer).ConfigureAwait(false);
-            await completed.ConfigureAwait(false);
-        }
+        pending ??= reader.WaitToReadAsync(ct).AsTask();
+        using var timerStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var timer = Task.Delay(delay, clock, timerStop.Token);
+        try { await Task.WhenAny(pending, timer).ConfigureAwait(false); }
         finally
         {
-            await wait.CancelAsync().ConfigureAwait(false);
-            try { await Task.WhenAll(signal, timer).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (wait.IsCancellationRequested) { }
+            await timerStop.CancelAsync().ConfigureAwait(false);
+            await timer.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
         ct.ThrowIfCancellationRequested();
+        if (!pending.IsCompleted) return pending;
+        await pending.ConfigureAwait(false);
+        return null;
     }
 
 
