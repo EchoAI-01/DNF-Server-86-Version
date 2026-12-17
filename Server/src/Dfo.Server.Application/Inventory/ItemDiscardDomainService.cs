@@ -38,7 +38,7 @@ internal sealed class ItemDiscardDomainService(
         if (item is null)
             return new(ItemDiscardRejection.ItemUnavailable);
 
-        var itemRejection = rules.ValidateItem(item, itemId, count);
+        var itemRejection = await rules.ValidateItemAsync(item, itemId, count, cancellationToken).ConfigureAwait(false);
         if (itemRejection != ItemDiscardRejection.None)
             return new(itemRejection);
 
