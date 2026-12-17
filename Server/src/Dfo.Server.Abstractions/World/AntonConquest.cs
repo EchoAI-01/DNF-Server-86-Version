@@ -64,6 +64,7 @@ public sealed record AntonAwakeningRewardGrantEntry(
 
 public interface IAntonConquestRuleService
 {
+    ValueTask<bool> IsGateAsync(TownAreaKey origin, CancellationToken ct);
     IReadOnlyList<int> SequenceKeys { get; }
     bool SupportsDungeon(int dungeonId);
     bool SupportsSequence(int sequenceKey);
@@ -79,6 +80,7 @@ public interface IAntonConquestRuleService
 
 public interface IAntonConquestDomainService : IDungeonBossClearHook
 {
+    ValueTask<bool> IsSelectingAsync(SelectedSessionIdentity session, CancellationToken ct);
     bool SupportsDungeon(int dungeonId);
     bool SupportsSequence(int sequenceKey);
     ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct);

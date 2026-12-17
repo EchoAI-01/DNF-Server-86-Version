@@ -24,6 +24,7 @@ internal sealed class SelectedSessionRefreshCommandHandler(ISelectedSessionRefre
     ILetheContractDomainService letheContracts,
     IItemUsageDomainService items, ICharacterFatigueDomainService fatigue,
     Dfo.Server.Abstractions.World.ILostLandDungeonDomainService lostLand,
+    Dfo.Server.Abstractions.World.IAntonConquestDomainService antonConquest,
     ICommandWorkUnits units, ICommandProjections projections, IGameCommandOutbox outbox,
     ManagedEvents.ManagedEventClientProjection events,
     TimeProvider clock, ILogger<SelectedSessionRefreshCommandHandler> logger)
@@ -44,6 +45,10 @@ internal sealed class SelectedSessionRefreshCommandHandler(ISelectedSessionRefre
                 (await lostLand.ReadQuotaAsync(session.CharacterId, token).ConfigureAwait(false)).Remaining)
             : new PeriodRefreshState(command.Period);
         if (!refresh.IsCurrent(topic, command.Period, session) || !refresh.NeedsRefresh(topic, session, state)) return false;
+        // Unsolicited sequence lists in town wake A21's quick-party window.
+        if (topic == SelectedSessionRefreshTopic.AntonConquest
+            && !await antonConquest.IsSelectingAsync(session, token).ConfigureAwait(false))
+            return false;
         var family = topic switch
         {
             SelectedSessionRefreshTopic.Altar => UsageQuotaFamily.AltarDungeon,

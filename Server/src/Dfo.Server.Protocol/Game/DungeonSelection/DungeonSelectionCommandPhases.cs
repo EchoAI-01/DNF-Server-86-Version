@@ -300,21 +300,12 @@ internal sealed partial class GameDungeonSelectionCommandHandler
                 session.ConnectionId);
         }
 
-        // A21's answer, in its order: the stat block, the acceptance, the user state, the UDP
-        // offer. Two frames this used to send are gone from here:
-        //
-        //   NOTI 0x0017 USER_AREA -- the A21 reference sends it exactly twice in a whole session,
-        //   both on the way back to town at the end, and never when the selection screen opens.
-        //
-        //   NOTI 0x001B -- it belongs to the SELECT_DUNGEON answer, where A21 sends it directly
-        //   after the second acceptance byte.
-        // The selection state closes the burst for everyone but the tutorial, whose first entry
-        // defers it -- and every frame this server had been checked against came from a tutorial,
-        // so it was only ever sent at the deferred moment. A player at a real dungeon gate got the
-        // screen's other three frames and no state to draw it from (2026-08-26).
+        // A21 defers NOTI 0x001B for tutorial entry. USER_AREA belongs to the return to town.
+        const SelectedSessionRefreshTopic antonTopic = SelectedSessionRefreshTopic.AntonConquest;
         var deliveries = new List<(
             SelectedSessionIdentity Session,
-            IReadOnlyList<IGameServerMessage> Messages)>();
+            IReadOnlyList<IGameServerMessage> Messages,
+            DateTimeOffset? AntonPeriod)>();
         foreach (var member in attached)
         {
             var refreshed = await currentState.RefreshDungeonAsync(member.Runtime, cancellationToken)
@@ -340,9 +331,18 @@ internal sealed partial class GameDungeonSelectionCommandHandler
                 new UdpHostNotification(roster.LeaderMember.Slot),
             ]);
             notifications.AddRange(await HousingCurrentProjection.ReadAsync(housing, member.Session, cancellationToken).ConfigureAwait(false));
+            DateTimeOffset? antonPeriod = null;
             if (!deferSelection)
             {
                 notifications.Add(new DungeonPermissionStateMessage(refreshed.Dungeons));
+                if (await antonConquest.IsSelectingAsync(member.Session, cancellationToken).ConfigureAwait(false))
+                {
+                    // Normal and awakening share a gate. Populate both caches before NOTI 0x001B draws the map.
+                    antonPeriod = refresh.CurrentPeriod(antonTopic);
+                    var states = await antonConquest.ReadAllSyncStatesAsync(member.Session.CharacterId,
+                        clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                    notifications.AddRange(UsageQuotaViewChangedHandler.ProjectAntonConquest(states));
+                }
                 if (intent.GuildSelection?.Origins.ContainsKey(member.Session) == true)
                 {
                     notifications.Add(new Dfo.Server.Protocol.Game.GuildDungeon.GuildDungeonInfoMessage(
@@ -362,7 +362,7 @@ internal sealed partial class GameDungeonSelectionCommandHandler
                 if (roster.HellInterest != 0)
                     notifications.Add(new HellPartyInterestNotification(roster.HellInterest));
             }
-            deliveries.Add((member.Session, notifications));
+            deliveries.Add((member.Session, notifications, antonPeriod));
         }
 
         if (!sessions.IsInWorld(session))
@@ -391,7 +391,11 @@ internal sealed partial class GameDungeonSelectionCommandHandler
                             value.Messages))]),
                 cancellationToken).ConfigureAwait(false);
             foreach (var member in deliveries)
+            {
+                if (member.AntonPeriod is { } period)
+                    refresh.MarkRegistered(antonTopic, period, member.Session, new PeriodRefreshState(period));
                 await SelectionQuotaAsync(member.Session, cancellationToken).ConfigureAwait(false);
+            }
             logger.LogInformation(
                 "Enter select dungeon {ConnectionId}: {Count} notifications handed to the sender",
                 context.Connection.ConnectionId,

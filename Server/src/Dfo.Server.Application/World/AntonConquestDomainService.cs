@@ -12,6 +12,7 @@ namespace Dfo.Server.Application.World;
 
 internal sealed class AntonConquestDomainService(
     IAntonConquestRuleService rules,
+    IDungeonEntryIntentDomainService entryIntents,
     IDailyResetRuleService daily,
     TimeProvider clock,
     ISelectedSessionDomainService sessions,
@@ -29,6 +30,12 @@ internal sealed class AntonConquestDomainService(
     public bool SupportsDungeon(int dungeonId) => rules.SupportsDungeon(dungeonId);
 
     public bool SupportsSequence(int sequenceKey) => rules.SupportsSequence(sequenceKey);
+
+    // Selection leaves the town area. Only the session's pending intent retains its actual gate.
+    public ValueTask<bool> IsSelectingAsync(SelectedSessionIdentity session, CancellationToken ct) =>
+        entryIntents.Find(session) is { Kind: not DungeonEntryIntentKind.AntonRaid, SelectionOrigin: { } origin }
+            ? rules.IsGateAsync(origin, ct)
+            : ValueTask.FromResult(false);
 
     public async ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct)
     {

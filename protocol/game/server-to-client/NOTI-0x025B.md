@@ -114,4 +114,12 @@ BodyLength = 未知（字段集合已知不完整）
 - `VA 0x00A99027` 调 `VA 0x00A97900` 消费 `routeMask`：逐位测试 `bit i`（覆盖 `[dungeon index check]` 全部条目，不跳过 `[entrance except dungeon]`），置位项写入已完成集（`+0x3c`），由 `VA 0x00A971C0` / `VA 0x02626EAA` 驱动选图槽位的「完成 ✓」徽章；
 - `VA 0x00A97C10` 仅以内存集合（`+0x44`，重登清空）记录本次会话已播解锁动画的最高可进图，不读取 `routeMask` 也不落盘。
 
-**WireCaptured（选角） / CurrentImplementation。** [A21 选角帧清单](../../patterns/data/traces/a21-world-entry-20260823.log#L341) 有一条 9 字节 NOTI `0x025B`。[`ChampionBreakStateMessage`](../../../Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationMessages.cs) 在选角批次编码三个玩家存储字段；`SequentialDungeonInfoSlice` 与 `UsageQuotaProjection` 现已覆盖圆桌、三国以及安徒恩普通（`28`，`routeMask=0`）／觉醒（`41`，低五位依次对应 `243–247`）的按日进度查询、通关推进和跨 `06:00` 在线刷新。选角帧和 A12 的旧全零样本各自只证明对应场景，安徒恩 A21 实机表现待最终确认。
+**WireCaptured（选角） / CurrentImplementation。** [A21 选角帧清单](../../patterns/data/traces/a21-world-entry-20260823.log#L341) 有一条 9 字节 NOTI `0x025B`。[`ChampionBreakStateMessage`](../../../Server/src/Dfo.Server.Protocol/Game/StateSynchronization/StateSynchronizationMessages.cs) 在选角批次编码三个玩家存储字段；`SequentialDungeonInfoSlice` 与 `UsageQuotaProjection` 现已覆盖圆桌、三国以及安徒恩普通（`28`，`routeMask=0`）／觉醒（`41`，低五位依次对应 `243–247`）的按日进度查询、通关推进和选图期间的跨日刷新。选角帧和 A12 的旧全零样本各自只证明对应场景。
+
+## 安徒恩选图与在线刷新
+
+**ClientVerified / Confirmed（旧版 UI 调用链）。** 2026-12-17，Client-68 在赛利亚宾馆空闲时，`0x01162630 → 0x00A98EA0` 的接收链触发本机地下城列表消息，随后快速组队窗口被创建、隐藏并由城镇界面重新显示。匹配状态仍为空闲。证据为工作区 `ClientEvidence/traces/20261217-quick-party-idle/quickparty-source-202443.txt`。**High** 依据序列缓存、两次本机消息和服务端首次分钟扫描时刻推断来源是安徒恩序列 28、41，未捕获对应网络正文。
+
+**CurrentImplementation。** 处理 [CMD 0x000F](../client-to-server/0x000F.md) 时，按各成员离开城镇前保存的入口和 PVF 地下城门配置识别安徒恩普通／觉醒共用入口。排除团本和延迟选图的教学流程，在 [NOTI 0x001B](NOTI-0x001B.md) 前恢复两组进度，按序列先投递非空权限 `0x0005` 再投递 `0x025B`。仍在该选图界面跨过 06:00 时更新一次。城镇、其他入口和离开选图后的定时扫描不投递安徒恩进度。[主动查询](../client-to-server/0x035D.md) 与通关同步独立保留。[真实 PVF 回归测试](../../../Server/tests/Dfo.Server.Application.Tests/World/AntonConquestTests.cs)覆盖发包与日切。
+
+**ClientVerified / Confirmed（2026-12-17，单人）。** 修复后用户确认宾馆不再误弹快速组队窗口，苍穹贵族号选图及普通、暴走两条路线表现符合预期。隔离服记录了入口 `20:2`、任务 `2682` 完成和两组各五张图的通关进度。实机使用临时测试指令跳过战斗，保留选图、入场、结算和手动翻牌。此次未验证正常战斗过程、多人或实机跨日，也未采集完整的双向帧序。
