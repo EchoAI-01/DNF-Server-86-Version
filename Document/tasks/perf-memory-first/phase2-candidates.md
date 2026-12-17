@@ -53,5 +53,4 @@
 
 ## 五、工程收尾
 
-- 精简 `Tool/ThroughputLab`：删掉只对归档提交 `d9aac9c` 有效的服务端补丁栈、分区路径、`checks/`、`worldbench/` 与旧计划，只留 `--build` 与 `upstream.py`；订阅策略表按当前注册刷新。
-- `perf/single-db` 基于 `9ec6b3a`，提 PR 前变基到最新主干，并按项目流程完成用户测试（当前主干实际使用的数据库）、Codex 审核闭环与 CI。
+- 精简 `Tool/ThroughputLab`：删掉只对归档提交 `d9aac9c` 有效的服务端补丁栈、分区路径、`checks/`、`worldbench/` 与旧计划，只留 `--build` 与 `upstream.py`；`matrix.py`、`portfolio.py`、`report.py`、`chart.py`、`gather.py` 与测试里的对应字段一并删去；订阅策略表按当前注册刷新。

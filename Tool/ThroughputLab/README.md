@@ -73,8 +73,8 @@ lab=$PWD/Tool/ThroughputLab
 
 普通图、组队、塔、任务、摆摊在最后 8 秒不再开新一轮。塔和任务最多六轮。走动在最后 150 毫秒停止提出新需求。将速度调到两倍时，计划间距、初始错峰和击杀间距减半，交互脚本内部的某些等待仍有固定时长。[目标生成器](harness/targets/Program.cs) 独立重建计划，逐个比对真实事件的角色、轮次和计划开始时刻。
 
-## 实验分支遗留（待精简）
+## 实验分支遗留
 
-本目录整体迁自已废弃的吞吐实验分支，以下内容只对归档提交 `d9aac9c`（`replay.py` 的 `SERVER`）有效，当前测量链路不用：`overlays/` 中除 `Client`、`Tempo`、`StopClient` 外的服务端补丁，`replay.py` 的 `STACKS`、`OPTIONS` 与 `--test`、`--restart`，`checks/` 与 `checks_report.py`，`harness/worldbench/` 与 `harness/restart-test.py`，`plans/*.json`，以及分区整合草案 [DesignDraft.md](DesignDraft.md)。这些实验的结论与数据见 `Document/tasks/perf-memory-first/rejected-approaches.md`。提交主干前精简掉，只留 `--build` 与 `upstream.py` 路径。
+本目录整体迁自已废弃的吞吐实验分支，以下内容只对归档提交 `d9aac9c`（`replay.py` 的 `SERVER`）有效，当前测量链路不用：`overlays/` 中除 `Client`、`Tempo`、`StopClient` 外的服务端补丁，`replay.py` 的 `STACKS`、`OPTIONS` 与 `--test`、`--restart`，`checks/` 与 `checks_report.py`，`harness/worldbench/` 与 `harness/restart-test.py`，`plans/*.json`，以及分区整合草案 [DesignDraft.md](DesignDraft.md)。这些实验的结论与数据见 `Document/tasks/perf-memory-first/rejected-approaches.md`。这些路径与审计链路（`matrix.py`、`portfolio.py`、`report.py`、`chart.py`、`gather.py`）共用字段，暂整体保留；精简列为第二阶段工程项，见 [phase2-candidates.md](../../Document/tasks/perf-memory-first/phase2-candidates.md) 第五节。
 
 JP86-Benchmark 衍生代码的授权见 [Benchmark-LICENSE](Benchmark-LICENSE)。
