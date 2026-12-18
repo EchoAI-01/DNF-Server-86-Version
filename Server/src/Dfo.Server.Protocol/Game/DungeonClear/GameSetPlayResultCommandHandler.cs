@@ -273,6 +273,16 @@ internal sealed partial class GameSetPlayResultCommandHandler(
                     run.KillExperience, award.Breakdown, settled.Cards.BlackDiamond, hellInterest, DedicatedCardPanel: isSao,
                     AncientGateInterest: ancientGateInterest));
 
+            if (!run.Layout.IsPractice
+                && run.Layout.Purpose.Kind == DungeonRunPurposeKind.Ordinary
+                && run.Layout.Mode.Capabilities.AllowsOrdinaryRechallenge
+                && run.Layout.LinkedNextDungeonId is { } linkedNextDungeonId)
+            {
+                frames.Add(new LinkedDungeonInfoNotification(
+                    linkedNextDungeonId,
+                    Math.Min((byte)run.Difficulty, (byte)DungeonDifficulty.Tier4)));
+            }
+
             if (isSao)
             {
                 var members = attempt.MemberCards

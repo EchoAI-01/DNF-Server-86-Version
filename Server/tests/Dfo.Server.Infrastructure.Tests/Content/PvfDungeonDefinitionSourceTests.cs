@@ -382,4 +382,26 @@ public sealed class PvfDungeonDefinitionSourceTests
 
         Assert.Same(first, second);
     }
+
+    [SkippableFact]
+    public async Task Map_specification_preserves_duplicate_weighted_entries_for_timebreak_and_frostcave()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateProvider();
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
+
+        var timeBreak = (await source.GetAsync(2007, CancellationToken.None))!;
+        Assert.Equal(
+            [17145, 17148, 17145, 17148, 17139, 17144, 17145, 17148],
+            timeBreak.Mazes[0].Cells[new MazeCell(9, 0)].BossMapCandidates);
+
+        var timeBreakCircle = (await source.GetAsync(8003, CancellationToken.None))!;
+        var circleBossCandidates = timeBreakCircle.Mazes[0].Cells[new MazeCell(9, 0)].BossMapCandidates;
+        Assert.Equal(8, circleBossCandidates.Count);
+        Assert.Equal([3, 3, 1, 1], circleBossCandidates.GroupBy(id => id).Select(g => g.Count()).OrderByDescending(c => c).ToArray());
+
+        var frostCave = (await source.GetAsync(2013, CancellationToken.None))!;
+        Assert.Contains(frostCave.Mazes[0].Cells.Values,
+            cell => cell.MapCandidates.Count > cell.MapCandidates.Distinct().Count());
+    }
 }

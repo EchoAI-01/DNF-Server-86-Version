@@ -160,6 +160,110 @@ public sealed class DungeonStructureSelectionTests
     public void Entrance_is_the_side_of_the_destination_cell(int dx, int dy, DungeonPathDirection entrance) =>
         Assert.Equal(entrance, DungeonLayout.EntranceFrom(new(1, 1), new((byte)(1 + dx), (byte)(1 + dy))));
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task Explicit_weighted_boss_candidates_draw_all_maps_according_to_declared_weights()
+    {
+        int[] weighted = [17145, 17148, 17145, 17148, 17139, 17144, 17145, 17148];
+        var layout = Layout(new(Horizontal, [], weighted)) with { BossCell = Right };
+        var rules = Rules(new Maps([
+            Map(17145, Horizontal, DungeonPathDirection.Left, DungeonMapKind.Boss),
+            Map(17148, Horizontal, DungeonPathDirection.Left, DungeonMapKind.Boss),
+            Map(17139, Horizontal, DungeonPathDirection.Left, DungeonMapKind.Boss),
+            Map(17144, Horizontal, DungeonPathDirection.Left, DungeonMapKind.Boss),
+        ]));
+
+        var counts = new Dictionary<int, int>();
+        const int samples = 8000;
+        for (var seed = 0; seed < samples; seed++)
+        {
+            var picked = (await rules.SelectMapAsync(layout with { Seed = seed }, Left, Right, default)).MapId!.Value;
+            counts[picked] = counts.GetValueOrDefault(picked) + 1;
+        }
+
+        Assert.Equal(new HashSet<int> { 17145, 17148, 17139, 17144 }, counts.Keys.ToHashSet());
+        Assert.InRange(counts[17145] / (double)samples, 0.34, 0.41);
+        Assert.InRange(counts[17148] / (double)samples, 0.34, 0.41);
+        Assert.InRange(counts[17139] / (double)samples, 0.09, 0.16);
+        Assert.InRange(counts[17144] / (double)samples, 0.09, 0.16);
+        Assert.Equal(
+            await rules.SelectMapAsync(layout with { Seed = 12345 }, Left, Right, default),
+            await rules.SelectMapAsync(layout with { Seed = 12345 }, Left, Right, default));
+    }
+
+    [Fact, Trait("Category", "Unit")]
+    public async Task Choose_linked_next_respects_weights_no_selection_and_unconditional_filter()
+    {
+        var sloteStage1 = new LinkedDungeonDefinition([new(2016, 100, -1)], 0, [], null);
+        for (var seed = 0; seed < 32; seed++)
+            Assert.Equal(2016, DungeonStructureRuleService.ChooseLinkedNext(sloteStage1, seed));
+
+        var circus = new LinkedDungeonDefinition([new(4114, 50, -1)], 50, [], null);
+        var selectedCount = 0;
+        const int samples = 2000;
+        for (var seed = 0; seed < samples; seed++)
+        {
+            var next = DungeonStructureRuleService.ChooseLinkedNext(circus, seed);
+            Assert.True(next is null or 4114);
+            if (next == 4114) selectedCount++;
+        }
+        Assert.InRange(selectedCount / (double)samples, 0.44, 0.56);
+        Assert.Equal(
+            DungeonStructureRuleService.ChooseLinkedNext(circus, 777),
+            DungeonStructureRuleService.ChooseLinkedNext(circus, 777));
+
+        var conditionedOnly = new LinkedDungeonDefinition([new(301, 100, 42)], 0, [], null);
+        Assert.Null(DungeonStructureRuleService.ChooseLinkedNext(conditionedOnly, 0));
+
+        var ordinaryMaze = new MazeDefinition(0, 2, 1,
+            new Dictionary<MazeCell, DungeonCellDefinition>
+            {
+                [Left] = new(Horizontal, [10], []),
+                [Right] = new(Horizontal, [], [11]),
+            },
+            [Left], [Right]);
+        var questMaze = new MazeDefinition(1, 2, 1,
+            new Dictionary<MazeCell, DungeonCellDefinition>
+            {
+                [Left] = new(Horizontal, [10], []),
+                [Right] = new(Horizontal, [], [11]),
+            },
+            [Left], [Right],
+            QuestConnection: new(DungeonQuestConnectionState.Active, 9001, -1));
+        var definition = new DungeonDefinition(2016, "dungeon/slote2.dgn", 0, true, [ordinaryMaze, questMaze])
+        {
+            LinkedDungeon = new([new(2008, 100, -1)], 0, [2014], null),
+        };
+        var rules = new DungeonStructureRuleService(new SingleDefinition(definition),
+            new Maps([
+                Map(10, Horizontal, DungeonPathDirection.All, dungeonId: 2016),
+                Map(11, Horizontal, DungeonPathDirection.Left, DungeonMapKind.Boss, dungeonId: 2016),
+            ]),
+            TestRequired.NoQuests);
+
+        var continued = await rules.ResolveAsync(2016,
+            new(Dfo.Server.Data.World.DungeonDifficulty.Adventure, [9001], [],
+                DungeonEntryIntent.LinkedContinuation(2016, 2014, Dfo.Server.Data.World.DungeonDifficulty.Adventure)),
+            7, default);
+        Assert.NotNull(continued);
+        Assert.Equal(0, continued.MazeIndex);
+        Assert.Equal(DungeonRunPurpose.Ordinary, continued.Purpose);
+        Assert.Equal(2008, continued.LinkedNextDungeonId);
+
+        var storyRun = await rules.ResolveAsync(2016,
+            new(Dfo.Server.Data.World.DungeonDifficulty.Adventure, [9001], [],
+                DungeonEntryIntent.Directed(2016)),
+            7, default);
+        Assert.NotNull(storyRun);
+        Assert.Equal(1, storyRun.MazeIndex);
+        Assert.Null(storyRun.LinkedNextDungeonId);
+    }
+
+    private sealed class SingleDefinition(DungeonDefinition definition) : IDungeonDefinitionSource
+    {
+        public ValueTask<DungeonDefinition?> GetAsync(int dungeonId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<DungeonDefinition?>(dungeonId == definition.DungeonId ? definition : null);
+    }
+
     private static DungeonLayout Layout(DungeonCellDefinition right) => new(1, 0, 2, 1, Left,
         new(9, 9), 1, 42, new Dictionary<MazeCell, DungeonCellDefinition>
         { [Left] = new(Horizontal, [1], []), [Right] = right });

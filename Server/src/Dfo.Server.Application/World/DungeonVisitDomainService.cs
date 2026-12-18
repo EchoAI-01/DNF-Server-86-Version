@@ -74,7 +74,9 @@ internal sealed class DungeonVisitDomainService(
             return DungeonEntryAttempt.Refused(DungeonEntryFailure.DungeonNotFound);
         var options = new DungeonAdmissionOptions
         {
-            EnforceOrdinaryOpening = facts.Intent.Kind is DungeonEntryIntentKind.Interactive or DungeonEntryIntentKind.OrdinaryRechallenge,
+            EnforceOrdinaryOpening = facts.Intent.Kind is DungeonEntryIntentKind.Interactive
+                or DungeonEntryIntentKind.OrdinaryRechallenge
+                or DungeonEntryIntentKind.LinkedContinuation,
         };
         return await admission.ExecuteAsync(new(dungeonId, facts, 0, 0, participants), options, async (receipt, ct) =>
         {

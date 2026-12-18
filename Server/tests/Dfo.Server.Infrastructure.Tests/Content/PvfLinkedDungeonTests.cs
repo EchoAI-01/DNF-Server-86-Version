@@ -105,6 +105,34 @@ public sealed class PvfLinkedDungeonTests
         Assert.Null(theatre.LinkedDungeon.ClearObject);
     }
 
+    [SkippableFact]
+    public async Task Slote_power_station_chain_and_admission_predecessors_are_preserved()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateProvider();
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
+
+        var stage1 = (await source.GetAsync(2014, default))!;
+        var stage2 = (await source.GetAsync(2016, default))!;
+        var stage3 = (await source.GetAsync(2008, default))!;
+
+        var stage1Next = Assert.Single(stage1.LinkedDungeon!.Next);
+        Assert.Equal(new(2016, 100, -1), stage1Next);
+        Assert.Empty(stage1.LinkedDungeon.PreviousDungeonIds);
+
+        Assert.Equal(new[] { 2014 }, stage2.LinkedDungeon!.PreviousDungeonIds);
+        var stage2Next = Assert.Single(stage2.LinkedDungeon.Next);
+        Assert.Equal(new(2008, 100, -1), stage2Next);
+
+        Assert.Equal(new[] { 2016 }, stage3.LinkedDungeon!.PreviousDungeonIds);
+        Assert.Empty(stage3.LinkedDungeon.Next);
+
+        Assert.Empty((await source.GetAdmissionAsync(2014, default))!.LinkedPreviousDungeonIds);
+        Assert.Equal(new[] { 2014 }, (await source.GetAdmissionAsync(2016, default))!.LinkedPreviousDungeonIds);
+        Assert.Equal(new[] { 2016 }, (await source.GetAdmissionAsync(2008, default))!.LinkedPreviousDungeonIds);
+        Assert.Equal(new[] { 4103 }, (await source.GetAdmissionAsync(4114, default))!.LinkedPreviousDungeonIds);
+    }
+
     private static Dfo.Server.Abstractions.Content.LinkedDungeonDefinition? Parse(params PvfSection[] sections) =>
         PvfLinkedDungeonParser.Parse(sections, "dungeon/test.dgn");
     private static PvfSection Section(string name, params int[] values) =>

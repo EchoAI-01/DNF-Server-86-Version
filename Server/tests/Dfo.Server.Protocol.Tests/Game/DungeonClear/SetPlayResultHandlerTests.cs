@@ -41,6 +41,25 @@ public sealed class SetPlayResultHandlerTests
     private const int ClearBase = 552;
     private const int RankBonus = 66;
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task Ordinary_clear_with_linked_next_emits_linked_dungeon_info_after_reward_and_omits_in_practice()
+    {
+        var linkedSent = await Settle(run: new OneRun(DungeonRunPurpose.Ordinary, linkedNextDungeonId: 2016, difficulty: DungeonDifficulty.Adventure));
+        var rewardIndex = linkedSent.ToList().FindIndex(frame => frame is ClearDungeonRewardNotification);
+        var linkedIndex = linkedSent.ToList().FindIndex(frame => frame is LinkedDungeonInfoNotification);
+        Assert.True(rewardIndex >= 0);
+        Assert.Equal(rewardIndex + 1, linkedIndex);
+        var notice = Assert.IsType<LinkedDungeonInfoNotification>(linkedSent[linkedIndex]);
+        Assert.Equal(2016, notice.NextDungeonId);
+        Assert.Equal(1u, notice.Difficulty);
+
+        var practiceSent = await Settle(run: new OneRun(DungeonRunPurpose.Ordinary, linkedNextDungeonId: 2016, isPractice: true));
+        Assert.DoesNotContain(practiceSent, frame => frame is LinkedDungeonInfoNotification);
+
+        var plainSent = await Settle(run: new OneRun(DungeonRunPurpose.Ordinary, linkedNextDungeonId: null));
+        Assert.DoesNotContain(plainSent, frame => frame is LinkedDungeonInfoNotification);
+    }
+
     [Fact]
     public async Task Committed_difficulty_change_is_sent_once_and_absent_when_no_change()
     {
@@ -823,7 +842,10 @@ public sealed class SetPlayResultHandlerTests
     private sealed class OneRun(
         DungeonRunPurpose purpose,
         DungeonRunParticipant? leader = null,
-        bool includeOnlyLeader = false) : DungeonRunServiceStub
+        bool includeOnlyLeader = false,
+        int? linkedNextDungeonId = null,
+        bool isPractice = false,
+        DungeonDifficulty difficulty = DungeonDifficulty.Normal) : DungeonRunServiceStub
     {
         public bool FailPublication { get; init; }
         public bool CancelPublication { get; init; }
@@ -881,7 +903,11 @@ public sealed class SetPlayResultHandlerTests
             Cells: new Dictionary<MazeCell, DungeonCellDefinition> { [new MazeCell(0, 0)] = DungeonCellDefinition.Fixed(1)},
             BasisLevel: 5,
             ExperienceWeight: 1.45,
-            Purpose: purpose);
+            Purpose: purpose)
+        {
+            LinkedNextDungeonId = linkedNextDungeonId,
+            IsPractice = isPractice,
+        };
 
         public override DungeonRunState? Find(CharacterId characterId) => new(
             this._layout,
@@ -889,6 +915,7 @@ public sealed class SetPlayResultHandlerTests
             CurrentRoomMapId: 1,
             VisitedCells: new HashSet<MazeCell>(),
             StartedAt: DateTimeOffset.UnixEpoch,
+            Difficulty: difficulty,
             Participant: leader is null
                 ? null
                 : new DungeonRunParticipant(

@@ -113,6 +113,14 @@ internal sealed record ClearDungeonRewardNotification(
 }
 
 /// <summary>
+/// NOTI 0x0282 <c>LINKED_DUNGEON_INFO</c>: the continuation dungeon offered on the result screen.
+/// </summary>
+internal sealed record LinkedDungeonInfoNotification(int NextDungeonId, uint Difficulty) : IGameNotiMessage
+{
+    public ServerMessageType MessageType => ServerMessageType.GameLinkedDungeonInfo;
+}
+
+/// <summary>
 /// CMD 0x002A <c>GIVEUP_GAME</c>: the character leaving the dungeon.
 /// </summary>
 /// <remarks>
@@ -173,6 +181,14 @@ internal static class DungeonClearPayloadCodec
     {
         var body = new byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(body, npcId);
+        return body;
+    }
+
+    public static byte[] EncodeLinkedDungeonInfo(int nextDungeonId, uint difficulty)
+    {
+        var body = new byte[sizeof(int) + sizeof(uint)];
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(0, sizeof(int)), nextDungeonId);
+        BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(sizeof(int), sizeof(uint)), difficulty);
         return body;
     }
 
@@ -622,6 +638,14 @@ internal sealed class ClearDungeonRewardEncoder
                 message.PaidFlipCost,
                 message.PartyCards, message.KillExperience, message.Experience, message.BlackDiamond, message.HellInterest,
                 message.DedicatedCardPanel, message.AncientGateInterest));
+}
+
+internal sealed class LinkedDungeonInfoEncoder : GameNotiMessageEncoder<LinkedDungeonInfoNotification>
+{
+    protected override IReadOnlyList<GameMessagePayload> EncodePayloads(LinkedDungeonInfoNotification message) =>
+        OnePayload(
+            GameProtocol.LinkedDungeonInfoNotificationType,
+            DungeonClearPayloadCodec.EncodeLinkedDungeonInfo(message.NextDungeonId, message.Difficulty));
 }
 
 /// <summary>

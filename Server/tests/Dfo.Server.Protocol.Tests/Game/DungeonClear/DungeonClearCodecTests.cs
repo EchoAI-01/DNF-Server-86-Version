@@ -184,6 +184,25 @@ public sealed class DungeonClearCodecTests
             DungeonClearPayloadCodec.EncodeSecretShopNpc(GameProtocol.SecretShopNpcId));
     }
 
+    [Fact]
+    public void Linked_dungeon_info_encodes_next_id_and_difficulty_as_eight_little_endian_bytes()
+    {
+        var encoder = new LinkedDungeonInfoEncoder();
+        var circusBody = DungeonClearPayloadCodec.EncodeLinkedDungeonInfo(4114, 0);
+        Assert.Equal([0x12, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], circusBody);
+        var circusFrame = Assert.Single(encoder.Encode(new LinkedDungeonInfoNotification(4114, 0)));
+        Assert.Equal(0x00, circusFrame[0]);
+        Assert.Equal(GameProtocol.LinkedDungeonInfoNotificationType, BinaryPrimitives.ReadUInt16LittleEndian(circusFrame.AsSpan(1, 2)));
+        Assert.Equal(circusBody, circusFrame[15..]);
+
+        var sloteBody = DungeonClearPayloadCodec.EncodeLinkedDungeonInfo(2016, 1);
+        Assert.Equal([0xE0, 0x07, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00], sloteBody);
+        var sloteFrame = Assert.Single(encoder.Encode(new LinkedDungeonInfoNotification(2016, 1)));
+        Assert.Equal(0x00, sloteFrame[0]);
+        Assert.Equal(GameProtocol.LinkedDungeonInfoNotificationType, BinaryPrimitives.ReadUInt16LittleEndian(sloteFrame.AsSpan(1, 2)));
+        Assert.Equal(sloteBody, sloteFrame[15..]);
+    }
+
     /// <remarks>
     /// The captured body, fifty-three bytes, of which the reference server reads exactly one. Its
     /// own answer echoed 0x5A back at offset six of PLAY_RESULT, which is what makes offset ten

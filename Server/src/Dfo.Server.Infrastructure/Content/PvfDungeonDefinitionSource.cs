@@ -523,11 +523,12 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
                     var cell = new MazeCell((byte)values[firstOperand].Value, (byte)values[firstOperand + 1].Value);
                     var declarations = string.Equals(kind, BossRoomKeyword, StringComparison.OrdinalIgnoreCase)
                         ? draft.BossMaps : draft.Maps;
-                    // Multiple declarations at one coordinate append resource candidates. They
-                    // remain scoped to this maze and kind, including across repeated sections.
+                    // Multiple declarations at one coordinate append resource candidates. Duplicate
+                    // map IDs encode relative selection weights in PVF (e.g. TimeBreak 2007/8003
+                    // boss pool 3:3:1:1 and FrostCave 2013/8009 room pools) and must be preserved.
                     var existing = declarations.GetValueOrDefault(cell) ?? [];
                     declarations[cell] = Array.AsReadOnly(existing.Concat(values.Skip(firstOperand + 2)
-                        .Take(offset - firstOperand - 2).Select(value => value.Value)).Distinct().ToArray());
+                        .Take(offset - firstOperand - 2).Select(value => value.Value)).ToArray());
                 }
             }
 
@@ -550,10 +551,14 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         if (dungeonId is 2006 or 8002 && mazes.Count == 1)
             mazes[0] = mazes[0] with { SeaChase = PvfSeaChaseDefinition.Read(archive, document, mazes[0]) };
         var supportedDifficulties = designatedDifficulties ?? difficultyLevels ?? (fixedDifficulty is >= 0 ? [(byte)fixedDifficulty.Value] : []);
+        var linkedDungeon = PvfLinkedDungeonParser.Parse(document.Sections, archivePath);
         if (mazes.Count == 0)
         {
             admission = new(dungeonId, archivePath, minimumLevel, consumesFatigue, supportedDifficulties,
-                hasStoryMode, requiredItems, eventRequiredItems, prohibitsPractice, partyLimit);
+                hasStoryMode, requiredItems, eventRequiredItems, prohibitsPractice, partyLimit)
+            {
+                LinkedPreviousDungeonIds = linkedDungeon?.PreviousDungeonIds ?? [],
+            };
             return null;
         }
 
@@ -564,7 +569,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         { RecommendedLevels = document.Read(PvfField.Int32List("[recommended level]", optional: true)) ?? [], RequiredItems = requiredItems,
             EventRequiredItems = eventRequiredItems, IsSpiciesDungeon = isSpicies, PartyLimit = partyLimit, ProhibitsPractice = prohibitsPractice,
             HasStoryMode = hasStoryMode, StoryModeQuestIds = storyModeQuestIds.Distinct().Order().ToArray(), NoGiveupPenalty = noGiveupPenalty, NamedMonsterCodes = namedMonsterCodes.ToImmutable(),
-            LinkedDungeon = PvfLinkedDungeonParser.Parse(document.Sections, archivePath), EntryOnlyFatigue = entryOnlyFatigue,
+            LinkedDungeon = linkedDungeon, EntryOnlyFatigue = entryOnlyFatigue,
             GiantDragonClearCards = giantDragonCards,
             ChampionRates = championRates, IgnoresDefaultClear = ignoresDefaultClear,
             BossRoomEntrance = bossRoomEntrance };

@@ -69,6 +69,48 @@ public sealed class LeaveDungeonTests
         });
     }
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task Cleared_ordinary_run_with_linked_next_issues_linked_continuation_on_eplp_option_zero()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var clearedIntents = new Dfo.Server.Application.World.DungeonEntryIntentDomainService(ProtocolAlgorithmFixture.NoSaoFloors.Create());
+            var clearedRun = new OneRun(
+                layoutChange: layout => layout with { LinkedNextDungeonId = 2016 },
+                clearedAt: DateTimeOffset.UnixEpoch,
+                difficulty: DungeonDifficulty.Adventure);
+            await StoryHandler(clearedRun, new RecordingSender(), intents: clearedIntents).HandleAsync(Dispatch(),
+                new EplpCommandRequest(GameMessageMetadata.Empty, 1, 0), default);
+
+            Assert.True(clearedRun.Ended);
+            Assert.Equal(
+                DungeonEntryIntent.LinkedContinuation(2016, 144, DungeonDifficulty.Adventure),
+                clearedIntents.Find(Identity));
+
+            var unclearedIntents = new Dfo.Server.Application.World.DungeonEntryIntentDomainService(ProtocolAlgorithmFixture.NoSaoFloors.Create());
+            await StoryHandler(new OneRun(layoutChange: layout => layout with { LinkedNextDungeonId = 2016 }),
+                new RecordingSender(), intents: unclearedIntents).HandleAsync(Dispatch(),
+                new EplpCommandRequest(GameMessageMetadata.Empty, 1, 0), default);
+            Assert.Equal(DungeonEntryIntent.OrdinaryRechallenge(144), unclearedIntents.Find(Identity));
+
+            var practiceIntents = new Dfo.Server.Application.World.DungeonEntryIntentDomainService(ProtocolAlgorithmFixture.NoSaoFloors.Create());
+            await StoryHandler(new OneRun(
+                layoutChange: layout => layout with { LinkedNextDungeonId = 2016, IsPractice = true },
+                clearedAt: DateTimeOffset.UnixEpoch),
+                new RecordingSender(), intents: practiceIntents).HandleAsync(Dispatch(),
+                new EplpCommandRequest(GameMessageMetadata.Empty, 1, 0), default);
+            Assert.Equal(DungeonEntryIntent.OrdinaryRechallenge(144), practiceIntents.Find(Identity));
+
+            var returnTownIntents = new Dfo.Server.Application.World.DungeonEntryIntentDomainService(ProtocolAlgorithmFixture.NoSaoFloors.Create());
+            await StoryHandler(new OneRun(
+                layoutChange: layout => layout with { LinkedNextDungeonId = 2016 },
+                clearedAt: DateTimeOffset.UnixEpoch),
+                new RecordingSender(), intents: returnTownIntents).HandleAsync(Dispatch(),
+                new EplpCommandRequest(GameMessageMetadata.Empty, 1, 2), default);
+            Assert.Null(returnTownIntents.Find(Identity));
+        });
+    }
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(1, false)]
@@ -733,7 +775,9 @@ public sealed class LeaveDungeonTests
 
     /// <summary>A run that records whether it was ended, and refuses everything else.</summary>
     private sealed class OneRun(bool hasRun = true, bool isAltar = false, bool story = false,
-        Func<DungeonLayout, DungeonLayout>? layoutChange = null) : DungeonRunServiceStub
+        Func<DungeonLayout, DungeonLayout>? layoutChange = null,
+        DateTimeOffset? clearedAt = null,
+        DungeonDifficulty difficulty = DungeonDifficulty.Normal) : DungeonRunServiceStub
     {
         private static readonly DungeonLayout Layout = new(
             144, 0, 1, 1,
@@ -770,10 +814,14 @@ public sealed class LeaveDungeonTests
                 Layout.StartRoomMapId,
                 new HashSet<MazeCell> { Layout.StartCell },
                 DateTimeOffset.UnixEpoch,
+                Difficulty: difficulty,
                 RunId: this.RunId,
                 Participants: isAltar ? [new(Identity.AccountId, Identity.CharacterId, 0, true)] : [],
                 CurrentCellState: DungeonCellSeed.CompleteEmpty(
                     Layout.StartCell, Layout.StartRoomMapId).Snapshot())
+            {
+                ClearedAt = clearedAt,
+            }
             : null;
 
         public DungeonRunState Begin(CharacterId characterId, DungeonLayout layout, DungeonDifficulty difficulty) =>

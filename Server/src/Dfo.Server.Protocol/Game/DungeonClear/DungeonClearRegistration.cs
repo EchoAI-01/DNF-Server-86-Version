@@ -18,6 +18,7 @@ internal static class DungeonClearRegistration
         services.AddGameNotiMessageEncoder<SecretShopNpcNotification, SecretShopNpcEncoder>();
         services.AddGameNotiMessageEncoder<PlayResultNotification, PlayResultEncoder>();
         services.AddGameNotiMessageEncoder<ClearDungeonRewardNotification, ClearDungeonRewardEncoder>();
+        services.AddGameNotiMessageEncoder<LinkedDungeonInfoNotification, LinkedDungeonInfoEncoder>();
         services.AddGameCmdMessageDecoder<SetPlayResultDecoder>(ClientMessageType.GameSetPlayResult);
         services.AddGameCmdMessageDecoder<BossDieCheckDecoder>(ClientMessageType.GameBossDieCheck);
         services.AddGameCmdMessageDecoder<ScoreScrollStateDecoder>(ClientMessageType.GameScoreScrollState);

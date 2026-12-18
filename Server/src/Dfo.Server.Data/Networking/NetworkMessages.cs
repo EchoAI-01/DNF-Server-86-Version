@@ -1122,6 +1122,7 @@ public enum ServerMessageType
     GameSaoClearReward = 0x0000_03EA,
     GamePlayResult = 0x0000_0022,
     GameClearDungeonReward = 0x0000_0023,
+    GameLinkedDungeonInfo = 0x0000_0282,
     GameScoreScrollState = 0x0001_0045,
     GameEplpCommand = 0x0001_0048,
     GameGiveUpGame = 0x0001_002A,
