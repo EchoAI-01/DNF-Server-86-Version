@@ -34,7 +34,7 @@
 | `arch.ops-and-release-pointers` | [构建、测试、运维与工作区发布索引](architecture/ops-and-release-pointers.md) | `active` | `Server/src/Dfo.Server.Host`, `Server/src/Dfo.Server.HttpApi`, `Server/src/Dfo.Server.GmWeb` 等 6 项 | 2026-12-13 |
 | `arch.performance-measurement` | [性能测量规范与上游对照](architecture/performance-measurement.md) | `active` | `Tool/ThroughputLab` | 2026-12-17 |
 | `arch.pvf-and-gm-tooling` | [PVF 内容索引、定时任务与 GM/玩家工具链](architecture/pvf-and-gm-tooling.md) | `active` | `Server/src/Dfo.Pvf/PvfListIndex.cs`, `Server/src/Dfo.Server.Infrastructure/Content/PvfItemPathView.cs`, `Server/src/Dfo.Server.Infrastructure/Content/PvfEntryLifecycleContentSource.cs` 等 13 项 | 2026-12-13 |
-| `arch.runtime-and-clock` | [宿主运行时、执行器、时钟与周期规范](architecture/runtime-and-clock.md) | `active` | `Server/src/Dfo.Server.Host`, `Server/src/Dfo.Server.GameServer`, `Server/src/Dfo.Server.Application/Execution` 等 22 项 | 2026-12-17 |
+| `arch.runtime-and-clock` | [宿主运行时、执行器、时钟与周期规范](architecture/runtime-and-clock.md) | `active` | `Server/src/Dfo.Server.Host`, `Server/src/Dfo.Server.GameServer`, `Server/src/Dfo.Server.Application/Execution` 等 22 项 | 2026-12-18 |
 
 ## 业务领域
 

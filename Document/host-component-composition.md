@@ -42,7 +42,7 @@ GameServer 装配已有网络/协议模块，不复制其源码，也不注册�
 3. 启动 TCP/UDP、HTTP 监听。整个 Host 发出 ApplicationStarted 后，HTTP 标记 ready，游戏在网络启用条件下报告 ready。
 4. ApplicationStopping 立即撤销 ready，再由宿主统一停止各监听器与释放服务。
 
-PVF 缺失允许启动、具体内容请求明确失败；存在但损坏的 PVF 或预热失败会使启动失败，不能提前接受游戏或 HTTP 请求。异步预热传递取消令牌，现有同步表初始化保持原接口。
+PVF 缺失允许启动。必需的初始化或校验失败会中止启动，可选预热的单项失败会告警并继续，启动取消向上传递。开关、执行顺序和覆盖检查见[PVF 初始化与预热](../knowledge/architecture/runtime-and-clock.md#pvf-初始化与预热)。
 
 ## 构建与发布
 
