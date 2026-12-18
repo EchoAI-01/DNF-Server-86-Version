@@ -1,11 +1,14 @@
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Application.Commands;
+using Dfo.Server.Application.Tests.Support;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.Inventory;
 using System.Buffers.Binary;
 using Dfo.Server.Protocol.Game.CeraShopPurchase;
 using Dfo.Server.Protocol.Game.LotteryOpening;
+using Dfo.Server.Protocol.Game.QuestProgress;
 using Dfo.Server.Protocol.Game.StateSynchronization;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,20 +16,25 @@ namespace Dfo.Server.Application.Tests.Inventory;
 
 public sealed class LotteryOpeningTests
 {
-    private sealed class Fixed : ILotteryRuleService
+    private sealed class Fixed(Func<int, OpeningReward>? roll = null) : ILotteryRuleService
     {
         public int Calls;
         public ILotteryDefinitionCache? Cache;
         public void RequireDeclared(int id) => _ = Cache!.GetRequired(id);
         public Action? BeforeRoll;
         public OpeningReward Roll(int id)
-        { Calls++; BeforeRoll?.Invoke(); return new(id switch { 7110 => 20002, 7120 => 10402, 7150 => 31353, _ => throw new InvalidOperationException() }, 1); }
+        {
+            Calls++;
+            BeforeRoll?.Invoke();
+            if (roll is not null) return roll(id);
+            return new(id switch { 7110 => 20002, 7120 => 10402, 7150 => 31353, _ => throw new InvalidOperationException() }, 1);
+        }
         public System.Collections.Immutable.ImmutableArray<OpeningRoomRequirement> RoomBeforeDrawing(bool quickBarFull, int potCount) =>
             new Dfo.Server.Application.Inventory.LotteryRuleService(Cache!, new Dfo.Server.Application.Inventory.LotteryRandomSource()).RoomBeforeDrawing(quickBarFull, potCount);
     }
-    private static CeraShopFixture Fixture(Fixed? selector = null, Action<IServiceCollection>? configure = null)
+    private static CeraShopFixture Fixture(Fixed? selector = null, Action<IServiceCollection>? configure = null, bool questProtocol = false)
     {
-        var shop = new CeraShopFixture(useArchive: true,
+        var shop = new CeraShopFixture(questProtocol: questProtocol, useArchive: true,
             configure: s => { var fixedRules = selector ?? new Fixed(); s.AddSingleton<ILotteryRuleService>(p => { fixedRules.Cache = p.GetRequiredService<ILotteryDefinitionCache>(); return fixedRules; }); configure?.Invoke(s); });
         shop.Host.Services.GetRequiredService<ILotteryDefinitionCache>().InitializeAsync().GetAwaiter().GetResult();
         return shop;
@@ -35,8 +43,8 @@ public sealed class LotteryOpeningTests
     private static Task<LotteryOpeningResult> Command(CeraShopFixture shop, ushort mode = 0, int slot = 65) =>
         OpeningDomainTestDriver.Lottery(shop.Host, shop.Host.Session, slot, mode);
 
-    private static ValueTask Network(CeraShopFixture shop, ushort sequence, ushort mode = 0) =>
-        EffectRequestTransport.Send(shop.Host, new LotteryOpeningRequest(new(1, 0x001B, 0, sequence), mode, 65));
+    private static ValueTask Network(CeraShopFixture shop, ushort sequence, ushort mode = 0, short slot = 65) =>
+        EffectRequestTransport.Send(shop.Host, new LotteryOpeningRequest(new(1, 0x001B, 0, sequence), mode, slot));
 
     [Dfo.Server.Testing.PvfTheory]
     [InlineData(7110, 20002)]
@@ -424,6 +432,156 @@ public sealed class LotteryOpeningTests
         shop.Host.Sql("DROP TRIGGER reject_total");
         await Command(shop, mode: 1);
         Assert.Equal(1, Used(shop)); Assert.Equal(1, TotalUsed(shop));
+    }
+
+    [Dfo.Server.Testing.PvfTheory]
+    [InlineData(1111, BusinessInventorySpace.QuickSlot, 3)]
+    [InlineData(1117, BusinessInventorySpace.QuickSlot, 3)]
+    [InlineData(10100157, BusinessInventorySpace.Quest, 177)]
+    public async Task Siran_bag_grants_each_stackable_candidate_and_encodes_a21_success_frame(
+        int rewardId, BusinessInventorySpace expectedSpace, short expectedWireSlot)
+    {
+        var selector = new Fixed(id => id == 10100158 ? new OpeningReward(rewardId, 1) : throw new InvalidOperationException());
+        using var shop = Fixture(selector);
+        await shop.Host.Seed(94, 10100158, 1);
+
+        await Network(shop, 21390, mode: 0, slot: 94);
+
+        var response = Assert.Single(shop.Host.Sender.Messages.OfType<LotteryOpeningResponse>());
+        var result = Assert.IsType<LotteryOpeningResult>(response.Result);
+        var reward = Assert.Single(result.Receipt.Rewards);
+        Assert.Equal(rewardId, reward.ItemId);
+        Assert.Equal(1, reward.Count);
+        Assert.Equal(expectedSpace, reward.Slot!.Value.Space);
+        Assert.Equal(0, shop.Host.Count(10100158));
+        Assert.Equal(1, shop.Host.Count(rewardId));
+
+        var frame = shop.Encode(response);
+        Assert.Equal(77, frame.Length); // 15-byte header + 62-byte A21 success body.
+        Assert.Equal((byte)1, frame[15]);
+        Assert.Equal((short)94, BinaryPrimitives.ReadInt16LittleEndian(frame.AsSpan(16)));
+        Assert.Equal(expectedWireSlot, BinaryPrimitives.ReadInt16LittleEndian(frame.AsSpan(18)));
+        Assert.Equal(rewardId, BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(20)));
+        Assert.Equal(1, BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(24)));
+
+        // Duplicate sequence replays without rolling or granting again.
+        await Network(shop, 21390, mode: 0, slot: 94);
+        Assert.Equal(1, selector.Calls);
+        Assert.Equal(0, shop.Host.Count(10100158));
+        Assert.Equal(1, shop.Host.Count(rewardId));
+    }
+
+    [Dfo.Server.Testing.PvfFact]
+    public async Task Siran_bag_stacks_onto_existing_consumable_with_delta_in_ack_and_total_in_inventory()
+    {
+        var selector = new Fixed(id => id == 10100158 ? new OpeningReward(1111, 1) : throw new InvalidOperationException());
+        using var shop = Fixture(selector);
+        await shop.Host.Seed(3, 1111, 5);
+        await shop.Host.Seed(94, 10100158, 1);
+
+        await Network(shop, 21391, mode: 0, slot: 94);
+
+        var response = Assert.Single(shop.Host.Sender.Messages.OfType<LotteryOpeningResponse>());
+        var result = Assert.IsType<LotteryOpeningResult>(response.Result);
+        Assert.Equal(0, shop.Host.Count(10100158));
+        Assert.Equal(6, shop.Host.Count(1111));
+        var update = Assert.Single(result.Receipt.Updates, x => x.Slot == new BusinessSlot(BusinessInventorySpace.QuickSlot, 0));
+        Assert.Equal(6, update.Core.Count);
+        var frame = shop.Encode(response);
+        Assert.Equal((short)3, BinaryPrimitives.ReadInt16LittleEndian(frame.AsSpan(18)));
+        Assert.Equal(1111, BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(20)));
+        Assert.Equal(1, BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(24)));
+    }
+
+    [Dfo.Server.Testing.PvfTheory]
+    [InlineData(1111)]
+    [InlineData(1117)]
+    [InlineData(10100157)]
+    public async Task Siran_bag_quest_2404_accept_open_trigger_and_finish_succeeds(int rewardId)
+    {
+        var selector = new Fixed(id => id == 10100158 ? new OpeningReward(rewardId, 1) : throw new InvalidOperationException());
+        using var shop = Fixture(selector, questProtocol: true);
+        shop.Host.SetLevel(71);
+        shop.Host.Sql("INSERT INTO character_invisible_flags(character_id,slot_index,flag_value) VALUES(1,2403,1);");
+        var quests = new QuestTestCommands(shop.Host);
+
+        var accepted = await quests.SendAsync(new QuestAcceptTestInput(shop.Host.Session.AccountId, shop.Host.Session.CharacterId, 2404));
+        Assert.True(accepted.Accepted);
+        Assert.Equal(1u, accepted.InitialTrigger);
+        Assert.Equal(1, shop.Host.Count(10100158));
+
+        var bagSlot = checked((short)shop.Host.Scalar("SELECT slot_index FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND id=10100158"));
+        await Network(shop, 21392, mode: 0, slot: bagSlot);
+        Assert.Equal(0, shop.Host.Count(10100158));
+        Assert.Equal(1, shop.Host.Count(rewardId));
+
+        // A21 VA 0x0113F7FB -> 0x00E75B80(9, sourceItem) reports use-item progress via 0x0021 on 0x001B success.
+        var triggerMeta = new GameMessageMetadata(1, 0x0021, 0, 21393) { SequenceIsFresh = true };
+        var triggerOutcome = await shop.Host.Services.GetRequiredService<ICommandBus>().SendAsync(
+            new GameSetQuestTriggerCommand(new(shop.Host.Connection), new SetQuestTriggerRequest(triggerMeta, 2404, 0, false)));
+        Assert.Equal(QuestAdvanceVerdict.Advanced, triggerOutcome.Verdict);
+        Assert.Equal(0u, triggerOutcome.TriggerValue);
+
+        var finished = await quests.SendAsync(new QuestFinishTestInput(shop.Host.Session.AccountId, shop.Host.Session.CharacterId, 2404, ushort.MaxValue, 1,
+            checked((uint)shop.Host.Clock.GetUtcNow().ToUnixTimeSeconds())));
+        Assert.True(finished.Finished);
+    }
+
+    [Dfo.Server.Testing.PvfFact]
+    public async Task Siran_bag_failure_preserves_bag_and_blocks_quest_2404_completion()
+    {
+        var selector = new Fixed(id => id == 10100158 ? new OpeningReward(10100157, 1) : throw new InvalidOperationException());
+        using var shop = Fixture(selector, questProtocol: true);
+        shop.Host.SetLevel(71);
+        shop.Host.Sql("INSERT INTO character_invisible_flags(character_id,slot_index,flag_value) VALUES(1,2403,1);");
+        var quests = new QuestTestCommands(shop.Host);
+
+        var accepted = await quests.SendAsync(new QuestAcceptTestInput(shop.Host.Session.AccountId, shop.Host.Session.CharacterId, 2404));
+        Assert.True(accepted.Accepted);
+        var bagSlot = shop.Host.Scalar("SELECT slot_index FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND id=10100158");
+        if (bagSlot < 65)
+        {
+            shop.Host.Sql($"UPDATE item_slots SET slot_index=94 WHERE owner_scope='character' AND owner_id=1 AND list_type=0 AND slot_index={bagSlot};");
+            bagSlot = 94;
+        }
+        // Fill quick bar and every quest slot so 10100157 cannot be delivered.
+        for (var s = 3; s <= 8; s++) await shop.Host.Seed(s, 1111, 1);
+        for (var s = 177; s <= 232; s++) await shop.Host.Seed(s, 2680739, 1);
+
+        await Network(shop, 21394, mode: 0, slot: checked((short)bagSlot));
+        var response = Assert.Single(shop.Host.Sender.Messages.OfType<LotteryOpeningResponse>());
+        Assert.Null(response.Result);
+        Assert.Equal((byte)0x7E, response.Error);
+        Assert.Equal(1, shop.Host.Count(10100158));
+        Assert.Equal(0, shop.Host.Count(10100157));
+
+        var finished = await quests.SendAsync(new QuestFinishTestInput(shop.Host.Session.AccountId, shop.Host.Session.CharacterId, 2404, ushort.MaxValue, 1,
+            checked((uint)shop.Host.Clock.GetUtcNow().ToUnixTimeSeconds())));
+        Assert.False(finished.Finished);
+    }
+
+    [Dfo.Server.Testing.PvfFact]
+    public async Task Stackable_pot_multi_count_succeeds_and_unsupported_avatar_pot_stays_rejected()
+    {
+        var selector = new Fixed(id => id switch
+        {
+            10002644 => new OpeningReward(10002741, 2),
+            2749274 => new OpeningReward(47072, 1),
+            _ => throw new InvalidOperationException(),
+        });
+        using var shop = Fixture(selector);
+        await shop.Host.Seed(65, 10002644, 1);
+        await shop.Host.Seed(66, 2749274, 1);
+
+        var ok = await Command(shop, mode: 0, slot: 65);
+        Assert.Equal(0, shop.Host.Count(10002644));
+        Assert.Equal(2, shop.Host.Count(10002741));
+        Assert.Equal(2, ok.Receipt.Rewards.Sum(x => x.Count));
+
+        var rejected = await Assert.ThrowsAsync<OpeningRejectedException>(() => Command(shop, mode: 0, slot: 66));
+        Assert.Contains("2749274", rejected.Message);
+        Assert.Contains("47072", rejected.Message);
+        Assert.Equal(1, shop.Host.Count(2749274));
     }
 
     private sealed class CostSource(IPackageOpeningDefinitionSource inner) : IPackageOpeningDefinitionSource
