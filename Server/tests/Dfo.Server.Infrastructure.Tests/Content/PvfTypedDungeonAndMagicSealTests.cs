@@ -150,7 +150,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Dungeon_repeated_cell_candidates_merge_in_order_without_crossing_kinds_or_mazes(bool separateSections)
+    public async Task Dungeon_repeated_cell_candidates_preserve_weights_and_order_without_crossing_kinds_or_mazes(bool separateSections)
     {
         var builder = DungeonBuilder();
         var script = builder.AddScript("dungeon", "test.dgn").Tag("[maze info]").Tag("[size]").Int(2).Int(1)
@@ -169,8 +169,8 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         Assert.NotNull(dungeon);
         Assert.Equal(2, dungeon.Mazes.Count);
         var questCell = Assert.Single(dungeon.Mazes[0].Cells).Value;
-        Assert.Equal([32984, 32986, 32987], questCell.MapCandidates);
-        Assert.Equal([32990, 32991], questCell.BossMapCandidates);
+        Assert.Equal([32984, 32984, 32986, 32984, 32987], questCell.MapCandidates);
+        Assert.Equal([32990, 32991, 32990], questCell.BossMapCandidates);
         var ordinaryCell = Assert.Single(dungeon.Mazes[1].Cells).Value;
         Assert.Equal([61000], ordinaryCell.MapCandidates);
         Assert.Empty(ordinaryCell.BossMapCandidates);
