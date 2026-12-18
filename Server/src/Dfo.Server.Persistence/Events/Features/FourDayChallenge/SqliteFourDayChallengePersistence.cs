@@ -33,17 +33,6 @@ internal sealed class SqliteFourDayChallengePersistence(SqliteDatabase database)
             p.AddWithValue("@claimed", (long)progress.Claimed);
         }, ct);
 
-    public async ValueTask<bool> TryCountClearAsync(int eventId, string season, AccountId account, Guid runId, CancellationToken ct) =>
-        await database.ExecuteAsync("""
-            INSERT INTO event_consumed_runs(event_id,season_id,account_id,run_id) VALUES(@id,@season,@account,@run)
-            ON CONFLICT DO NOTHING;
-            """, p =>
-        {
-            Bind(p, season, account);
-            p.AddWithValue("@id", eventId);
-            p.AddWithValue("@run", runId.ToString("N"));
-        }, ct) == 1;
-
     private static void Bind(SqliteParameterCollection parameters, string season, AccountId account)
     {
         parameters.AddWithValue("@season", season);

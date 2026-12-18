@@ -633,6 +633,9 @@ internal sealed partial class ManagedEventBaselineHost
         Assert.True(await Get<ICommandBus>().SendAsync(new GameSetPlayResultCommand(new(Connection), request)));
         if (repeat) await Get<ICommandBus>().SendAsync(new GameSetPlayResultCommand(new(Connection), request));
         await DeliverClearFactsAsync();
+        if (!consumesFatigue)
+            Assert.Empty(await host.ReadAsync(
+                $"SELECT run_id FROM event_consumed_runs WHERE event_id={PhoenixWeaponEvent.Definition.EventId} AND run_id='{run.RunId.Value:N}';"));
         Assert.True(await WriteAsync(() => Get<IDungeonRunDepartureDomainService>().EndAsync(Session.CharacterId, run.RunId)));
     }
 }

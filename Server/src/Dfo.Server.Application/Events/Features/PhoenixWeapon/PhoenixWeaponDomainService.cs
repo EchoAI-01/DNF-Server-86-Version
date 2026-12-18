@@ -277,7 +277,7 @@ internal sealed class PhoenixWeaponDomainService(IEventPersistence configuration
             || !await rules.IsRecommendedAsync(clear.DungeonId, level, ct).ConfigureAwait(false)
             || await equipment.Of(character).FindAsync(saved.WeaponIdentity.Value, ct).ConfigureAwait(false) is not { } registered
             || !rules.IsRegistered((await registered.ReadAsync(ct).ConfigureAwait(false)).Snapshot, saved, now)
-            || !await progress.TryRecordRunAsync(Definition.EventId, configuration.SeasonId, account, clear.RunId.Value, ct)
+            || !await configurations.TryRecordConsumedRunAsync(Definition.EventId, configuration.SeasonId, account, clear.RunId.Value, ct)
                 .ConfigureAwait(false)) return;
 
         await SaveAsync(configuration, account, rules.RecordClear(saved, days.PeriodDay(now).DayNumber, DailyClears(saved, now)),

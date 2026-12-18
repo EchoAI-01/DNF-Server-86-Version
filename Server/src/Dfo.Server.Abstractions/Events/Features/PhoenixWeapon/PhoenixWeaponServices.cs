@@ -74,5 +74,4 @@ public interface IPhoenixWeaponPersistence
     ValueTask<bool> TryClaimClearAsync(string season, AccountId account, int day, uint tierBit, CancellationToken ct);
     ValueTask<PhoenixUpgradeRewardState> ReadUpgradeRewardAsync(string season, AccountId account, CancellationToken ct);
     ValueTask<bool> TryAdvanceUpgradeRewardAsync(string season, AccountId account, PhoenixUpgradeRewardState state, CancellationToken ct);
-    ValueTask<bool> TryRecordRunAsync(int eventId, string season, AccountId account, Guid run, CancellationToken ct);
 }

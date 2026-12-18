@@ -21,7 +21,6 @@ public interface IFourDayChallengePersistence
     ValueTask<bool> HasProgressAsync(string season, CancellationToken ct);
     ValueTask<FourDayChallengeProgress?> ReadAsync(string season, AccountId account, CancellationToken ct);
     ValueTask SaveAsync(string season, AccountId account, FourDayChallengeProgress progress, CancellationToken ct);
-    ValueTask<bool> TryCountClearAsync(int eventId, string season, AccountId account, Guid runId, CancellationToken ct);
 }
 
 public interface IFourDayChallengeDomainService

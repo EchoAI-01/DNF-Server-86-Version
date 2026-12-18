@@ -103,9 +103,9 @@ public sealed class FourDayChallengeTests
         Assert.Equal((0, 1, 0, 0u), server.LastFourDayFrame());
 
         var run = Guid.NewGuid();
-        await server.RecordFourDayClearAsync(run, dungeon: 2);
-        await server.RecordFourDayClearAsync(run, dungeon: 1);
-        await server.RecordFourDayClearAsync(run, dungeon: 1);
+        Assert.False(await server.RecordFourDayClearAsync(run, dungeon: 2));
+        Assert.True(await server.RecordFourDayClearAsync(run, dungeon: 1));
+        Assert.False(await server.RecordFourDayClearAsync(run, dungeon: 1));
         Assert.True(await server.SendFourDayRewardAsync(null));
         Assert.Equal((0, 1, 1, 0u), server.LastFourDayFrame());
         Assert.True(await server.SendFourDayRewardAsync(1));

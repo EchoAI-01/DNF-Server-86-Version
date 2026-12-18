@@ -28,7 +28,6 @@ public interface IDailyAttendancePersistence
 {
     ValueTask<bool> HasProgressAsync(int eventId, string season, CancellationToken ct);
     ValueTask<DailyAttendanceProgress> ReadAsync(DailyAttendanceKey key, DateOnly day, CancellationToken ct);
-    ValueTask<bool> ConsumeRunAsync(DailyAttendanceKey key, Guid run, CancellationToken ct);
     ValueTask SaveDayAsync(DailyAttendanceKey key, DateOnly day, int clears, bool attended, CancellationToken ct);
     ValueTask<bool> ClaimStageAsync(DailyAttendanceKey key, int stage, CancellationToken ct);
 }

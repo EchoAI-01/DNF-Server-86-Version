@@ -33,7 +33,9 @@ internal sealed class DailyAttendanceDomainService(IEventPersistence events, IDa
         var day = reset.PeriodDay(now);
         var current = await progress.ReadAsync(key, day, ct);
         var decision = active.Rule.OnClear(current);
-        if (!decision.ConsumeRun || !await progress.ConsumeRunAsync(key, run, ct) || decision.Day is not { } update)
+        if (!decision.ConsumeRun
+            || !await events.TryRecordConsumedRunAsync(key.EventId, key.SeasonId, key.Account, run, ct)
+            || decision.Day is not { } update)
             return false;
 
         await progress.SaveDayAsync(key, day, update.RecommendedClears, update.Attended, ct);

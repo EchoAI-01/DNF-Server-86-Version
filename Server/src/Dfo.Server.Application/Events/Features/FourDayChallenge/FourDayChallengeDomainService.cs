@@ -48,7 +48,7 @@ internal sealed class FourDayChallengeDomainService(IEventPersistence events, IE
         var state = await LoadAsync(account, at, ct);
         if (state is null || state.Rule.Advance(state.Progress, FourDayChallengeKind.RecommendedClears, 1) is not { } next) return false;
         if (runId == Guid.Empty || !await rules.IsRecommendedAsync(dungeonId, level, ct)
-            || !await persistence.TryCountClearAsync(FourDayChallengeEvent.Definition.EventId, state.Season, account, runId, ct)) return false;
+            || !await events.TryRecordConsumedRunAsync(FourDayChallengeEvent.Definition.EventId, state.Season, account, runId, ct)) return false;
         await persistence.SaveAsync(state.Season, account, next, ct);
         return true;
     }
