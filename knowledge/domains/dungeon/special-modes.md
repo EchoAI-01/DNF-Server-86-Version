@@ -225,7 +225,7 @@ updated: 2026-12-13
   - **普通征伐（序列 `28`）**：`225 → 226 → 228 → 229 → 231`，固定难度 `Tier2`（`2`）、85 级、开局 8 疲劳、`[monster index check]` 21 名精英／领主；`227`/`233` 仅在剧情任务 `2498`/`2527` 进行中于 `worldmap/AntonNormal.wdm` 可见，保持普通副本路由。
   - **觉醒安徒恩／暴走安徒恩（序列 `41`）**：`243 → 244 → 245 → 246 → 247`，需先完成解锁任务 `2682`（前置 `2531`），每名入场成员消耗 `3341` 魔刹石 `×5` 与开局 8 疲劳，`[monster index check]` 19 名精英／领主，最终图 `247` 声明四组加权奖励（`915 / 10 / 5 / 70`）。
 - **日结与入场日归属**：所有阶段通关（`clear.*`）、精英／领主每日首次独立掉落（`drop.*`）及觉醒 `247` 每日一次专用奖励（`reward.*`）统一通过 `UsageQuotaFamily.AntonConquest` 持久化在 `character_daily_counters`（UTC+8 `06:00` 重置），入场时冻结 `Plan.EntryDay`，跨 `06:00` 结算的进度与奖励归属入场日。组队入场校验全队成员的前置阶段通关记录。
-- **核心协议（ClientVerified 单人实机 / CurrentImplementation）**：`CMD 0x035D(28/41)` 进度非空时先发 `NOTI 0x0005` 再发 `NOTI 0x025B`（普通 `routeMask=0`，觉醒低 5 位依次对应 `243–247`，对应 A21 `VA 0x00A97900` 驱动全部五图「完成 ✓」徽章），在线跨日由 `SelectedSessionRefreshTopic.AntonConquest` 刷新；觉醒 `247` 免费翻牌揭晓后由 `GameCardCommandHandler` 先发 `NOTI 0x0319`（仅列合格成员行）再发 `NOTI 0x00FF(0)` 与背包增量，满包转邮件。A21 单人实机已验收普通 5 图推进、`2682` 解锁切换、5 魔刹石扣费、觉醒 5 图 `完成 ✓` 标记及 `247` 首通发奖与同日防重发。
+- **核心协议（ClientVerified 单人实机 / CurrentImplementation）**：`CMD 0x035D(28/41)` 进度非空时先发 `NOTI 0x0005` 再发 `NOTI 0x025B`（普通 `routeMask=0`，觉醒低 5 位依次对应 `243–247`，对应 A21 `VA 0x00A97900` 驱动全部五图「完成 ✓」徽章），[安徒恩入口选图](../../../protocol/game/server-to-client/NOTI-0x025B.md#安徒恩选图与在线刷新)在 `0x001B` 前恢复两组进度，`SelectedSessionRefreshTopic.AntonConquest` 仅在仍处于该选图界面时跨日刷新；觉醒 `247` 免费翻牌揭晓后由 `GameCardCommandHandler` 先发 `NOTI 0x0319`（仅列合格成员行）再发 `NOTI 0x00FF(0)` 与背包增量，满包转邮件。A21 单人实机已验收普通 5 图推进、`2682` 解锁切换、5 魔刹石扣费、觉醒 5 图 `完成 ✓` 标记及 `247` 首通发奖与同日防重发。
 
 ### 6.2 安徒恩攻坚团本（Anton Raid）
 

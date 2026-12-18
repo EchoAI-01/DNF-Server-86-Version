@@ -1,11 +1,20 @@
 using System.Collections.Frozen;
+using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.World;
 
 namespace Dfo.Server.Application.World;
 
-internal sealed class AntonConquestRuleService(IAntonConquestContentSource source) : IAntonConquestRuleService
+internal sealed class AntonConquestRuleService(IAntonConquestContentSource source, ITownDefinitionSource towns)
+    : IAntonConquestRuleService
 {
     private readonly Lazy<CatalogIndex> index = new(() => CatalogIndex.Build(source.Read()));
+
+    public async ValueTask<bool> IsGateAsync(TownAreaKey origin, CancellationToken ct)
+    {
+        var town = await towns.GetAsync(origin.TownId, ct).ConfigureAwait(false);
+        return town?.AreaAt(origin.AreaId) is { Kind: TownAreaKind.DungeonGate, Operand1: var key }
+            && SupportsSequence(key);
+    }
 
     public bool SupportsDungeon(int dungeonId) => index.Value.ByDungeon.ContainsKey(dungeonId);
 

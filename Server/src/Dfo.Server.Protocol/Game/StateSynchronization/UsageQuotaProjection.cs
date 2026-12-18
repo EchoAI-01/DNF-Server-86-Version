@@ -106,11 +106,11 @@ internal sealed class UsageQuotaViewChangedHandler(IUsageQuotaSnapshotDomainServ
         };
     }
 
-    private static IReadOnlyList<IServerNetworkMessage> ProjectAntonConquest(
+    internal static IReadOnlyList<IGameServerMessage> ProjectAntonConquest(
         IReadOnlyList<AntonConquestSyncState> states)
     {
         if (states.Count == 0) return [];
-        var messages = new List<IServerNetworkMessage>(states.Count * 2);
+        var messages = new List<IGameServerMessage>(states.Count * 2);
         foreach (var state in states)
         {
             if (state.Permissions.Count > 0)

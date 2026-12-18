@@ -31,6 +31,7 @@ using Dfo.Server.Protocol.Game.DungeonEntry;
 using Dfo.Server.Protocol.Game.DungeonSelection;
 using Dfo.Server.Protocol.Game.FinishLoading;
 using Dfo.Server.Protocol.Game.MonsterDeath;
+using Dfo.Server.Protocol.Game.StateSynchronization;
 using Dfo.Server.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -67,6 +68,77 @@ public sealed class AntonConquestTests
         Assert.Equal([915, 10, 5, 70], awakening.ClearRewardGroups.Select(g => g.Weight).ToArray());
         Assert.Equal(new byte[] { 0, 1, 2, 1 }, awakening.ClearRewardGroups.Select(g => g.CardState).ToArray());
         Assert.All(awakening.ClearRewardGroups, group => Assert.NotEmpty(group.Entries));
+    }
+
+    [PvfFact]
+    public async Task Anton_refresh_does_not_send_sequences_in_town_or_unrelated_selection()
+    {
+        using var f = CreateArchiveFixture();
+        SeedCharacter(f, 1, 85, []);
+        using var refresh = ActivatorUtilities.CreateInstance<SelectedSessionRefreshService>(f.Services,
+            new SelectedSessionRefreshTopics([SelectedSessionRefreshTopic.AntonConquest]));
+        await refresh.RefreshAsync(default);
+        Assert.Equal(-1, FindFrameIndex(f, 0x025B));
+        f.Clock.Advance(TimeSpan.FromDays(1));
+        await refresh.RefreshAsync(default);
+        Assert.Equal(-1, FindFrameIndex(f, 0x025B));
+
+        // A real dungeon gate for a different world map must not receive Anton's sequences.
+        var town = await f.Services.GetRequiredService<ITownDefinitionSource>().GetAsync(2, default);
+        Assert.Equal(TownAreaKind.DungeonGate, town?.AreaAt(68)?.Kind);
+        TestGameplay.Run(f.Services, () => Assert.NotNull(f.Services.GetRequiredService<IOnlineCharacterRuntimeDomainService>()
+            .CrossInto(f.Session, new TownAreaKey(1, 2, 68), 1110, 220, true)));
+        await OpenSelectionAsync(f);
+        Assert.True(FindFrameIndex(f, 0x001B) >= 0);
+        f.Clock.Advance(TimeSpan.FromDays(1));
+        await refresh.RefreshAsync(default);
+        Assert.Equal(-1, FindFrameIndex(f, 0x025B));
+    }
+
+    [PvfFact]
+    public async Task Anton_gate_restores_both_sequences_before_selection_and_refreshes_only_on_rollover()
+    {
+        using var f = CreateArchiveFixture();
+        SeedCharacter(f, 1, 85, [2682]);
+        var day = f.Services.GetRequiredService<IDailyResetRuleService>().PeriodDay(f.Clock.GetUtcNow());
+        await SeedStageClearsAsync(f.Services, f.Session.CharacterId, 41, [243], day);
+        TestGameplay.Run(f.Services, () => Assert.NotNull(f.Services.GetRequiredService<IOnlineCharacterRuntimeDomainService>()
+            .CrossInto(f.Session, new TownAreaKey(1, 20, 2), 10, 10, true)));
+        await OpenSelectionAsync(f);
+        var selection = FindFrameIndex(f, 0x001B);
+        Assert.True(selection >= 0);
+        Assert.Equal(new[] { (28, 0, 0u), (41, 1, 1u) }, Sequences(f, 0, selection));
+
+        using var refresh = ActivatorUtilities.CreateInstance<SelectedSessionRefreshService>(f.Services,
+            new SelectedSessionRefreshTopics([SelectedSessionRefreshTopic.AntonConquest]));
+        await refresh.RefreshAsync(default);
+        Assert.Equal(-1, FindFrameIndex(f, 0x025B, selection));
+        f.Clock.Advance(TimeSpan.FromDays(1));
+        await refresh.RefreshAsync(default);
+        await refresh.RefreshAsync(default);
+        Assert.Equal(new[] { (28, 0, 0u), (41, 0, 0u) }, Sequences(f, selection, f.Sender.Outbound.Frames.Count));
+
+        await f.Services.GetRequiredService<BackToVillageHandler>().HandleAsync(
+            new NetworkDispatchContext(f.Connection), new BackToVillageRequest(GameMessageMetadata.Empty), default);
+        Assert.NotNull(f.Services.GetRequiredService<IOnlineCharacterRuntimeDomainService>().StandingOf(f.Session));
+        var returned = f.Sender.Outbound.Frames.Count;
+        f.Clock.Advance(TimeSpan.FromDays(1));
+        await refresh.RefreshAsync(default);
+        Assert.Equal(-1, FindFrameIndex(f, 0x025B, returned));
+    }
+
+    private static async Task OpenSelectionAsync(ShopFixture f) =>
+        await f.Services.GetRequiredService<EnterSelectDungeonHandler>().HandleAsync(
+            new NetworkDispatchContext(f.Connection), new EnterSelectDungeonRequest(GameMessageMetadata.Empty, 0), default);
+
+    private static IEnumerable<(int Key, int Progress, uint Mask)> Sequences(ShopFixture f, int start, int end)
+    {
+        for (var i = FindFrameIndex(f, 0x025B, start); i >= 0 && i < end; i = FindFrameIndex(f, 0x025B, i + 1))
+        {
+            var frame = f.Sender.Outbound.Frames[i];
+            yield return (BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(15)), frame[19],
+                BinaryPrimitives.ReadUInt32LittleEndian(frame.AsSpan(20)));
+        }
     }
 
     [PvfFact]

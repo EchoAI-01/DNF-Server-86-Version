@@ -505,9 +505,11 @@ CurrentImplementation。DGN 3706 复用 [033F](game/server-to-client/NOTI-0x033F
 
 **ClientStatic**。上季资格走 [NOTI `0x0260`](game/server-to-client/NOTI-0x0260.md)，NPC 按钮发 [CMD `0x02A4`](game/client-to-server/0x02A4.md)，同号应答置已领状态或提示失败。[NOTI `0x0261`](game/server-to-client/NOTI-0x0261.md) 打开定级完成或结果奖励窗口。[NOTI `0x041D`](game/server-to-client/NOTI-0x041D.md) 消费定长 4 字节并显示固定领取提示。**CurrentImplementation / ClientVerified（基础转正）**。主线按赛季配置读写 RP/GP，普通第 20 场转正已有实机记录。日服季末 NPC 投放、资格快照和领取范围，以及定级窗口线序和奖励到账仍待取证。 [任务与采样步骤](../Document/tasks/a21-followup-83/TaskContract.md)
 
-### 2026-11-30 普通征伐与觉醒安徒恩（#78，待玩法线证）
+### 2026-11-30 普通征伐与觉醒安徒恩（#78）
 
-**ClientStatic / CurrentImplementation。** [C2S CMD 0x035D](game/client-to-server/0x035D.md) 与 [S2C NOTI 0x025B](game/server-to-client/NOTI-0x025B.md#a21-静态复核与主线投影) 已接入安徒恩普通序列 `28` 与觉醒序列 `41`（进度非空时附发 [NOTI 0x0005](game/server-to-client/NOTI-0x0005.md)）。觉醒 `247` 免费翻牌揭晓后已接入 [S2C NOTI 0x0319](game/server-to-client/NOTI-0x0319.md) 与 [S2C NOTI 0x00FF](game/server-to-client/NOTI-0x00FF.md) 编码与推送（按成员标识分发，满包转邮件，跨 `06:00` 归属入场日）。编码与真实 PVF 自动测试已通过，A21 实机表现与线序待验收。[任务契约及验收顺序](../Document/tasks/a21-followup-78/TaskContract.md)
+**CurrentImplementation。** [安徒恩选图与在线刷新](game/server-to-client/NOTI-0x025B.md#安徒恩选图与在线刷新)仅在对应入口选图时主动恢复两组进度，城镇首次扫描和跨日不主动投递安徒恩序列。
+
+**ClientStatic / CurrentImplementation。** [C2S CMD 0x035D](game/client-to-server/0x035D.md) 与 [S2C NOTI 0x025B](game/server-to-client/NOTI-0x025B.md#a21-静态复核与主线投影) 已接入安徒恩普通序列 `28` 与觉醒序列 `41`（进度非空时附发 [NOTI 0x0005](game/server-to-client/NOTI-0x0005.md)）。觉醒 `247` 免费翻牌揭晓后已接入 [S2C NOTI 0x0319](game/server-to-client/NOTI-0x0319.md) 与 [S2C NOTI 0x00FF](game/server-to-client/NOTI-0x00FF.md) 编码与推送（按成员标识分发，满包转邮件，跨 `06:00` 归属入场日）。编码与真实 PVF 自动测试已通过。2026-12-17 用户实机确认普通与暴走选图及进度同步正常，完整双向线序待采集。[任务契约及验收顺序](../Document/tasks/a21-followup-78/TaskContract.md)
 
 ## 2026-11-29 NPC 晶体赠礼（#420，实机验收通过）
 
