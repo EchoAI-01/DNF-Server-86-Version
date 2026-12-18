@@ -13,7 +13,7 @@
 | C2S CMD01A8 |u16在线角色ID；FFFF忽略；不需要CMD ACK，以0166答复 |ClientStatic与最新UpstreamReference；限定同频道在线会话 |
 | NOTI0166 |11B头：u8info,u16owner,i32category,count；每条22B前缀+未知helper段 |ClientStatic D82098…D8210C；D82126调用虚拟化helper234FBE0。CurrentImplementation采用上游26B/条，追加i32零扩展 |
 
-0167和01A1的P1..P3是剩余量，饱和减到0表示完成；P4含义未知，本实现新行置0、旧行保留。当前只推进可以权威判断的单条件，不清空旧多条件P2/P3伪装完成。服务器忽略客户端delta，只显式核对持久化事实。
+0167 和 01A1 的 P1..P3 是剩余量，饱和减到 0 表示完成。P4 含义未知，本实现新行置 0、旧行保留。保留旧多条件 P2/P3。客户端上报可推进的范围见[条件通关称号](../../../protocol/game/client-to-server/0x01A1.md#条件通关称号6)。
 
 0168客户端会在本地创建默认称号并填书槽，随后000E校正该分类槽位。0166仅用于登录及只读查看，操作后的整类替换会清掉已打开窗口的条目引用。存取只由CMD完成客户端本地移动，不对存取发送0168。01A8的最新上游查看路径用InfoType=1且Owner为目标在线ID，五分类均发送；旧机器区InfoType=2/四类说明不代表本轮实现。
 

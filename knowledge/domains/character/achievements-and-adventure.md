@@ -50,7 +50,7 @@ evidence:
   - eacd6d279731:Document/achievement-state-unlock.md
   - Document/AchievementTitleBookFlow-20261009.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/冒险团实现提案-20261112.md
-updated: 2026-12-13
+updated: 2026-12-18
 ---
 
 # 成就、称号簿与角色外围成长专题
@@ -67,7 +67,7 @@ updated: 2026-12-13
 - **计数事实只推进点名的规则**：
   - 击杀、通关、使用物品、团本阶段这类计数事实，经规则目录索引（`IAchievementRuleService.ContributorsOf`，击杀按怪物 ID 分桶）只取可能计数的规则。没有规则匹配时不读取任何角色数据，也不写消费去重记录（重投同样不改变任何东西）。
   - 当前 PVF 目录没有一条"狩猎怪物"规则，所以击杀对成就是零读取。
-  - 目录行准备（`PrepareAsync`）和"任务/成就依赖"规则结算，只在登录、等级变化、任务完成时整体执行。计数事实只有在完成一条规则时才追加依赖结算，因为别的规则可能点名了它。
+  - 登录、等级变化、任务完成和成就上报核对时执行目录行准备（`PrepareAsync`）和依赖规则结算。计数事实只有在完成一条规则时才追加依赖结算，因为别的规则可能点名了它。
   - 命中的规则缺行时，按登录准备的口径补行；若该规则已由称号激活，则不补行。
 - **任务与被动成就分流**：PVF `grade=achievement` 必须走任务受理、推进与正式提交；`grade=title` 才走被动累积与状态补解锁。普通成就与称号簿查询（含查看他人 `CMD 0x01A8`）保持严格只读，不触发补结算或发奖。
 - **状态补解锁（`UnlockSatisfiedAchievementsAsync`）**：
@@ -75,7 +75,8 @@ updated: 2026-12-13
   - 当前 PVF 称号簿共可自动判定 **79 条**（等级 3、转职 1、觉醒 1、任务/成就依赖 63、持有物品/装扮/已孵化宠物 7、穿戴装备 4），依赖链迭代至不动点。
   - 主背包、共享材料变动只检查点名了某个变化物品的持有规则。理由是持有规则只看它点名物品的数量，等级门槛在升级时会重查。带前置条件的持有规则每次变化都查，因为前置可能已在其他时机达成。变化物品未知时检查全部持有规则。当前 PVF 的持有、穿戴规则都没有前置条件。
   - 持有检查不消费物品，普通物品统计主背包与账号共享材料（不计仓库），共享材料变动触发该账号全部未删除角色检查；装扮统计穿戴与未穿戴，宠物排除蛋/装备/消耗品；穿戴检查按部位、品级与等级并排除勇者装备。不补造历史过程次数或在线时长。
-  - 客户端 `CMD 0x01A1` 成就触发请求只触发服务端权威核对（`ReconcileAsync`），不采信任意客户端 delta。
+- **客户端判定的条件通关**（[CMD 0x01A1](../../../protocol/game/client-to-server/0x01A1.md#条件通关称号6)）。仅 6548、6557 且 PVF 为四参数 `condition under clear` 子类型 13 时，采用 A21 对地图、难度和消耗品的判定。服务端保留角色资格检查，不另存单局用药记录，`DungeonCompleted` 只处理子类型 6。
+  - 新鲜帧 `(1,0,0)` 每次扣减 P1 一次。初始值取 `[check count]`，缺省为 1。剩余量归零后沿用 `AchievementCompleted` 和永久解锁流程。已完成、存在 P2/P3、过期帧、其他增量或其他称号只核对已有进度。
 
 ### 2. 称号簿原件、装备镜像与 TBM1 边界
 
@@ -137,7 +138,7 @@ updated: 2026-12-13
 | 协议号 | 方向 | 所属子系统 | 业务用途 | 协议页 |
 | --- | --- | --- | --- | --- |
 | `0x019C` / `0x019D` | C2S | 称号簿 | 取消佩戴/取出称号、佩戴/存入称号（含 TBM1 替换扩展） | [0x019C](../../../protocol/game/client-to-server/0x019C.md) · [0x019D](../../../protocol/game/client-to-server/0x019D.md) |
-| `0x01A1` / `0x01A8` / `0x0239` | C2S | 成就 / 称号簿 | 成就权威核对、查询他人称号簿（只读）、设置称号显示外观 | [0x01A1](../../../protocol/game/client-to-server/0x01A1.md) · [0x01A8](../../../protocol/game/client-to-server/0x01A8.md) · [0x0239](../../../protocol/game/client-to-server/0x0239.md) |
+| `0x01A1` / `0x01A8` / `0x0239` | C2S | 成就 / 称号簿 | 成就上报与进度核对、查询他人称号簿（只读）、设置称号显示外观 | [0x01A1](../../../protocol/game/client-to-server/0x01A1.md) · [0x01A8](../../../protocol/game/client-to-server/0x01A8.md) · [0x0239](../../../protocol/game/client-to-server/0x0239.md) |
 | `NOTI 0x0166` / `0x0167` / `0x0168` | S2C | 成就 / 称号簿 | 称号簿投影（自身带 TBM1 24B 尾）、被动成就进度、称号首次解锁提示 | [NOTI-0x0166](../../../protocol/game/server-to-client/NOTI-0x0166.md) · [NOTI-0x0167](../../../protocol/game/server-to-client/NOTI-0x0167.md) · [NOTI-0x0168](../../../protocol/game/server-to-client/NOTI-0x0168.md) |
 | `0x01BA` / `NOTI 0x01A0` | C2S / S2C | 冒险团 | 冒险团/佣兵信息查询应答、冒险团升级空体通知（每帧 `+1` 级） | [0x01BA](../../../protocol/game/client-to-server/0x01BA.md) · [NOTI-0x01A0](../../../protocol/game/server-to-client/NOTI-0x01A0.md) |
 | `0x01E5` / `0x01E8` / `NOTI 0x019F` | C2S / S2C | 账号支援兵 | 查询支援兵技能页、绑定/清除支援兵、同步支援兵状态 | [0x01E5](../../../protocol/game/client-to-server/0x01E5.md) · [0x01E8](../../../protocol/game/client-to-server/0x01E8.md) · [NOTI-0x019F](../../../protocol/game/server-to-client/NOTI-0x019F.md) |

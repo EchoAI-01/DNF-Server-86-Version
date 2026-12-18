@@ -31,6 +31,7 @@ public interface IAchievementRuleService
     /// <summary>The rules of <see cref="Catalog"/> completed by clearing quests, in catalog order.</summary>
     IReadOnlyList<AchievementDefinition> ClearQuestRules();
     bool IsSupported(AchievementDefinition definition);
+    bool IsClientReportedClear(AchievementDefinition definition);
     int InitialRemaining(AchievementDefinition definition);
     int Contribution(AchievementDefinition definition, CharacterGameplayFact fact);
     /// <summary>The rules of <see cref="Catalog"/> that <paramref name="fact"/> may count toward, in
@@ -87,7 +88,7 @@ public interface IAchievementDomainService
 {
     ValueTask PrepareAsync(CharacterId character, int level, CancellationToken ct);
     ValueTask<IReadOnlyList<CharacterAchievementProgressState>> GetAsync(CharacterId character, CancellationToken ct);
-    ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId character, int achievementId, CancellationToken ct);
+    ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId character, int achievementId, bool reportedSingleStep, CancellationToken ct);
     ValueTask<IReadOnlyList<int>> UnlockSatisfiedAchievementsAsync(CharacterId character, CancellationToken ct);
 }
 public sealed record TitleBookMutationResult(bool Success, string? Reason, int Category, int Index, BusinessSlot Slot)

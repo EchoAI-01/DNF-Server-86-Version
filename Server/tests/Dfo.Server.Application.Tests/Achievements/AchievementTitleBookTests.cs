@@ -29,6 +29,38 @@ namespace Dfo.Server.Application.Tests.Achievements;
 public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
 {
     private static readonly CharacterId Character = new(1);
+
+    [PvfTheory]
+    [InlineData(6548, 11000, 1, 26662)]
+    [InlineData(6557, 65, 10, 26665)]
+    public async Task Client_clear_persists_across_reopen_and_unlocks_exactly_one_title(int id, int dungeon, int required, int item)
+    {
+        await using var f = new Fixture();
+        await f.WriteAsync(() => f.Achievements.PrepareAsync(Character, 80, default));
+        await f.WriteAsync(() => f.Gameplay.RecordDungeonCompletedAsync(new(Character, dungeon, 2), default));
+        await f.DrainAsync();
+        Assert.Equal(required, (await f.Achievements.GetAsync(Character, default)).Single(x => x.AchievementId == id).P1);
+
+        for (var remaining = required - 1; remaining > 0; remaining--)
+            Assert.Equal(remaining, (await f.WriteAsync(() => f.Achievements.ReconcileAsync(Character, id, true, default)))!.P1);
+        await f.DrainAsync();
+        Assert.Empty(f.ItemUids(item));
+
+        await using (var reopened = new Fixture(f.Path))
+        {
+            await reopened.WriteAsync(() => reopened.Achievements.PrepareAsync(Character, 80, default));
+            Assert.Equal(1, (await reopened.Achievements.GetAsync(Character, default)).Single(x => x.AchievementId == id).P1);
+            Assert.Equal(0, (await reopened.WriteAsync(() => reopened.Achievements.ReconcileAsync(Character, id, true, default)))!.P1);
+            await reopened.DrainAsync();
+        }
+        var uid = Assert.Single(f.ItemUids(item));
+        await f.WriteAsync(() => f.Achievements.ReconcileAsync(Character, id, true, default));
+        await f.WriteAsync(() => f.Titles.PrepareAsync(Character, default));
+        await f.DrainAsync();
+        Assert.Equal(uid, Assert.Single(f.ItemUids(item)));
+        Assert.Equal(0, (await f.Achievements.GetAsync(Character, default)).Single(x => x.AchievementId == id).P1);
+    }
+
     [PvfTheory]
     [InlineData(69,false)]
     [InlineData(70,true)]
@@ -175,10 +207,10 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
         await f.DrainAsync();
         Assert.Equal(29,(await f.Achievements.GetAsync(Character,default)).Single(x=>x.AchievementId==9001).P1);
         var before=f.Scalar("SELECT SUM(p1) FROM character_achievement_complete");
-        await f.WriteAsync(async () => await f.Achievements.ReconcileAsync(Character,9001,default));
+        await f.WriteAsync(async () => await f.Achievements.ReconcileAsync(Character, 9001, true, default));
         for (var i=0;i<3;i++) { _=await f.Achievements.GetAsync(Character,default); _=await f.Titles.GetAsync(Character,default); }
         Assert.Equal(before,f.Scalar("SELECT SUM(p1) FROM character_achievement_complete"));
-        Assert.Null(await f.WriteAsync(async () => await f.Achievements.ReconcileAsync(Character,int.MaxValue,default)));
+        Assert.Null(await f.WriteAsync(async () => await f.Achievements.ReconcileAsync(Character, int.MaxValue, true, default)));
     }
     [PvfTheory]
     [InlineData((byte)0)]
@@ -282,7 +314,7 @@ public sealed partial class AchievementTitleBookTests(ITestOutputHelper output)
             new(9002,1,99,new("clearquest",-1,[9001],1),[]) ]));
         await f.WriteAsync(async()=>await f.Achievements.PrepareAsync(Character,80,default));
         f.Sql("UPDATE character_achievement_complete SET p2=1 WHERE achievement_id=9001; INSERT INTO character_invisible_flags(character_id,slot_index,flag_value) VALUES(1,77,1)");
-        await f.WriteAsync(async()=>await f.Achievements.ReconcileAsync(Character,9001,default));
+        await f.WriteAsync(async()=>await f.Achievements.ReconcileAsync(Character, 9001, true, default));
         Assert.Equal(1,(await f.Achievements.GetAsync(Character,default)).Single(x=>x.AchievementId==9002).P1);
     }
     [PvfFact]

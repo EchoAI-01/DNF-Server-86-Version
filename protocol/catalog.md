@@ -1,5 +1,9 @@
 # 协议清单
 
+## 条件通关称号（#6，2026-12-18）
+
+[CMD 0x01A1](game/client-to-server/0x01A1.md#条件通关称号6)（ClientStatic / CurrentImplementation）。6548、6557 的单局条件由 A21 判定，服务端按次持久化并在完成时解锁称号。普通通关事件不推进这两条。实机待验。
+
 ## 视频通信装置（#116，2026-12-18）
 
 **ClientStatic / ContentStatic / 70Reference / WireCaptured / ClientVerified**。[CMD `0x01DC`](game/client-to-server/0x01DC.md#a21-逆向与线上证据1162026-12-17)（`IMAGE_COMMUNICATION_EQUIPMENT_USE`）已确认 C2S 为 0 字节体，S2C 成功体为 `u8 ok(=1) + u32 chargeGold + u32 remainingGold`（9B），失败体为 `u8 ok(=0) + u8 reason`（2B，`0x0A` 金币不足 / `0x04` 不可用）。已接入 `etc/imagecommunication.etc` 读取、活跃 `[require quest]` 校验（含 `trigger=0` 重呼与副本冲突拦截）及随身金币扣除。`Client-116`（2026-12-18）已实机验证梅尔文（NPC `2000`，任务 `2555` → `2556`）与皇女艾丽婕（NPC `2001`，任务 `2588`）乐观路径通过，拒呼与余额不足分支由自动化测试覆盖。
