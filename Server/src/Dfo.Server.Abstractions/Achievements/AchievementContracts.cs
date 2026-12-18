@@ -44,6 +44,8 @@ public interface IAchievementRuleService
 public interface ITitleBookRuleService
 {
     IReadOnlyList<TitleBookCategoryDefinition> Catalog();
+    /// <summary>Whether <paramref name="itemId"/> belongs to an achievement/quest-locked title book slot.</summary>
+    bool IsAchievementTitle(int itemId);
     IReadOnlySet<int> ActivatedAchievements(IReadOnlySet<(int Category, int Index)> unlockedSlots);
     ValueTask<OpeningRewardItemDefinition?> RewardTemplateAsync(int itemId, CancellationToken ct);
 }

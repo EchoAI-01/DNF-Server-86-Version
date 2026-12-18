@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Dfo.Server.Abstractions.Achievements;
 using Dfo.Server.Abstractions.Administration;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Inventory;
@@ -11,10 +12,11 @@ using Dfo.Server.Application.Inventory;
 namespace Dfo.Server.Application.Administration;
 
 internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openings, IItemPlacementRuleService placements,
-    IItemEquipmentRuleService equipmentRules, IItemCatalogRuleService catalog) : IGmMailRuleService
+    IItemEquipmentRuleService equipmentRules, IItemCatalogRuleService catalog, ITitleBookRuleService titleBooks) : IGmMailRuleService
 {
     public string SelectionKey => "mail";
-    public bool Allows(ItemCatalogDefinition definition) => PermanentOrdinaryItemRules.Allows(definition);
+    public bool Allows(ItemCatalogDefinition definition) => PermanentOrdinaryItemRules.Allows(definition)
+        && !titleBooks.IsAchievementTitle(definition.Entry.ItemId);
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public GmMailInput Normalize(GmMailInput input, bool sending)
     {
@@ -37,6 +39,11 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
     public async ValueTask<IReadOnlyList<GmMailPreparedItem>> PrepareItemsAsync(GmMailInput input, DateTimeOffset now, CancellationToken token)
     {
         if (input.Items.Length == 0) return [];
+        // Achievement titles belong exclusively to title book unlock slots; granting real bag copies
+        // triggers A21 native titlebook redirect/unequip deadlock (#104).
+        foreach (var item in input.Items)
+            if (titleBooks.IsAchievementTitle(item.ItemId))
+                throw Invalid($"物品 {item.ItemId} 为成就称号，需通过称号簿成就解锁，不支持邮件发放。");
         IReadOnlyList<OpeningPreparedGrant> prepared;
         try { prepared = await openings.PrepareAsync(input.Items.Select(x => new OpeningReward(x.ItemId, x.Count)).ToArray(), now, token); }
         catch (OpeningRejectedException) { throw Invalid("附件模板不存在、不支持或已过期。"); }

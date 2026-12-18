@@ -1,4 +1,5 @@
 using Dfo.Server.Application.PremiumContracts;
+using Dfo.Server.Abstractions.Achievements;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Application.Inventory;
 using Dfo.Server.Abstractions.Initialization;
@@ -12,14 +13,17 @@ namespace Dfo.Server.Application.Initialization;
 internal sealed class InitializationRuleService(IInventoryExpansionRuleService expansion, IInventoryLevelRuleService levels,
     IExperienceRuleService experience, IItemCatalogRuleService itemRules, IItemPlacementRuleService placements,
     IInventoryCapacityRuleService capacities, IItemArrivalRuleService arrivals,
-    ContractRegistry contracts) : IInitializationRuleService
+    ContractRegistry contracts, ITitleBookRuleService titleBooks) : IInitializationRuleService
 {
     public string SelectionKey => "initialization";
     public bool Allows(ItemCatalogDefinition definition) => PermanentOrdinaryItemRules.Allows(definition)
-        && Supports(definition.Placement.Destination.Space);
+        && Supports(definition.Placement.Destination.Space)
+        && !titleBooks.IsAchievementTitle(definition.Entry.ItemId);
     private static bool Supports(BusinessInventorySpace space) => PermanentOrdinaryItemRules.IsOrdinaryBackpack(space);
     public async ValueTask<ItemCatalogDetails> ItemAsync(int itemId, CancellationToken ct)
     {
+        if (titleBooks.IsAchievementTitle(itemId))
+            throw new ArgumentException($"物品 {itemId} 为成就称号，需通过称号簿成就解锁，不支持作为初始物品发放。");
         var definition = await itemRules.DefinitionAsync(itemId, ct);
         if (!Allows(definition)) throw new ArgumentException("此物品不是可初始化的永久普通背包物品。");
         return await itemRules.DetailsAsync(definition, ct);

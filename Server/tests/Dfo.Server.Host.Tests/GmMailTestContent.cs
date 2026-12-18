@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Achievements;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Events;
 using Dfo.Server.Data.Administration;
@@ -11,7 +12,7 @@ namespace Dfo.Server.Host.Tests;
 internal sealed class GmMailTestContent : IPackageOpeningDefinitionSource, IItemPlacementDefinitionSource,
     IItemCatalogSource, IEquipmentDefinitionSource, IEquipmentReinforcementDefinitionSource,
     IEquipmentOutworldContentSource, IGoldCarryLimitSource, IInventoryExpansionDefinitionSource, IEntryLifecycleContentSource,
-    IEquipmentForgingContentSource, IItemSocketDefinitionSource, IFarmContentSource
+    IEquipmentForgingContentSource, IItemSocketDefinitionSource, IFarmContentSource, ITitleBookDefinitionSource
 {
     private static readonly ItemCatalogEntry[] Items = [
         new(3, "测试消耗品", "consumable", null, 1, 1),
@@ -38,8 +39,11 @@ internal sealed class GmMailTestContent : IPackageOpeningDefinitionSource, IItem
         services.AddSingleton<IEquipmentForgingContentSource>(content);
         services.AddSingleton<IItemSocketDefinitionSource>(content);
         services.AddSingleton<IFarmContentSource>(content);
+        services.AddSingleton<ITitleBookDefinitionSource>(content);
         services.AddSingleton<IDungeonExperienceProgressionPolicySource, Dfo.Server.Application.Tests.Support.TestProgressionSource>();
     }
+
+    IReadOnlyList<TitleBookCategoryDefinition> ITitleBookDefinitionSource.Load() => [];
 
     public int? FeedSeconds() => 600;
 

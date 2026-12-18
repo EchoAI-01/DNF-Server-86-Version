@@ -207,6 +207,8 @@ internal sealed class TitleBookRuleService(ITitleBookDefinitionSource source, IP
 {
     public IReadOnlyList<TitleBookCategoryDefinition> Catalog() => source.Load();
 
+    public bool IsAchievementTitle(int itemId) => itemId > 0 && Index().AchievementTitleIds.Contains(itemId);
+
     /// <summary>The achievements whose every title slot is unlocked.</summary>
     public IReadOnlySet<int> ActivatedAchievements(IReadOnlySet<(int Category, int Index)> unlockedSlots)
     {
@@ -240,6 +242,12 @@ internal sealed class TitleBookRuleService(ITitleBookDefinitionSource source, IP
             catalog.SelectMany(x => x.Slots).Where(x => x.SlotType >= 0 && x.QuestId > 0)
                 .GroupBy(x => x.QuestId)
                 .Select(g => (g.Key, g.Select(s => (s.Category, s.Index)).ToArray())).ToArray();
+        public FrozenSet<int> AchievementTitleIds { get; } =
+            catalog.SelectMany(x => x.Slots)
+                .Where(x => x.SlotType >= 0 && x.QuestId > 0)
+                .SelectMany(x => x.ItemIds)
+                .Where(id => id > 0)
+                .ToFrozenSet();
     }
     public ValueTask<OpeningRewardItemDefinition?> RewardTemplateAsync(int itemId, CancellationToken ct) => items.GetRewardAsync(itemId, ct);
 }

@@ -27,14 +27,21 @@ public sealed class AchievementRuleIndexTests
         // Achievement 1 has two slots and needs both; a slot of no type activates nothing.
         Assert.Equal([2], titles.ActivatedAchievements(new HashSet<(int, int)> { (0, 1), (0, 3), (0, 4) }));
         Assert.Equal([1, 2], titles.ActivatedAchievements(new HashSet<(int, int)> { (0, 1), (0, 2), (0, 3) }).Order());
+        Assert.True(titles.IsAchievementTitle(5));
+        Assert.True(titles.IsAchievementTitle(7));
+        Assert.False(titles.IsAchievementTitle(8)); // SlotType == -1 disabled slot
+        Assert.False(titles.IsAchievementTitle(99));
 
         source.Achievements = [new(2, 1, 99, new("clearquest", -1, [10], 1), [])];
-        source.Titles = [new(0, 20, [new(0, 1, 0, 1, [5])])];
+        source.Titles = [new(0, 20, [new(0, 1, 0, 1, [5])]), new(4, 10, [new(4, 0, 1, -1, [99, -1])])];
 
         Assert.False(rules.IsKnown(1));
         Assert.True(rules.IsKnown(2));
         Assert.Equal([2], rules.ClearQuestRules().Select(x => x.Id));
         Assert.Equal([1], titles.ActivatedAchievements(new HashSet<(int, int)> { (0, 1) }));
+        Assert.True(titles.IsAchievementTitle(5));
+        Assert.False(titles.IsAchievementTitle(7));
+        Assert.False(titles.IsAchievementTitle(99)); // QuestId <= 0 free slot is not an achievement title
     }
 
     [Fact]

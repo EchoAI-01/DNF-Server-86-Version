@@ -11,7 +11,7 @@ public sealed class PlayerPortalMailRuleTests
     private readonly PlayerPortalRuleService rules = new();
 
     // Normalize is pure: it reads none of the content services the constructor takes.
-    private static readonly GmMailRuleService GmRules = new(null!, null!, null!, null!);
+    private static readonly GmMailRuleService GmRules = new(null!, null!, null!, null!, null!);
 
     private static PlayerMailRequest Mail(string body = "", PlayerMailItem[]? items = null, int gold = 0, string title = "", int character = 11) =>
         new(Guid.NewGuid(), character, title, body, items ?? [], gold);

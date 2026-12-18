@@ -96,4 +96,41 @@ public sealed class ItemCatalogHttpTests
             Assert.Empty(page.Items);
         }
     }
+
+    [Dfo.Server.Testing.PvfFact]
+    public async Task Pvf_achievement_titles_are_excluded_from_gm_mail_and_initialization_while_free_titles_stay_allowed()
+    {
+        await using var host = await GmTestHost.StartAsync(realContent: true);
+        await GmPlayerDirectoryHttpTests.SeedAsync(host);
+        var csrf = await GmCeraHttpTests.Login(host);
+        var catalog = host.Services.GetRequiredService<IItemCatalogDomainService>();
+
+        // 26698 (破碎的心, specific/100 quest 6589) and 26596 (怪兽猎杀者, general/0 quest 6501)
+        // stay in raw PVF metadata, but are excluded from GM mail and character initialization.
+        foreach (var achievementTitleId in new[] { 26698, 26596 })
+        {
+            Assert.NotNull(await host.Services.GetRequiredService<IItemCatalogSource>().FindAsync(achievementTitleId, default));
+            Assert.Equal(achievementTitleId, (await catalog.ItemAsync(achievementTitleId, null, default)).Item.ItemId);
+            foreach (var purpose in new[] { "mail", "initialization" })
+            {
+                var page = (await host.Client.GetFromJsonAsync<ItemCatalogPage>($"/api/gm/v1/{purpose}/items?itemId={achievementTitleId}"))!;
+                Assert.Empty(page.Items);
+                Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.GetAsync($"/api/gm/v1/{purpose}/items/{achievementTitleId}")).StatusCode);
+            }
+
+            using var preview = await host.PostAsync("/api/gm/v1/mail/preview", csrf,
+                new GmMailEditorRequest("test", "body", [1], [new(achievementTitleId, 1)], 0));
+            Assert.Equal(HttpStatusCode.BadRequest, preview.StatusCode);
+            var body = await preview.Content.ReadAsStringAsync();
+            Assert.Contains("成就称号", body, StringComparison.Ordinal);
+        }
+
+        // 26132 ((旧) 怪兽猎杀者) is not bound to any achievement slot and remains selectable and sendable.
+        var freePage = (await host.Client.GetFromJsonAsync<ItemCatalogPage>("/api/gm/v1/mail/items?itemId=26132"))!;
+        Assert.Equal(26132, Assert.Single(freePage.Items).ItemId);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/gm/v1/mail/items/26132")).StatusCode);
+        using var freePreview = await host.PostAsync("/api/gm/v1/mail/preview", csrf,
+            new GmMailEditorRequest("test", "body", [1], [new(26132, 1)], 0));
+        Assert.Equal(HttpStatusCode.OK, freePreview.StatusCode);
+    }
 }
