@@ -29,7 +29,7 @@ evidence:
   - eacd6d279731:Docs/Refactor/TableOwnershipRuling.md
   - eacd6d279731:Docs/Agent/ArchitecturePhilosophy.md
   - eacd6d279731:Docs/Agent/RefactorPreferences.md
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # 分层架构、领域建模与新功能接入规范
@@ -102,7 +102,7 @@ updated: 2026-12-17
   - `DependencyGraphArchitectureTests`：在生产容器组合上检查依赖环。
   - `RequiredDependencyArchitectureTests`：校验无可选/可空依赖与唯一公开构造器。
   - `RegistrationArchitectureTests`：拒绝静默覆盖的重复服务注册。
-  - `CommandHandlerArchitectureTests`：守卫协议/内部 CMD 的精确依赖白名单。
+  - `CommandHandlerArchitectureTests` 检查协议和内部 CMD 的构造依赖。`SessionEntryCoordinator`、`IDungeonDepartureTrigger` 和 `DungeonRunDeliveryRegistry` 仅允许 `Restricted` 表中各自获准的处理器直接注入。调整授权时，核对实际构造参数，保留合法处理器和同一依赖被其他处理器注入的正反例。普通领域服务和时钟沿用通用规则。
 
 ## 三、领域对象定式与表归属裁定
 
