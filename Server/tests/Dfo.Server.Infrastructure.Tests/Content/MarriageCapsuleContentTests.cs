@@ -24,7 +24,7 @@ public sealed class MarriageCapsuleContentTests
         var item=await new PvfExperienceItemDefinitionSource(provider, options: new Dfo.Server.Infrastructure.Content.PvfContentOptions()).GetAsync(10002910,default);
         Assert.NotNull(item); Assert.True(item.IsReadable); Assert.Equal(ExperienceItemGrantKind.Fixed,item.GrantKind);
         Assert.Equal(30000u,item.Value); Assert.Equal(30,item.MinimumLevel); Assert.Equal(84,item.MaximumLevel);
-        var dungeon=await new PvfDungeonDefinitionSource(provider).GetAsync(3541,default);
+        var dungeon=await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(3541,default);
         Assert.NotNull(dungeon); Assert.Equal(30,dungeon.MinimumRequiredLevel);Assert.False(dungeon.ConsumesFatigue);
         Assert.Equal(new[]{30,85},dungeon.RecommendedLevels); Assert.Equal(new byte[]{2},dungeon.SupportedDifficulties);
         Assert.Equal(new DungeonRequiredItem(10002609,3,true),Assert.Single(dungeon.RequiredItems));

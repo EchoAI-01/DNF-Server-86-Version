@@ -88,7 +88,7 @@ public sealed class PvfLinkedDungeonTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var circus = (await source.GetAsync(4103, default))!;
         var theatre = (await source.GetAsync(4114, default))!;
         Assert.NotNull(circus.LinkedDungeon);

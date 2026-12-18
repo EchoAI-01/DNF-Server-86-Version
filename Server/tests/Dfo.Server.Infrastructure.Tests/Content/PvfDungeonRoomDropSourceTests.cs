@@ -243,7 +243,7 @@ public sealed class PvfDungeonRoomDropSourceTests
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
         var drops = new PvfDungeonRoomDropSource(provider);
-        var definitions = new PvfDungeonDefinitionSource(provider);
+        var definitions = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         foreach (var dungeonId in new[] { 80, 101, 102, 103, 164 })
         {

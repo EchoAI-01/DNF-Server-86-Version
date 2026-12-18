@@ -11,7 +11,7 @@ public sealed class HerasContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var heras = await new PvfHerasContentSource(provider, new PvfDungeonDefinitionSource(provider))
+        var heras = await new PvfHerasContentSource(provider, new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance))
             .ReadAsync(HerasRuleService.ScheduleEventId, default);
         Assert.Equal(3, heras.DailyEntries);
         Assert.Equal(9, Assert.Single(heras.Dungeon.Mazes).Cells.Count);

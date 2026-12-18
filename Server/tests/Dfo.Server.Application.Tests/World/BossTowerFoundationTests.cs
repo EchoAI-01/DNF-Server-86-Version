@@ -40,7 +40,7 @@ public sealed class BossTowerFoundationTests
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var services = ContentArchive.CreateContentProvider();
         var provider = services.GetRequiredService<PvfArchiveProvider>();
-        var ordinary = new PvfDungeonDefinitionSource(provider);
+        var ordinary = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         Assert.Null(await ordinary.GetAsync(3505, default));
         var header = await ordinary.GetAdmissionAsync(3505, default);
         Assert.NotNull(header);

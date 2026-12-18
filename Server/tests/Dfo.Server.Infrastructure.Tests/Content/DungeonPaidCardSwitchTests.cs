@@ -40,7 +40,7 @@ public sealed class DungeonPaidCardSwitchTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(dungeonId, CancellationToken.None);
 
@@ -58,7 +58,7 @@ public sealed class DungeonPaidCardSwitchTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(dungeonId, CancellationToken.None);
 
@@ -81,7 +81,7 @@ public sealed class DungeonPaidCardSwitchTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(100, CancellationToken.None);
 

@@ -76,7 +76,7 @@ public sealed class PvfCycleDungeonTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var rules = new DungeonStructureRuleService(source, new PvfDungeonMapDefinitionSource(provider), TestRequired.NoQuests);
         var facts = new DungeonEntryFacts(DungeonDifficulty.Normal, [14825], [], DungeonEntryIntent.Cycle(92, 14825));
         var route = new MazeCell[] { new(0, 4), new(1, 4), new(1, 3), new(2, 3),
@@ -115,7 +115,7 @@ public sealed class PvfCycleDungeonTests
         Assert.True(quest.IsRepeatable);
         Assert.Contains(quest.Rewards, x => x.Kind == QuestRewardKind.CircleDungeon);
         Assert.Contains(quest.SeekingItems!, x => x.ItemId == 4396 && x.RequiredCount == 1);
-        var definition = await new PvfDungeonDefinitionSource(provider).GetAsync(84, default);
+        var definition = await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(84, default);
         Assert.Contains(definition!.Mazes, x => x.QuestConnection?.QuestId == 15203);
     }
 

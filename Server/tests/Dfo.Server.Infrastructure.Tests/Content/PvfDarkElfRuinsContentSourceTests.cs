@@ -54,7 +54,7 @@ public sealed class PvfDarkElfRuinsContentSourceTests
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
         var content = new PvfDarkElfRuinsContentSource(provider);
-        var dungeons = new PvfDungeonDefinitionSource(provider);
+        var dungeons = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var rules = new DarkElfRuinsRuleService(content, dungeons, new());
         var layouts = new DungeonStructureRuleService(dungeons, new PvfDungeonMapDefinitionSource(provider), TestRequired.NoQuests);
         const int ruinsTicket = 490002384;

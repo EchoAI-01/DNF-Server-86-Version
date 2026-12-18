@@ -43,7 +43,7 @@ public sealed class DungeonResultCardDeclarationTests
         Assert.DoesNotContain(OrdinaryDungeonId, declared);
 
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         foreach (var dungeonId in declared)
         {
             var dungeon = await source.GetAsync(dungeonId, CancellationToken.None);
@@ -67,7 +67,7 @@ public sealed class DungeonResultCardDeclarationTests
         Assert.DoesNotContain(OrdinaryDungeonId, switched.Keys);
 
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var reachable = new List<int>();
         foreach (var dungeonId in switched.Keys)
         {

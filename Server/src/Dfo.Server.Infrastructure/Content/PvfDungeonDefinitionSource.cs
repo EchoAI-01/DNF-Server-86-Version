@@ -4,6 +4,7 @@ using Dfo.Pvf;
 using Dfo.Pvf.Tokens;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.World;
+using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Infrastructure.Content;
 
@@ -66,10 +67,10 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
     }
 
     private const string ListPath = "dungeon/dungeon.lst";
-    private const int GentNorthGate = 88;
-    private const int At5tWalker = 61235;
-    private const int BattleshipDeck = 4109;
-    private const int At5tWalkerEx = 110021;
+    private const string MonsterListPath = "monster/monster.lst";
+    private const string MonsterDirectory = "monster";
+    private const string MonsterObjectTypeTag = "[monster object type]";
+    private const string RidableObjectType = "[ridable object]";
     private const string RandomizedObjectCreation = "[randomized object creation]";
     private const string CloseRandomizedObjectCreation = "[/randomized object creation]";
     private const string DungeonDirectory = "dungeon";
@@ -77,12 +78,19 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
     private const string BossRoomKeyword = "boss";
 
     private readonly PvfArchiveProvider _provider;
+    private readonly ILogger<PvfDungeonDefinitionSource> _logger;
     private readonly Lock _gate = new();
     private readonly Dictionary<int, DungeonDefinition?> _cache = [];
     private readonly Dictionary<int, DungeonAdmissionDefinition?> _admissions = [];
+    private readonly Dictionary<int, bool> _ridableMonsters = [];
     private IReadOnlyDictionary<int, string>? _paths;
+    private IReadOnlyDictionary<int, string>? _monsterPaths;
 
-    public PvfDungeonDefinitionSource(PvfArchiveProvider provider) => _provider = provider;
+    public PvfDungeonDefinitionSource(PvfArchiveProvider provider, ILogger<PvfDungeonDefinitionSource> logger)
+    {
+        _provider = provider;
+        _logger = logger;
+    }
 
     public string Name => "dungeon-index";
 
@@ -100,7 +108,9 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
             if (_cache.TryGetValue(dungeonId, out var cached))
                 return ValueTask.FromResult(cached);
 
-            var definition = Read(_provider.Archive, Paths(), dungeonId, out var admission);
+            var archive = _provider.Archive;
+            var definition = Read(archive, Paths(), dungeonId,
+                templateId => IsRidableMonster(archive, templateId), _logger, out var admission);
             _admissions[dungeonId] = admission;
             _cache[dungeonId] = definition;
             return ValueTask.FromResult(definition);
@@ -128,10 +138,48 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         return _paths = paths;
     }
 
+    private IReadOnlyDictionary<int, string> MonsterPaths(PvfArchive archive)
+    {
+        if (_monsterPaths is not null)
+            return _monsterPaths;
+
+        return _monsterPaths = archive.FindFile(MonsterListPath) >= 0
+            ? PvfListFile.Paths(archive, MonsterListPath, Dfo.Pvf.PvfListDuplicates.First)
+            : ImmutableDictionary<int, string>.Empty;
+    }
+
+    private bool IsRidableMonster(PvfArchive archive, int templateId)
+    {
+        if (templateId <= 0)
+            return false;
+        if (_ridableMonsters.TryGetValue(templateId, out var cached))
+            return cached;
+
+        var ridable = false;
+        if (MonsterPaths(archive).TryGetValue(templateId, out var relativePath))
+        {
+            var document = PvfDocument.TryOpen(archive, $"{MonsterDirectory}/{relativePath}", PvfPreamble.Ignore);
+            if (document is not null)
+            {
+                ridable = document.Sections.Any(section =>
+                    section.Name == MonsterObjectTypeTag
+                    && section.Values.Any(value =>
+                        value.IsString
+                        && string.Equals(archive.ResolveString(value.Value), RidableObjectType, StringComparison.OrdinalIgnoreCase)));
+            }
+        }
+
+        _ridableMonsters[templateId] = ridable;
+        return ridable;
+    }
+
     private static DungeonDefinition? Read(
         PvfArchive archive,
         IReadOnlyDictionary<int, string> paths,
-        int dungeonId, out DungeonAdmissionDefinition? admission)
+        int dungeonId,
+        Func<int, bool> isRidableMonster,
+        ILogger logger,
+        out DungeonAdmissionDefinition? admission)
     {
         admission = null;
         if (!paths.TryGetValue(dungeonId, out var relativePath))
@@ -173,12 +221,6 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         List<DungeonClearCondition>? clearBlock = null;
         var inTeamClearBlock = false;
         DungeonBossRoomEntranceCondition? bossRoomEntrance = null;
-        var walker = dungeonId switch
-        {
-            GentNorthGate => At5tWalker,
-            BattleshipDeck => At5tWalkerEx,
-            _ => (int?)null,
-        };
 
         void Unique(PvfField field)
         {
@@ -188,7 +230,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         for (var sectionIndex = 0; sectionIndex < document.Sections.Count; sectionIndex++)
         {
             var section = document.Sections[sectionIndex];
-            if (walker is int walkerId && draft is not null && section.Name == RandomizedObjectCreation)
+            if (draft is not null && section.Name == RandomizedObjectCreation)
             {
                 var block = document.Sections.Skip(sectionIndex + 1)
                     .TakeWhile(entry => entry.Name != CloseRandomizedObjectCreation && entry.Name != Fields.MazeInfoField.Name)
@@ -196,7 +238,8 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
                 sectionIndex += block.Length + 1;
                 Require(sectionIndex < document.Sections.Count && document.Sections[sectionIndex].Name == CloseRandomizedObjectCreation,
                     archivePath, RandomizedObjectCreation, "unterminated maze object group");
-                draft.InitialObjectSpawns.AddRange(ReadInitialWalkers(archive, archivePath, block, walkerId));
+                draft.InitialObjectSpawns.AddRange(ReadInitialRidableObjects(
+                    archive, dungeonId, archivePath, draft.Index, block, isRidableMonster, logger));
                 continue;
             }
             if (section.Name == BossRoomEntranceStart)
@@ -536,18 +579,20 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
     private const string IgnoreDefaultClear = "[ignore default dungeon clear]";
     private const string BossRoomEntranceStart = "[boss room entrance condition]";
 
-    private static IReadOnlyList<DungeonObjectSpawn> ReadInitialWalkers(
-        PvfArchive archive, string path, PvfSection[] block, int walkerId)
+    private static IReadOnlyList<DungeonObjectSpawn> ReadInitialRidableObjects(
+        PvfArchive archive,
+        int dungeonId,
+        string path,
+        int mazeIndex,
+        PvfSection[] block,
+        Func<int, bool> isRidableMonster,
+        ILogger logger)
     {
         var objectStart = Array.FindIndex(block, section => section.Name == "[object]");
         if (objectStart < 0)
             return [];
-        var selection = block.Take(objectStart).SingleOrDefault(section => section.Name == "[select]");
-        // Both walker groups select every declared object, so there is no random choice to make.
-        if (selection is null || PvfField.Int32("[select]").Decode(archive, selection.Values, path)
-                != block.Count(section => section.Name == "[object]"))
-            return [];
 
+        var selection = block.Take(objectStart).SingleOrDefault(section => section.Name == "[select]");
         var spawns = new List<DungeonObjectSpawn>();
         var map = PvfField.Int32List("[map]");
         var pos = PvfField.Int32List("[pos]");
@@ -557,25 +602,51 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
             var objectEnd = Array.FindIndex(block, objectStart + 1, section => section.Name == "[/object]");
             Require(objectEnd > objectStart, path, RandomizedObjectCreation, "unterminated object");
             var item = block[(objectStart + 1)..objectEnd];
-            var template = item.SingleOrDefault(section => index.Matches(section.Name));
-            if (template is null || index.Decode(archive, template.Values, path) != walkerId
-                || item.Any(section => section.Name == "[object type]")
+            if (item.Any(section => section.Name == "[object type]")
                 || !item.Any(section => section.Name == "[neutral]"))
+                return [];
+
+            var template = item.SingleOrDefault(section => index.Matches(section.Name));
+            if (template is null)
+                return [];
+
+            var templateId = index.Decode(archive, template.Values, path);
+            if (!isRidableMonster(templateId))
                 return [];
 
             var cell = Pair(item, map);
             var position = Pair(item, pos);
             // Ridable monster templates use mode 0. Spawn once per run, on first entry to the cell.
             spawns.Add(new(new(CellCoordinate(cell[0], path, map), CellCoordinate(cell[1], path, map)),
-                position[0], position[1], walkerId, Team: 200, SpawnMode: 0, Regenerate: false));
+                position[0], position[1], templateId, Team: 200, SpawnMode: 0, Regenerate: false));
             objectStart = Array.FindIndex(block, objectEnd + 1, section => section.Name == "[object]");
         }
+
+        if (selection is null)
+        {
+            logger.LogWarning(
+                "Skipping ridable object group without [select] in dungeon {DungeonId} ({Path}) maze {MazeIndex} ({ObjectCount} objects).",
+                dungeonId, path, mazeIndex, spawns.Count);
+            return [];
+        }
+
+        // Only emit groups whose [select] chooses every declared ridable object; true random-draw
+        // groups (select < objects) remain unemitted until their selection semantics are verified.
+        var selectCount = PvfField.Int32("[select]").Decode(archive, selection.Values, path);
+        if (selectCount != spawns.Count)
+        {
+            logger.LogWarning(
+                "Skipping random-selection ridable object group in dungeon {DungeonId} ({Path}) maze {MazeIndex}: [select]={SelectCount} differs from declared object count {ObjectCount}.",
+                dungeonId, path, mazeIndex, selectCount, spawns.Count);
+            return [];
+        }
+
         return spawns;
 
         IReadOnlyList<int> Pair(PvfSection[] item, PvfField<IReadOnlyList<int>> field)
         {
             var entry = item.SingleOrDefault(section => field.Matches(section.Name));
-            Require(entry is not null, path, field, "missing AT-5T position");
+            Require(entry is not null, path, field, "missing ridable object position");
             var values = field.Decode(archive, entry!.Values, path);
             Require(values.Count == 2, path, field, "expected one coordinate pair");
             return values;
@@ -748,7 +819,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         foreach (var spawn in draft.InitialObjectSpawns)
         {
             if (!cells.ContainsKey(spawn.Cell))
-                configurationErrors.Add($"AT-5T declared outside occupied maze cells at ({spawn.Cell.X},{spawn.Cell.Y})");
+                configurationErrors.Add($"ridable object {spawn.ObjectId} declared outside occupied maze cells at ({spawn.Cell.X},{spawn.Cell.Y})");
         }
         mazes.Add(new MazeDefinition(draft.Index, draft.Width, draft.Height,
             new System.Collections.ObjectModel.ReadOnlyDictionary<MazeCell, DungeonCellDefinition>(cells),

@@ -18,7 +18,7 @@ public sealed class DungeonBossRoomEntranceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var entrance = (await new PvfDungeonDefinitionSource(provider).GetAsync(2010, default))!.BossRoomEntrance;
+        var entrance = (await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(2010, default))!.BossRoomEntrance;
         Assert.NotNull(entrance);
         Assert.True(entrance!.IsExecutable);
         Assert.True(entrance.SkipsBossRoomCheck);
@@ -32,7 +32,7 @@ public sealed class DungeonBossRoomEntranceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var station = (await source.GetAsync(2016, default))!.BossRoomEntrance!;
         Assert.Equal(56616, station.SummonCode);
         Assert.Equal(4, station.Hunts.Count);
@@ -58,7 +58,7 @@ public sealed class DungeonBossRoomEntranceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var rules = new DungeonStructureRuleService(new PvfDungeonDefinitionSource(provider),
+        var rules = new DungeonStructureRuleService(new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance),
             new PvfDungeonMapDefinitionSource(provider), TestRequired.NoQuests);
         var cells = new HashSet<MazeCell>();
         for (var seed = 0; seed < 24; seed++)
@@ -85,7 +85,7 @@ public sealed class DungeonBossRoomEntranceContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var rules = new DungeonStructureRuleService(new PvfDungeonDefinitionSource(provider),
+        var rules = new DungeonStructureRuleService(new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance),
             new PvfDungeonMapDefinitionSource(provider), TestRequired.NoQuests);
         var layout = (await rules.ResolveAsync(2016,
             new DungeonEntryFacts(DungeonDifficulty.Normal, [], [], DungeonEntryIntent.Interactive), 3, default))!;

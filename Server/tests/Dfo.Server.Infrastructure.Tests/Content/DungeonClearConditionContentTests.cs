@@ -12,7 +12,7 @@ public sealed class DungeonClearConditionContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var dungeon = await new PvfDungeonDefinitionSource(provider).GetAsync(160, default);
+        var dungeon = await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(160, default);
         var maze = Assert.Single(dungeon!.Mazes, maze => maze.QuestConnection?.QuestId == 1842);
         var condition = Assert.Single(maze.ClearConditions);
         Assert.Equal((DungeonClearConditionKind.DestroyObject, 10601, 1),
@@ -26,7 +26,7 @@ public sealed class DungeonClearConditionContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var infiltrate = (await source.GetAsync(2005, default))!;
         var clearMap = Assert.Single(infiltrate.Mazes[0].ClearConditions);
@@ -57,7 +57,7 @@ public sealed class DungeonClearConditionContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var dungeon = await new PvfDungeonDefinitionSource(provider).GetAsync(dungeonId, default);
+        var dungeon = await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(dungeonId, default);
         if (dungeon is null) return; // A territory map without a maze is not this reader's concern.
         Assert.True(dungeon.IgnoresDefaultClear);
         Assert.All(dungeon.Mazes, maze => Assert.Empty(maze.ClearConditions));
@@ -68,7 +68,7 @@ public sealed class DungeonClearConditionContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var failures = new List<string>();
         var entries = new List<DungeonClearCondition>();
         var ignoring = 0;
