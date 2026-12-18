@@ -71,7 +71,7 @@ public sealed class MarriageProposalContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var definitions = new PvfDungeonDefinitionSource(provider);
+        var definitions = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var maps = new PvfDungeonMapDefinitionSource(provider);
         var map = (await maps.ListForDungeonAsync(2, default)).First();
         var source = new PvfMarriageDungeonContentSource(provider, definitions, maps);

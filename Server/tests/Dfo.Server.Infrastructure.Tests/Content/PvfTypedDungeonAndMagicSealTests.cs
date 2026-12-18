@@ -18,7 +18,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
             .Tag("[event required item]").Int(10004955).Int(identical ? 1 : 2).Int(1);
         AddMaze(script).End();
         using var file = new BuiltArchive(builder);
-        var source = new PvfDungeonDefinitionSource(file.Provider);
+        var source = new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         if (!identical)
             await Assert.ThrowsAsync<InvalidDataException>(() => source.GetAsync(7, default).AsTask());
         else
@@ -37,7 +37,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         if (defect == "extra") script.Int(3);
         AddMaze(script).End();
         using var file = new BuiltArchive(builder);
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default).AsTask());
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default).AsTask());
         Assert.Contains("dungeon/test.dgn", error.Message);
         Assert.Contains("[minimum required level]", error.Message);
     }
@@ -51,7 +51,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
             .Tag("[minimum required level]").Int(46);
         AddMaze(script).End();
         using var file = new BuiltArchive(builder);
-        var dungeon = await new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default);
+        var dungeon = await new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default);
         Assert.NotNull(dungeon);
         Assert.Equal((byte)46, dungeon.MinimumRequiredLevel);
         Assert.Equal((byte)5, dungeon.BasisLevel);
@@ -69,7 +69,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         if (damageFirst) script.Int(46); else script.Int(256);
         AddMaze(script).End();
         using var file = new BuiltArchive(builder);
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default).AsTask());
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default).AsTask());
         Assert.Contains("[minimum required level]", error.Message);
         Assert.Contains("dungeon/test.dgn", error.Message);
     }
@@ -87,7 +87,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         if (field == "[map specification]") script.Quoted("map");
         script.Int(1).Tag("[unknown]").End();
         using var file = new BuiltArchive(builder);
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default).AsTask());
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default).AsTask());
         Assert.Contains(field, error.Message);
         Assert.Contains("dungeon/test.dgn", error.Message);
     }
@@ -100,7 +100,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         AddMaze(script).Tag("[quest connection]").Int(0).Int(1776);
         AddMaze(script).Tag("[quest connection]").Int(1).Int(1777).End();
         using var file = new BuiltArchive(builder);
-        var dungeon = await new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default);
+        var dungeon = await new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default);
         Assert.NotNull(dungeon);
         Assert.Equal(2, dungeon.Mazes.Count);
         Assert.Equal((byte)1, dungeon.MinimumRequiredLevel);
@@ -118,7 +118,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
             .Quoted("boss").Int(8).Int(0).Int(27142).Int(27143).Int(27144).Int(27145)
             .Tag("[start map]").Int(7).Int(0).Tag("[boss map]").Int(8).Int(0).End();
         using var file = new BuiltArchive(builder);
-        var dungeon = await new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default);
+        var dungeon = await new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default);
         Assert.NotNull(dungeon);
         var cells = Assert.Single(dungeon.Mazes).Cells;
         Assert.Equal(2, cells.Count);
@@ -142,7 +142,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         if (defect == "string") script.Quoted("broken kind");
         script.End();
         using var file = new BuiltArchive(builder);
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default).AsTask());
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default).AsTask());
         Assert.Contains("[map specification]", error.Message);
         Assert.Contains("dungeon/test.dgn", error.Message);
     }
@@ -164,7 +164,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         AddMaze(script).End();
         using var file = new BuiltArchive(builder);
 
-        var dungeon = await new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default);
+        var dungeon = await new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default);
 
         Assert.NotNull(dungeon);
         Assert.Equal(2, dungeon.Mazes.Count);
@@ -196,7 +196,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         using var file = new BuiltArchive(builder);
 
         var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default).AsTask());
+            new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default).AsTask());
 
         Assert.Contains("[map specification]", error.Message);
         Assert.Contains(defect switch {
@@ -216,7 +216,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
             .Quoted("boss").Int(1).Int(0).Int(11).Quoted("map").Int(2).Int(0).Int(12)
             .Tag("[start map]").Int(0).Int(0).Tag("[boss map]").Int(1).Int(0).End();
         using var file = new BuiltArchive(builder);
-        var maze = Assert.Single((await new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default))!.Mazes);
+        var maze = Assert.Single((await new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default))!.Mazes);
 
         Assert.Null(maze.ConfigurationError);
         Assert.Equal(2, maze.Cells.Count);
@@ -243,7 +243,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         AddMaze(script).End();
         using var file = new BuiltArchive(builder);
 
-        var dungeon = await new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default);
+        var dungeon = await new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default);
 
         Assert.NotNull(dungeon);
         Assert.Equal(3, dungeon.Mazes.Count);
@@ -283,7 +283,7 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         using var file = new BuiltArchive(builder);
 
         var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            new PvfDungeonDefinitionSource(file.Provider).GetAsync(7, default).AsTask());
+            new PvfDungeonDefinitionSource(file.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(7, default).AsTask());
 
         Assert.Contains("dungeon/test.dgn", error.Message);
         Assert.Contains(defect == "invalid-greed" ? "[greed]" : "[map specification]", error.Message);

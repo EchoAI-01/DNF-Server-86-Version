@@ -88,7 +88,7 @@ public sealed class LostLandContentTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var content = await new PvfLostLandContentSource(provider, new PvfDungeonDefinitionSource(provider)).ReadAsync(default);
+        var content = await new PvfLostLandContentSource(provider, new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance)).ReadAsync(default);
         Assert.Equal(4000, content.Dungeon.DungeonId);
         Assert.Equal(25, content.Dungeon.MinimumRequiredLevel);
         Assert.False(content.Dungeon.ConsumesFatigue);

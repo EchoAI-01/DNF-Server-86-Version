@@ -17,7 +17,7 @@ public sealed class DungeonChampionRatesTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var dungeon = await new PvfDungeonDefinitionSource(provider).GetAsync(dungeonId, CancellationToken.None);
+        var dungeon = await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(dungeonId, CancellationToken.None);
         Assert.NotNull(dungeon);
         Assert.Equal(rates, dungeon!.ChampionRates);
     }
@@ -31,7 +31,7 @@ public sealed class DungeonChampionRatesTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var failures = new List<string>();
         var declared = 0;
         foreach (var (id, _) in PvfListFile.Read(provider.Archive, "dungeon/dungeon.lst"))

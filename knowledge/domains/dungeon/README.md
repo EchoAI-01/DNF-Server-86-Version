@@ -81,7 +81,7 @@ evidence:
   - eacd6d279731:Document/下一个地下城按钮待实现-20260922.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/OrdinaryDungeonRechallenge-Deployment-20261020.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/NextRoundDeployment-20261020.md
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # 地下城与副本域总览
@@ -136,6 +136,7 @@ PVF 档案中不存在统一的 `[dungeon type]` 枚举（仅少数特例家族�
 3. MAP `[greed]` 两 token 分别表示连接模式与允许入口掩码；未绑定普通格按 `[dungeon]` 归属、模式与入口方向查池，并结合稳定排序与显式种子冻结于首访 Cell。
 4. 同一 MAP 被多格复用时，Actor 序号基数混入 Cell 坐标以降低跨房号段碰撞。
 5. 清房判据：`DungeonCellActorState.BlocksClear` 基于敌对属性 `IsHostile`（涵盖普通怪与敌对 APC，排除友方/中立/未触发深渊模板）。普通房需清空全部阻塞敌人；Boss 房最后一个敌对 Boss（普通 Boss 类型 3 或 APC Boss 类型 8）死亡时自动清理剩余非 Boss 敌人（不发经验与掉落）。Boss 房不可向普通相邻房退出。
+6. 迷宫初生载具：`PvfDungeonDefinitionSource` 解析所有迷宫的 `[randomized object creation]`，按 `monster/monster.lst` 中模板的 `[monster object type] = [ridable object]` 识别无 `[object type]` 的中立载具组（支持同组多模板，如 164 树精繁殖地多尼尔 `69000`–`69003`、88 根特北门 AT-5T `61235`、4109 战舰甲板 `110021`）。仅当 `[select]` 等于组内对象总数时冻结进 `MazeDefinition.InitialObjectSpawns`（`Team=200, SpawnMode=0, Regenerate=false`），于该格首次进入时经 `NOTI 0x001D` 对象段下发；`[select]` 小于对象总数的随机抽取载具组（如 3032/3033）暂不下发并记 warning 日志；非载具及 `passive object` 组保持忽略（暗精灵遗迹等由专属内容源处理）。
 
 ---
 

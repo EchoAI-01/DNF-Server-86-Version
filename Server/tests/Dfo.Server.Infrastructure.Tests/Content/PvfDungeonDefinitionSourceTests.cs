@@ -19,7 +19,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         var treasure = (await source.GetAsync(3557, default))!;
         Assert.True(treasure.IsSpiciesDungeon);
         Assert.False(treasure.ConsumesFatigue);
@@ -35,7 +35,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         Assert.Contains(56349, (await source.GetAsync(5006, default))!.NamedMonsterCodes);
         Assert.Empty((await source.GetAsync(80, default))!.NamedMonsterCodes);
     }
@@ -51,7 +51,7 @@ public sealed class PvfDungeonDefinitionSourceTests
         var declaration = Assert.Single(PvfListFile.Read(provider.Archive, "dungeon/dungeon.lst"),
             item => string.Equals(item.RelativePath, "timegate/formacartel_r.dgn", StringComparison.OrdinalIgnoreCase));
 
-        var dungeon = await new PvfDungeonDefinitionSource(provider).GetAsync(declaration.Id, default);
+        var dungeon = await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(declaration.Id, default);
 
         Assert.NotNull(dungeon);
         var maze = Assert.Single(dungeon.Mazes, item => item.QuestConnection?.QuestId == 2389);
@@ -64,7 +64,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         foreach (var id in new[] {1500,1501,1502,1504,1506,1507,200,201,202,203,204,205,206})
         {
             var definition = await source.GetAsync(id, default);
@@ -78,7 +78,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var dungeon = (await new PvfDungeonDefinitionSource(provider).GetAsync(1500, default))!;
+        var dungeon = (await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(1500, default))!;
         Assert.Equal(new[] {new DungeonRequiredItem(3037, 120, true), new DungeonRequiredItem(3332, 10, true)}, dungeon.RequiredItems);
         Assert.Equal(new byte[] {2}, dungeon.SupportedDifficulties);
         Assert.Equal((byte)85, dungeon.MinimumRequiredLevel);
@@ -89,7 +89,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var dungeon = await new PvfDungeonDefinitionSource(provider).GetAsync(77, default);
+        var dungeon = await new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance).GetAsync(77, default);
         var maze = dungeon!.Mazes[0];
         Assert.Equal(16, maze.Cells.Count);
         Assert.Contains(new MazeCell(2, 1), maze.Cells.Keys);
@@ -101,7 +101,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
         Assert.Equal(new byte[] {0,1,2,3,4}, (await source.GetAsync(70, default))!.SupportedDifficulties);
         Assert.Equal(new byte[] {1}, (await source.GetAsync(7, default))!.SupportedDifficulties);
         Assert.Empty((await source.GetAsync(TutorialDungeonId, default))!.SupportedDifficulties!);
@@ -112,7 +112,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(TutorialDungeonId, CancellationToken.None);
 
@@ -142,7 +142,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var maze = (await source.GetAsync(TutorialDungeonId, CancellationToken.None))!.Mazes[0];
 
@@ -178,7 +178,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(SwordmanTutorialDungeonId, CancellationToken.None);
 
@@ -224,7 +224,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(144, CancellationToken.None);
 
@@ -238,7 +238,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(144, CancellationToken.None);
 
@@ -294,7 +294,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(dungeonId, CancellationToken.None);
 
@@ -313,7 +313,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(6001, CancellationToken.None);
 
@@ -333,7 +333,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var dungeon = await source.GetAsync(TutorialDungeonId, CancellationToken.None);
 
@@ -351,7 +351,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         Assert.Null(await source.GetAsync(999_999, CancellationToken.None));
     }
@@ -365,7 +365,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         Assert.Null(await source.GetAsync(11000, CancellationToken.None));
     }
@@ -375,7 +375,7 @@ public sealed class PvfDungeonDefinitionSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var source = new PvfDungeonDefinitionSource(provider);
+        var source = new PvfDungeonDefinitionSource(provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PvfDungeonDefinitionSource>.Instance);
 
         var first = await source.GetAsync(TutorialDungeonId, CancellationToken.None);
         var second = await source.GetAsync(TutorialDungeonId, CancellationToken.None);
