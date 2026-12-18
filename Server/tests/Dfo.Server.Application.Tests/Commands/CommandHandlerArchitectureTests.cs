@@ -1,8 +1,10 @@
 using System.Reflection;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Parties;
+using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Protocol.Channel.Connect;
+using GameProtocol = Dfo.Server.Protocol.Game;
 
 namespace Dfo.Server.Application.Tests.Commands;
 
@@ -28,17 +30,13 @@ public sealed class CommandHandlerArchitectureTests
     /// Types that are not domain shapes and are still allowed, each with the reason it is allowed.
     /// </summary>
     /// <remarks>
-    /// This is the one hand-kept list, and it is meant to stay short. An entry belongs here only
-    /// when it is either an ambient platform capability or an explicitly named domain boundary
-    /// whose accepted ubiquitous-language name intentionally does not use the canonical suffix.
+    /// Only exemptions available to every workflow belong here. Keep consumer-specific
+    /// permissions in Restricted instead.
     /// </remarks>
     private static readonly IReadOnlyDictionary<Type, string> Exempt =
         new Dictionary<Type, string>
         {
             [typeof(Dfo.Server.Abstractions.World.IDungeonCardPresentationControl)] = "仅原翻牌生产者的固定两阶段与精确取消，不提供world或任意调度能力。",
-            [typeof(Dfo.Server.Abstractions.World.IDungeonDepartureTrigger)] = "仅在域离场单元返回后交出副本离开事实，由协议参与者执行既有登记表移除、Buff 清除与翻牌取消；不提供事务、发件箱或任意调度。",
-            [typeof(Dfo.Server.Protocol.Game.SelectCharacter.Entry.SessionEntryCoordinator)] =
-                "选角进入编排方：执行选角固定步骤，并按唯一槽位表执行已登记进入参与者的固定入场阶段，持有其事务边界与帧登记；不授CMD事务、发件箱或任意调度，不认识具体功能，不派发其它CMD。",
             [typeof(Dfo.Server.Protocol.Game.UseStackable.StackableUseOutcomes)] =
                 "道具使用结果组帧表：按结果类型把已提交的活动结果交给登记的组帧方，只产出回包之后的帧；不授事务、发件箱或任意调度，不认识具体活动；其后的每个组帧方受同一依赖守卫检查。",
             [typeof(Dfo.Server.Protocol.Game.QuestClearCoupon.QuestClearCouponActions)] =
@@ -74,8 +72,6 @@ public sealed class CommandHandlerArchitectureTests
                 "仅对指定会话执行已批准的返回城镇及其固定帧序，不选择副本或开启工作单元。",
             [typeof(Dfo.Server.Protocol.Game.DungeonEntry.DungeonEntryCoordinator)] =
                 "选图与城镇酷跑入口共用的固定入场阶段，在调用者的 CMD 中执行，不派发其它 CMD。",
-            [typeof(Dfo.Server.Protocol.Game.Dungeons.DungeonRunDeliveryRegistry)] =
-                "Protocol 自有的副本投影受众登记表：冻结 run 开始时的选中会话代次，供投递前比对当前会话；只登记、查找与移除受众，不读写世界、不开启事务。离场移除由离场参与者执行。",
             [typeof(Dfo.Server.Protocol.Game.StreetAssault.StreetAssaultBattleProjection)] =
                 "登记已提交的街决斗入场、开战与回城投影，事务由命令持有。",
             [typeof(Dfo.Server.Protocol.Game.PublicUpgradeProjection)] =
@@ -85,6 +81,44 @@ public sealed class CommandHandlerArchitectureTests
             [typeof(Dfo.Server.Abstractions.Telemetry.ITelemetryCollector)] =
                 "环境非阻塞遥测采集口：允许需发送协议回包的命令处理器（如 0x0252 SECURITY_STATUS）投递遥测样本，不涉及游戏状态、事务、发件箱或命令派发。",
         };
+
+    // 授权只覆盖直接注入该依赖的 CMD，不能从生产构造器自动生成，否则新消费者会自行获准。
+    private static readonly Dictionary<Type, (string Reason, Type[] Handlers)> Restricted = new()
+    {
+        [typeof(GameProtocol.SelectCharacter.Entry.SessionEntryCoordinator)] = (
+            "选角进入编排方：执行选角固定步骤，并按唯一槽位表执行已登记进入参与者的固定入场阶段，持有其事务边界与帧登记；不授CMD事务、发件箱或任意调度，不认识具体功能，不派发其它CMD。",
+            [typeof(GameProtocol.SelectCharacter.GameSelectCharacterCommandHandler)]),
+        [typeof(IDungeonDepartureTrigger)] = (
+            "仅在域离场单元返回后交出副本离开事实，由协议参与者执行既有登记表移除、Buff 清除与翻牌取消；不提供事务、发件箱或任意调度。",
+            [
+                typeof(GameProtocol.AntonRaid.AntonRaidDeadlineHandler),
+                typeof(GameProtocol.DungeonSelection.GameDungeonSelectionCommandHandler),
+                typeof(GameProtocol.GamePartyTransitionCommandHandler),
+                typeof(GameProtocol.GuardianAltar.GuardianAltarReturnCommandHandler),
+                typeof(GameProtocol.TowerReturnCommandHandler),
+            ]),
+        [typeof(GameProtocol.Dungeons.DungeonRunDeliveryRegistry)] = (
+            "Protocol 自有的副本投影受众登记表：冻结 run 开始时的选中会话代次，供投递前比对当前会话；只登记、查找与移除受众，不读写世界、不开启事务。离场移除由离场参与者执行。",
+            [
+                typeof(GameProtocol.Altar.AltarTimerCommandHandler),
+                typeof(GameProtocol.Altar.GameAltarCommandHandler),
+                typeof(GameProtocol.AntonRaid.AntonRaidDeadlineHandler),
+                typeof(GameProtocol.CardReward.GameCardCommandHandler),
+                typeof(GameProtocol.CharacterDeath.GameCharacterDeathCommandHandler),
+                typeof(GameProtocol.CharacterDeath.GameUseRevivalCoinCommandHandler),
+                typeof(GameProtocol.DungeonEntry.MoroLaboratoryDefenseCommands),
+                typeof(GameProtocol.DungeonSelection.GameDungeonSelectionCommandHandler),
+                typeof(GameProtocol.GameMapLoadingCommandHandler),
+                typeof(GameProtocol.GameMonsterDeathCommandHandler),
+                typeof(GameProtocol.GamePartyTransitionCommandHandler),
+                typeof(GameProtocol.GroundPickup.GameGetItemCommandHandler),
+                typeof(GameProtocol.HerasTrial.GameHerasTrapCommandHandler),
+                typeof(GameProtocol.QuestCompletion.GameFinishQuestCommandHandler),
+                typeof(GameProtocol.StateSynchronization.LostLandCompletionCommandHandler),
+                typeof(GameProtocol.StateSynchronization.LostLandFeverCommandHandler),
+                typeof(GameProtocol.TowerReturnCommandHandler),
+            ]),
+    };
 
     private interface IPretendLifecycleDispatch;
     private interface IPretendScheduledDispatch;
@@ -145,13 +179,29 @@ public sealed class CommandHandlerArchitectureTests
         public bool Holds => bus is not null && characters is not null && units is not null;
     }
 
+    [Fact]
+    public void UnapprovedConsumerIsReportedForEachRestrictedDependency() =>
+        Assert.Equal(
+            [
+                "UnapprovedConsumer(DungeonRunDeliveryRegistry deliveries)",
+                "UnapprovedConsumer(IDungeonDepartureTrigger departures)",
+                "UnapprovedConsumer(SessionEntryCoordinator entry)",
+            ],
+            DependencyViolations([typeof(UnapprovedConsumer)]));
+
+    private sealed class UnapprovedConsumer(GameProtocol.SelectCharacter.Entry.SessionEntryCoordinator entry,
+        IDungeonDepartureTrigger departures, GameProtocol.Dungeons.DungeonRunDeliveryRegistry deliveries)
+    {
+        public bool Holds => entry is not null && departures is not null && deliveries is not null;
+    }
+
     private static string[] DependencyViolations(IEnumerable<Type> workflows)
     {
         return workflows
             .SelectMany(handler => handler.GetConstructors()
                 .SelectMany(constructor => constructor.GetParameters())
                 .Select(parameter => (Handler: handler, Parameter: parameter)))
-            .Where(candidate => !IsPermitted(candidate.Parameter.ParameterType))
+            .Where(candidate => !IsPermitted(candidate.Handler, candidate.Parameter.ParameterType))
             .Select(candidate =>
                 $"{candidate.Handler.Name}({candidate.Parameter.ParameterType.Name} "
                     + $"{candidate.Parameter.Name})")
@@ -239,13 +289,10 @@ public sealed class CommandHandlerArchitectureTests
     [InlineData(typeof(IEnumerable<Dfo.Server.Protocol.Game.QuestClearCoupon.IQuestClearCouponAction>))]
     [InlineData(typeof(Dfo.Server.Abstractions.Telemetry.IGameTelemetryIngress))]
     [InlineData(typeof(Dfo.Server.Abstractions.Telemetry.ITelemetryQueryService))]
-    public void ATypeOutsideTheVocabularyIsRefused(Type type) => Assert.False(IsPermitted(type));
+    public void ATypeOutsideTheVocabularyIsRefused(Type type) => Assert.False(IsPermitted(typeof(UnapprovedConsumer), type));
 
     [Theory]
     [InlineData(typeof(Dfo.Server.Abstractions.World.IDungeonCardPresentationControl))]
-    [InlineData(typeof(Dfo.Server.Abstractions.World.IDungeonDepartureTrigger))]
-    [InlineData(typeof(Dfo.Server.Protocol.Game.Dungeons.DungeonRunDeliveryRegistry))]
-    [InlineData(typeof(Dfo.Server.Protocol.Game.SelectCharacter.Entry.SessionEntryCoordinator))]
     [InlineData(typeof(Dfo.Server.Protocol.Game.UseStackable.StackableUseOutcomes))]
     [InlineData(typeof(Dfo.Server.Protocol.Game.QuestClearCoupon.QuestClearCouponActions))]
     [InlineData(typeof(ICharacterDomainService))]
@@ -267,12 +314,43 @@ public sealed class CommandHandlerArchitectureTests
     [InlineData(typeof(Dfo.Server.Abstractions.Execution.IOutboundOrdering))]
     [InlineData(typeof(Dfo.Server.Abstractions.Telemetry.ITelemetryCollector))]
     [InlineData(typeof(Microsoft.Extensions.Logging.ILogger<CommandHandlerArchitectureTests>))]
-    public void ADomainShapeOrANamedExemptionIsPermitted(Type type) => Assert.True(IsPermitted(type));
+    public void ADomainShapeOrANamedExemptionIsPermitted(Type type) => Assert.True(IsPermitted(typeof(UnapprovedConsumer), type));
+
+    [Theory]
+    [InlineData(typeof(GameProtocol.SelectCharacter.Entry.SessionEntryCoordinator),
+        typeof(GameProtocol.SelectCharacter.GameSelectCharacterCommandHandler), typeof(GameProtocol.GameMapLoadingCommandHandler))]
+    [InlineData(typeof(IDungeonDepartureTrigger),
+        typeof(GameProtocol.GuardianAltar.GuardianAltarReturnCommandHandler), typeof(GameProtocol.GameMapLoadingCommandHandler))]
+    [InlineData(typeof(GameProtocol.Dungeons.DungeonRunDeliveryRegistry),
+        typeof(GameProtocol.GameMapLoadingCommandHandler), typeof(GameProtocol.GuardianAltar.GuardianAltarReturnCommandHandler))]
+    public void PermissionForOneDependencyDoesNotGrantAnother(Type dependency, Type approved, Type other)
+    {
+        Assert.True(IsPermitted(approved, dependency));
+        Assert.False(IsPermitted(other, dependency));
+    }
+
+    [Fact]
+    public void RestrictedPermissionsMatchCurrentCommandHandlers()
+    {
+        var handlers = ProductionCommandHandlers().ToHashSet();
+        foreach (var (dependency, permission) in Restricted)
+        {
+            Assert.DoesNotContain(dependency, Exempt.Keys);
+            Assert.NotEmpty(permission.Handlers);
+            foreach (var handler in permission.Handlers)
+            {
+                Assert.Contains(handler, handlers);
+                Assert.Contains(handler.GetConstructors().SelectMany(c => c.GetParameters()),
+                    parameter => parameter.ParameterType == dependency);
+            }
+        }
+    }
 
     /// <summary>Every exemption states why it is one.</summary>
     [Fact]
     public void EveryExemptionCarriesItsReason() =>
-        Assert.All(Exempt, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Value)));
+        Assert.All(Exempt.Values.Concat(Restricted.Values.Select(permission => permission.Reason)),
+            reason => Assert.False(string.IsNullOrWhiteSpace(reason)));
 
     [Fact]
     public void ActualProtocolRegistrationsAreCoveredByTheStructuralSweep()
@@ -307,7 +385,7 @@ public sealed class CommandHandlerArchitectureTests
     public void CompleteDependenciesAndNullableBusinessValuesAreDifferentShapes()
     {
         Assert.Empty(IncompleteCollaborations(typeof(CompleteCollaboration)));
-        Assert.True(IsPermitted(typeof(ICommandWorkUnits)));
+        Assert.True(IsPermitted(typeof(CompleteCollaboration), typeof(ICommandWorkUnits)));
         var input = new OptionalBusinessInput(null);
         Assert.Null(input.Character);
         Func<int, int> pureTransform = value => value + 1;
@@ -364,9 +442,15 @@ public sealed class CommandHandlerArchitectureTests
     private static IEnumerable<Type> Implementations(Type contract) =>
         contract.Assembly.GetTypes().Where(type => !type.IsAbstract && contract.IsAssignableFrom(type));
 
-    private static bool IsPermitted(Type type) => Exempt.ContainsKey(type) || IsDomainShape(type)
-        || type == typeof(Microsoft.Extensions.Logging.ILogger)
-        || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Microsoft.Extensions.Logging.ILogger<>);
+    private static bool IsPermitted(Type handler, Type type)
+    {
+        if (Restricted.TryGetValue(type, out var permission))
+            return permission.Handlers.Contains(handler);
+
+        return Exempt.ContainsKey(type) || IsDomainShape(type)
+            || type == typeof(Microsoft.Extensions.Logging.ILogger)
+            || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Microsoft.Extensions.Logging.ILogger<>);
+    }
 
     /// <summary>
     /// A domain shape is an interface the seam layer publishes whose name says which of the two it
