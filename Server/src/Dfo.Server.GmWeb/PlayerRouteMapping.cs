@@ -57,8 +57,7 @@ internal static class PlayerRouteMapping
 }
 
 /// <summary>
-/// The player API's own reply mapping (SD-1a): it never goes through <see cref="GmRouteReplyMapper"/> and its operation
-/// ranges, and it answers every refusal with a <c>code</c>.
+/// The player API's own reply mapping (SD-1a): it never goes through <see cref="GmRouteReplyMapper"/> and answers every refusal with a <c>code</c>.
 /// </summary>
 internal sealed class PlayerRouteReplyMapper : IHttpRouteReplyMapper
 {

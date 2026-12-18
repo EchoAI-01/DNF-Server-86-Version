@@ -19,13 +19,6 @@ internal static class GmPlayerPortalEndpoints
     private const string Prefix = "/api/gm/v1/player-portal";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
-    /// <summary>The operations whose refusals <see cref="Failure"/> maps; named, not a range, so later values cannot fall in.</summary>
-    internal static IReadOnlySet<HttpRouteOperation> Operations { get; } = new HashSet<HttpRouteOperation>
-    {
-        HttpRouteOperation.PlayerPortalSettings, HttpRouteOperation.PlayerPortalSettingsChange, HttpRouteOperation.PlayerPortalSessions,
-        HttpRouteOperation.PlayerPortalKick, HttpRouteOperation.PlayerPortalKickAll,
-    };
-
     internal static void Map(RouteGroupBuilder group)
     {
         var permission = new GmRequiredPermission(GmPermission.All);
@@ -39,7 +32,7 @@ internal static class GmPlayerPortalEndpoints
             await Read<KickAllRequest>(c);
             return new KickPlayerPortalSessionsCommand(Secret(c), null);
         });
-        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission);
+        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission, GmFailurePolicy.PlayerPortal);
     }
 
     /// <summary>R-1: a stale revision is 409, not the initialization branch's 500.</summary>

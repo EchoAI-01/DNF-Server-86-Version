@@ -18,7 +18,7 @@ internal static class GmEventsEndpoints
         var permission = new GmRequiredPermission(GmPermission.All);
         Map("GET", "", HttpRouteOperation.Events, (HttpContext c) => new QueryGmEventsCommand(Secret(c)));
         Map("POST", "", HttpRouteOperation.EventsChange, async (HttpContext c) => new ChangeGmEventsCommand(Secret(c), await Read(c)));
-        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission);
+        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission, GmFailurePolicy.Configuration);
     }
     private static string Secret(HttpContext c)=>c.Request.Cookies[GmAccessBoundary.SessionCookie]!;
     private static async Task<EventChange> Read(HttpContext c)

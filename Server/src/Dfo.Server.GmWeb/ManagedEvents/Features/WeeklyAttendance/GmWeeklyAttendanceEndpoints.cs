@@ -11,5 +11,5 @@ internal static class GmWeeklyAttendanceEndpoints
     internal static void Map(RouteGroupBuilder group) =>
         GmRouteMapping.Map(group, "GET", "/api/gm/v1/events/weekly-attendance/settings", HttpRouteOperation.WeeklyAttendance,
             (HttpContext context) => new QueryGmWeeklyAttendanceSettingsCommand(context.Request.Cookies[GmAccessBoundary.SessionCookie]!),
-            new GmRequiredPermission(GmPermission.All));
+            new GmRequiredPermission(GmPermission.All), GmFailurePolicy.Configuration);
 }

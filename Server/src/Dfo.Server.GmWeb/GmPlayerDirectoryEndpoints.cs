@@ -22,7 +22,7 @@ internal static class GmPlayerDirectoryEndpoints
         Map("/characters", HttpRouteOperation.Characters, (HttpContext c) => new QueryGmCharactersCommand(Players(c, true)));
         Map("/accounts/{accountId}", HttpRouteOperation.Account, (string accountId) => new FindGmAccountCommand(Player(accountId, "账号")));
         Map("/characters/{characterId}", HttpRouteOperation.Character, (string characterId) => new FindGmCharacterCommand(Player(characterId, "角色")));
-        void Map(string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, "GET", "/api/gm/v1" + path, operation, parser, permission);
+        void Map(string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, "GET", "/api/gm/v1" + path, operation, parser, permission, GmFailurePolicy.PlayerDirectory);
     }
     private static GmPlayerFilter Players(HttpContext c, bool characters) => TryFilter(c.Request.Query, characters, out var filter)
         ? filter! : throw new HttpRouteInputException(400, "查询参数无效。");

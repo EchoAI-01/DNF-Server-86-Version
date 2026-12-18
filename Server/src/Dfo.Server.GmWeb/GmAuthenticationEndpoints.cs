@@ -29,8 +29,8 @@ internal static class GmAuthenticationEndpoints
         group.MapPost("/api/gm/v1/auth/login", LoginAsync).WithMetadata(new GmPublicEndpoint(), new EnqueuesItself(GameplayCallSource.Gm, HttpRouteOperation.GmLogin));
         group.MapGet("/api/gm/v1/auth/session", (HttpContext context) => Results.Ok(IdentityResponse((GmIdentity)context.Items[GmAccessBoundary.IdentityKey]!)))
             .WithMetadata(new GmRequiredPermission(GmPermission.None), new OutsideGameplay("不碰玩法状态的 HTTP 路由：边界已识别的身份"));
-        GmRouteMapping.Map(group, "POST", "/api/gm/v1/auth/logout", HttpRouteOperation.Logout, (HttpContext c) => new LogoutGmAdministratorCommand(c.Request.Cookies[GmAccessBoundary.SessionCookie]!), new GmRequiredPermission(GmPermission.None));
-        GmRouteMapping.Map(group, "GET", "/api/gm/v1/audit", HttpRouteOperation.Audit, QueryAudit, new GmRequiredPermission(GmPermission.ViewAudit));
+        GmRouteMapping.Map(group, "POST", "/api/gm/v1/auth/logout", HttpRouteOperation.Logout, (HttpContext c) => new LogoutGmAdministratorCommand(c.Request.Cookies[GmAccessBoundary.SessionCookie]!), new GmRequiredPermission(GmPermission.None), GmFailurePolicy.Propagate);
+        GmRouteMapping.Map(group, "GET", "/api/gm/v1/audit", HttpRouteOperation.Audit, QueryAudit, new GmRequiredPermission(GmPermission.ViewAudit), GmFailurePolicy.Propagate);
     }
 
     private static async Task<IResult> LoginAsync(HttpContext context, ICommandBus commands, IGmCredentialReader credentials, GmLoginLimiter limiter)
