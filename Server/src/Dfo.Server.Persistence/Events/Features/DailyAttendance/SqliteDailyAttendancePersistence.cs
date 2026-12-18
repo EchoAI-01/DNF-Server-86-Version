@@ -28,16 +28,6 @@ internal sealed class SqliteDailyAttendancePersistence(SqliteDatabase database) 
                 parameters.AddWithValue("@day", day.DayNumber);
             }, row => new DailyAttendanceProgress(row.GetInt32(0), row.GetInt32(1), row.GetBoolean(2), row.GetInt32(3)), ct))!;
 
-    public async ValueTask<bool> ConsumeRunAsync(DailyAttendanceKey key, Guid run, CancellationToken ct) =>
-        await database.ExecuteAsync("""
-            INSERT INTO event_consumed_runs(event_id, season_id, account_id, run_id)
-            VALUES(@event, @season, @account, @run) ON CONFLICT DO NOTHING;
-            """, parameters =>
-            {
-                Bind(parameters, key);
-                parameters.AddWithValue("@run", run.ToString("N"));
-            }, ct) == 1;
-
     public async ValueTask SaveDayAsync(DailyAttendanceKey key, DateOnly day, int clears, bool attended, CancellationToken ct) =>
         await database.ExecuteAsync("""
             INSERT INTO event_attendance_day(event_id, season_id, account_id, business_day, clears, attended)

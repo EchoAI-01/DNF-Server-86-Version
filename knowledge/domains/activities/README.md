@@ -45,7 +45,7 @@ evidence:
   - Document/JoustEvents.md
   - protocol/patterns/a21-hot-time.md
   - protocol/patterns/flow-circus.md
-updated: 2026-12-13
+updated: 2026-12-18
 ---
 
 # 活动系统总览
@@ -68,6 +68,8 @@ updated: 2026-12-13
 **域外边界**：角色在交易/副本/决斗中的运行态占用归角色活动准入（`CurrentCharacterFacts`）；在线门票补给框架（`Protocol/Game/OnlineTicketRefill`）以 `ISessionEntryParticipant` 槽位 `TicketRefill` 独立运行；所有活动均不提供聊天文字指令（`!` 开头按普通聊天发送），仅走客户端原生入口。
 
 ## 现行核心机制与数据流
+
+普通活动按账号记录通关时，在各自的资格判断后调用 `IEventPersistence.TryRecordConsumedRunAsync`。活动、期次、账号和局 ID 共同判重，记录与本次进度及奖励在同一事务内提交或回滚。每日签到当天已领奖后仍需记录合格的新局，防止次日重放计数。每日副本入场由 `SqliteDailyDungeonEntryLedger` 在一条 SQL 内判断上限并写入，单独保留。
 
 ### 1. 声明驱动与主干隔离
 - **单一声明源**：每个活动在 `Application/Events/Features/<活动>/` 实现 `IManagedEventDeclaration`，声明唯一数字 `EventId`、稳定 `TypeKey`、初始配置、`Calendar`（日历行）、`ScheduledTargets`（定时行顺序）、`TownNpcs`（动态 NPC 点位）、`ControlledContent`（受控副本/任务/城镇 ID）与 `Deployment`（部署开关 `<分节>:Enable<表层>`）。

@@ -48,11 +48,16 @@ public sealed class DailyAttendanceTests
         Assert.Equal(1, (await host.ReadDailyAttendanceAsync())!.AttendedDays);
         Assert.Equal(3, Asset(Assert.Single(await host.DailyAttendanceInboxAsync(new(1)))).ItemId);
         Assert.Empty(await host.SettleDailyAttendanceRunAsync());
+        var afterReward = Guid.NewGuid();
+        Assert.False(await host.RecordAttendanceClearAsync(afterReward));
 
         var nextReset = new DateTimeOffset(2035, 6, 13, 6, 0, 0, TimeSpan.FromHours(8));
         host.Now = nextReset.AddSeconds(-1);
         Assert.Equal(2, (await host.ReadDailyAttendanceAsync())!.RecommendedClears);
         host.Now = nextReset;
+        Assert.False(await host.RecordAttendanceClearAsync(afterReward));
+        Assert.Equal(0, (await host.ReadDailyAttendanceAsync())!.RecommendedClears);
+        Assert.Single(await host.DailyAttendanceInboxAsync(new(1)));
         var returned = await host.TownReturnAsync();
         CheckState(ReadEntryFrame(returned, "0:049D"), 1, 0, 0, 0, 0);
 

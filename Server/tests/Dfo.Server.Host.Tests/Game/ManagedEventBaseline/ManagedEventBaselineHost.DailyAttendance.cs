@@ -52,19 +52,25 @@ internal sealed partial class ManagedEventBaselineHost
         return frames;
     }
 
+    internal Task<bool> RecordAttendanceClearAsync(Guid run) => WriteAsync(() =>
+        Get<IDailyAttendanceDomainService>().RecordClearAsync(Session.AccountId, Session.CharacterId, run, 1, 86, Now, default));
+
     internal async Task VerifyDailyAttendanceClearRollbackAsync()
     {
         var run = await PrepareClearAsync();
+        var receipt = $"SELECT run_id FROM event_consumed_runs WHERE event_id=2370 AND run_id='{run.RunId.Value:N}';";
         await SetDailyAttendanceMailFailureAsync(true);
         // The settlement commits by itself; the attendance subscriber's failed mail rolls back only its own
         // transaction and leaves the delivery for retry.
         await SubmitClearAsync();
         Assert.Contains(host.Logs.Messages, message => message.Contains("daily-attendance.dungeon-clear"));
+        Assert.Empty(await host.ReadAsync(receipt));
         Assert.Empty((await DailyAttendanceInboxAsync(Session.CharacterId)).SelectMany(mail => mail.Attachments));
         Assert.Equal(1, (await ReadDailyAttendanceAsync())!.RecommendedClears);
         await SetDailyAttendanceMailFailureAsync(false);
         Now = Now.AddSeconds(1);
         await DeliverClearFactsAsync();
+        Assert.Single(await host.ReadAsync(receipt));
         await WriteAsync(() => Get<IDungeonRunDepartureDomainService>().EndAsync(Session.CharacterId, run.RunId));
     }
 

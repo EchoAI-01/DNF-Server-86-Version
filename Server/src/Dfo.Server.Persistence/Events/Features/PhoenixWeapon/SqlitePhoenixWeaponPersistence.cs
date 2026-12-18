@@ -118,17 +118,6 @@ internal sealed class SqlitePhoenixWeaponPersistence(SqliteDatabase database) : 
             p.AddWithValue("@status", (int)state);
         }, ct).ConfigureAwait(false) == 1;
 
-    public async ValueTask<bool> TryRecordRunAsync(int eventId, string season, AccountId account, Guid run, CancellationToken ct) =>
-        await database.ExecuteAsync("""
-            INSERT INTO event_consumed_runs(event_id,season_id,account_id,run_id)
-            VALUES(@event,@season,@account,@run) ON CONFLICT DO NOTHING;
-            """, p =>
-        {
-            Bind(p, season, account);
-            p.AddWithValue("@event", eventId);
-            p.AddWithValue("@run", run.ToString("N"));
-        }, ct) == 1;
-
     private static void Bind(SqliteParameterCollection parameters, string season, AccountId account)
     {
         parameters.AddWithValue("@season", season);
