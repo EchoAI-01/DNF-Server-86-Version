@@ -1,6 +1,11 @@
-# #6 条件通关称号 A21 验收
+# 条件通关称号验收（#6）
 
-尚未实机验收。以 [A21 的判定与上报路径](../../../protocol/game/client-to-server/0x01A1.md#条件通关称号6) 为准。dev 内容 `0.3.6-dev.1`，PVF SHA-256 `cede9fb09d57cd616235a96233e86df3b7653a469f109cde513535c3f28fe61a`。
+本次采用虚拟测试验收，未进行 A21 实机测试。客户端判断依据见 [A21 的判定与上报路径](../../../protocol/game/client-to-server/0x01A1.md#条件通关称号6)。dev 内容 `0.3.6-dev.1`，PVF SHA-256 `cede9fb09d57cd616235a96233e86df3b7653a469f109cde513535c3f28fe61a`。
+
+- [协议测试](../../../Server/tests/Dfo.Server.Application.Tests/Achievements/TitleProtocolCommandFlowTests.cs) 覆盖单次上报、剩余量回包、旧序号与异常增量不计数、提交失败回滚。
+- [称号测试](../../../Server/tests/Dfo.Server.Application.Tests/Achievements/AchievementTitleBookTests.cs) 使用 dev PVF 和隔离 SQLite，验证普通通关不计数、6548 一次和 6557 十次达成、重开数据库恢复进度及重复上报不重复发奖。
+
+## 可选的 A21 复核步骤
 
 1. 使用隔离测试服、主干玩家库的一致备份和 trace 客户端。选择可进死亡之塔、异界且两个称号未解锁的角色，记录初始 P1 和称号簿。全新进度应为 6548 剩 1、6557 剩 10。
 2. 先在死亡之塔前几层使用塔内药剂，换层后打完，检查 6548 未推进。再开新局，全程不用塔内消耗品并通关，检查仅上报一次 6548，获得称号物品 26662。另测中途失败是否上报，保留实际结果。

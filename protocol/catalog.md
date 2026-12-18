@@ -2,7 +2,7 @@
 
 ## 条件通关称号（#6，2026-12-18）
 
-[CMD 0x01A1](game/client-to-server/0x01A1.md#条件通关称号6)（ClientStatic / CurrentImplementation）。6548、6557 的单局条件由 A21 判定，服务端按次持久化并在完成时解锁称号。普通通关事件不推进这两条。实机待验。
+[CMD 0x01A1](game/client-to-server/0x01A1.md#条件通关称号6)（ClientStatic / CurrentImplementation）。6548、6557 的单局条件由 A21 判定，服务端按次持久化并在完成时解锁称号。普通通关事件不推进这两条。[虚拟测试](../Document/tasks/title-clear-6/user-test.md)通过，未做 A21 实机验证。
 
 ## 视频通信装置（#116，2026-12-18）
 
