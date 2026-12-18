@@ -21,7 +21,7 @@ internal static class GmJoustEndpoints
         Map("POST", "/current-round/champion", HttpRouteOperation.JoustChampion, async (HttpContext c) => new ChangeGmJoustChampionCommand(Secret(c), await Read<JoustChampionChange>(c, "场次")));
         Map("POST", "/settings", HttpRouteOperation.JoustChange, async (HttpContext c) => new ChangeGmJoustSettingsCommand(Secret(c), await Read<JoustSettingsChange>(c, "活动")));
         void Map(string method, string path, HttpRouteOperation operation, Delegate parser) =>
-            GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission);
+            GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission, GmFailurePolicy.Configuration);
     }
 
     private static async Task<T> Read<T>(HttpContext c, string kind)

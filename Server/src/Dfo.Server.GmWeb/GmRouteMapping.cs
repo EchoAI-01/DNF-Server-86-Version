@@ -10,15 +10,29 @@ using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.GmWeb;
 
+// Zero is deliberately unassigned so a missing policy fails during route registration.
+internal enum GmFailurePolicy { Propagate = 1, PlayerDirectory, Cera, OfficialMail, Configuration, PlayerPortal }
+
 internal static class GmRouteMapping
 {
-    internal static void Map(RouteGroupBuilder group, string method, string path, HttpRouteOperation operation, Delegate parser, GmRequiredPermission permission) =>
-        group.MapMethods(path, [method], parser).WithMetadata(permission, new HttpGameplayOperation(operation, GmRouteReplyMapper.Instance));
+    internal static void Map(RouteGroupBuilder group, string method, string path, HttpRouteOperation operation,
+        Delegate parser, GmRequiredPermission permission, GmFailurePolicy policy)
+    {
+        var mapper = new GmRouteReplyMapper(policy);
+        group.MapMethods(path, [method], parser).WithMetadata(permission, new HttpGameplayOperation(operation, mapper));
+    }
 }
 
 internal sealed class GmRouteReplyMapper : IHttpRouteReplyMapper
 {
-    internal static GmRouteReplyMapper Instance { get; } = new();
+    private readonly GmFailurePolicy _policy;
+
+    internal GmRouteReplyMapper(GmFailurePolicy policy)
+    {
+        if (!Enum.IsDefined(policy)) throw new ArgumentOutOfRangeException(nameof(policy), policy, "Missing GM failure policy.");
+        _policy = policy;
+    }
+
     public async ValueTask<IResult> MapAsync(HttpContext context, HttpRouteOperation operation, HttpRouteReply reply)
     {
         if (reply.Error is { } error)
@@ -34,20 +48,26 @@ internal sealed class GmRouteReplyMapper : IHttpRouteReplyMapper
             if (reply.Outcome == "unknown") return Error(500, "结果暂未确认，请用原编号查询或重试。", "unknown");
             if (reply.Outcome == "reminderFailed") return Error(500, "点券已到账，提醒未能发出；勿新建编号重发。", "unknown");
             if (error is HttpRouteInputException parsed) return Error(parsed.StatusCode, parsed.Message);
-            if (operation is >= HttpRouteOperation.CeraAccounts and <= HttpRouteOperation.CeraGrant)
-                return GmCeraEndpoints.Failure(context, error, reply.Outcome, reply.ExecutorFailed);
-            if (operation is >= HttpRouteOperation.MailDraft and <= HttpRouteOperation.MailSend)
-                return GmOfficialMailEndpoints.Failure(context, error, reply.Outcome, reply.ExecutorFailed);
-            if (GmPlayerPortalEndpoints.Operations.Contains(operation))
-                return GmPlayerPortalEndpoints.Failure(context, error);
-            if (operation is >= HttpRouteOperation.Initialization)
-                return await GmInitializationEndpoints.Safe(context, () => Task.FromException<IResult>(error));
-            if (operation is >= HttpRouteOperation.Overview and <= HttpRouteOperation.Character)
+            switch (_policy)
             {
-                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Dfo.Server.GmWeb.PlayerDirectory").LogError(error, "GM player directory query failed.");
-                return Error(500, "查询失败，请稍后重试。");
+                case GmFailurePolicy.Cera:
+                    return GmCeraEndpoints.Failure(context, error, reply.Outcome, reply.ExecutorFailed);
+                case GmFailurePolicy.OfficialMail:
+                    return GmOfficialMailEndpoints.Failure(context, error, reply.Outcome, reply.ExecutorFailed);
+                case GmFailurePolicy.PlayerPortal:
+                    return GmPlayerPortalEndpoints.Failure(context, error);
+                case GmFailurePolicy.Configuration:
+                    return await GmInitializationEndpoints.Safe(context, () => Task.FromException<IResult>(error));
+                case GmFailurePolicy.PlayerDirectory:
+                    context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Dfo.Server.GmWeb.PlayerDirectory")
+                        .LogError(error, "GM player directory query failed.");
+                    return Error(500, "查询失败，请稍后重试。");
+                case GmFailurePolicy.Propagate:
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unhandled GM failure policy: {_policy}.");
             }
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
         }
         if (operation == HttpRouteOperation.Logout) return GmAuthenticationEndpoints.LogoutResponse(context, (bool)reply.Value!);
         if (operation == HttpRouteOperation.Account && reply.Value is GmAccountLookup account)

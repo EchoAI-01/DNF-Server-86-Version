@@ -34,7 +34,7 @@ internal static class GmCeraEndpoints
             new QueryGmCeraCommand(Secret(c), GmCeraQuery.Preview, new(), Input: Input(await Read(c))));
         Map("POST", "/grant", HttpRouteOperation.CeraGrant, async (HttpContext c) => new GrantGmCeraCommand(Secret(c), await Read(c)));
         void Map(string method, string path, HttpRouteOperation operation, Delegate parser) =>
-            GmRouteMapping.Map(group, method, Prefix + path, operation, parser, Permission);
+            GmRouteMapping.Map(group, method, Prefix + path, operation, parser, Permission, GmFailurePolicy.Cera);
     }
     private static QueryGmCeraCommand Query(HttpContext c, GmCeraQuery kind, Guid id = default) => new(Secret(c), kind, Filter(c), id);
     private static async Task<IResult> Safe(HttpContext context, Func<Task<IResult>> action)

@@ -44,7 +44,7 @@ internal static class GmOfficialMailEndpoints
         }, (HttpContext c) => Query(c, kind));
         void Edit(string path, string method, GmMailEdit kind, HttpRouteOperation operation) => Map(method, path, operation,
             async (HttpContext c) => new EditGmMailCommand(Secret(c), kind, c.Request.RouteValues["id"] is string id ? Id(id) : Guid.Empty, await Read(c)));
-        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, Permission);
+        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, Permission, GmFailurePolicy.OfficialMail);
     }
     private static GmRequiredPermission Permission => new(GmPermission.SendMail);
     private static QueryGmMailCommand Query(HttpContext c, GmMailQuery kind, Guid id = default) => new(Secret(c), kind, Filter(c), id);

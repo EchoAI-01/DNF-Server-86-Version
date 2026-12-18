@@ -28,7 +28,7 @@ internal static class GmInitializationEndpoints
         Map("POST", "/character", HttpRouteOperation.InitializationCharacter, async (HttpContext c) => new SaveGmCharacterInitializationCommand(Secret(c), await Read<CharacterInitialization>(c)));
         Map("GET", "/items", HttpRouteOperation.InitializationItems, (HttpContext c) => new SearchGmInitializationItemsCommand(Secret(c), Filter(c)));
         Map("GET", "/items/{id:int}", HttpRouteOperation.InitializationItem, (HttpContext c, int id) => new ReadGmInitializationItemCommand(Secret(c), id));
-        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission);
+        void Map(string method, string path, HttpRouteOperation operation, Delegate parser) => GmRouteMapping.Map(group, method, Prefix + path, operation, parser, permission, GmFailurePolicy.Configuration);
     }
     private static string Secret(HttpContext c) => c.Request.Cookies[GmAccessBoundary.SessionCookie]!;
     private static async Task<SaveInitializationRequest<T>> Read<T>(HttpContext c)

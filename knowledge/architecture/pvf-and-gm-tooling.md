@@ -28,7 +28,7 @@ evidence:
   - eacd6d279731:Document/gm-item-icons.md
   - Document/gm-cera-grants.md
   - E:/Project/DNF/Document/玩家自助后台设计方案-20261113.md
-updated: 2026-12-13
+updated: 2026-12-18
 ---
 
 # PVF 内容索引、定时任务与 GM/玩家工具链
@@ -74,6 +74,12 @@ MonsterDeathSlice / GameMonsterDeathCommandHandler
 - **外围边界保持**：协议处理器只投影已提交结果（升级时仅查可接任务事实）；镜像清房报告、宠物房间经验与通关投影在死亡提交后执行；幻影塔与破坏对象沿用各自业务命令。
 
 ## 四、GM 后台：点券发放与物品图标包
+
+通过 `GmRouteMapping.Map` 注册普通 GM 操作时，端点模块必须指定 `GmFailurePolicy`。注册阶段拒绝默认值和未定义值。新增同类操作沿用模块的注册方法，异常分类与 `HttpRouteOperation` 排列顺序无关。
+
+- 点券、邮件与玩家查询各自处理业务异常。初始化、每日补给和活动共用配置策略。退出和审计将未处理的异常继续向上抛出。
+- GM 管理玩家门户使用 `PlayerPortal` 策略。设置版本冲突返回 409，其他 `PlayerPortalException` 返回 400。玩家自助端继续通过 `PlayerRouteReplyMapper` 独立返回错误码和写入结果。
+- 新增路由模块时，在 `GmRouteFailureTests` 中验证实际注册的响应映射，并保留 `GmGameplayRouteTests` 对命令入口与豁免项的检查。
 
 ### 1. GM 点券发放（`/gm/wallet`，`/api/gm/v1/cera`）
 
