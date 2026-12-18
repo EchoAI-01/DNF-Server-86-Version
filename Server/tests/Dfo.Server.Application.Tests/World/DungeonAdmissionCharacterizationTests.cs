@@ -121,6 +121,55 @@ public sealed partial class DungeonAdmissionCharacterizationTests
         });
     }
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task P1_linked_predecessor_dungeon_requires_matching_continuation_intent_and_difficulty()
+    {
+        var linked = new Dictionary<int, DungeonAdmissionDefinition>
+        {
+            [2016] = new(2016, "dungeon/slote2.dgn", 0, true, [1], false, [], [], false, null)
+                { LinkedPreviousDungeonIds = [2014] },
+            [4114] = new(4114, "dungeon/circus2.dgn", 0, true, [0, 1, 2, 3, 4], false, [], [], false, null)
+                { LinkedPreviousDungeonIds = [4103] },
+        };
+        using var f = await Fixture(s => s.AddSingleton<IDungeonAdmissionRuleService>(new LinkedAdmission(linked)));
+        await TestGameplay.RunAsync(f.Services, async () =>
+        {
+            DungeonEntryContext ContextFor(int dungeonId, DungeonDifficulty difficulty, DungeonEntryIntent intent) =>
+                new(dungeonId, new(difficulty, [], [], intent), 0, 0,
+                    [new(f.Session.AccountId, f.Session.CharacterId, 0, true)]);
+
+            var ordinaryOptions = new DungeonAdmissionOptions { EnforceOrdinaryOpening = true };
+
+            Assert.Equal(DungeonEntryFailure.MissingPrerequisite,
+                (await Admit(f, ContextFor(2016, DungeonDifficulty.Adventure, DungeonEntryIntent.Interactive), ordinaryOptions)).Refusal?.Failure);
+            Assert.Equal(DungeonEntryFailure.MissingPrerequisite,
+                (await Admit(f, ContextFor(2016, DungeonDifficulty.Adventure, DungeonEntryIntent.Directed(2016)), ordinaryOptions)).Refusal?.Failure);
+            Assert.Equal(DungeonEntryFailure.MissingPrerequisite,
+                (await Admit(f, ContextFor(2016, DungeonDifficulty.Adventure, DungeonEntryIntent.OrdinaryRechallenge(2016)), ordinaryOptions)).Refusal?.Failure);
+            Assert.Equal(DungeonEntryFailure.MissingPrerequisite,
+                (await Admit(f, ContextFor(2016, DungeonDifficulty.Adventure,
+                    DungeonEntryIntent.LinkedContinuation(2016, 999, DungeonDifficulty.Adventure)), ordinaryOptions)).Refusal?.Failure);
+            Assert.Equal(DungeonEntryFailure.MissingPrerequisite,
+                (await Admit(f, ContextFor(2016, DungeonDifficulty.Normal,
+                    DungeonEntryIntent.LinkedContinuation(2016, 2014, DungeonDifficulty.Adventure)), ordinaryOptions)).Refusal?.Failure);
+
+            Assert.Null((await Admit(f, ContextFor(2016, DungeonDifficulty.Adventure,
+                DungeonEntryIntent.LinkedContinuation(2016, 2014, DungeonDifficulty.Adventure)), ordinaryOptions)).Refusal);
+
+            // Multi-difficulty continuation carries over the cleared predecessor's difficulty even without prior unlocks on 4114.
+            Assert.Null((await Admit(f, ContextFor(4114, DungeonDifficulty.Tier3,
+                DungeonEntryIntent.LinkedContinuation(4114, 4103, DungeonDifficulty.Tier3)), ordinaryOptions)).Refusal);
+        });
+    }
+
+    private sealed class LinkedAdmission(IReadOnlyDictionary<int, DungeonAdmissionDefinition> definitions) : IDungeonAdmissionRuleService
+    {
+        public ValueTask<DungeonAdmissionDefinition?> GetAsync(int dungeonId, CancellationToken ct) =>
+            ValueTask.FromResult(definitions.TryGetValue(dungeonId, out var definition) ? definition : null);
+        public ValueTask<IReadOnlySet<int>> OrdinaryOpeningQuestsAsync(DungeonAdmissionDefinition definition, CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlySet<int>>(new HashSet<int>());
+    }
+
     // ---- P2 IllusionTowerDomainService.EnterAsync ----------------------------------------------------------------
     // Already pinned elsewhere: the own seat (IllusionTowerDomainServiceTests.Duplicate_and_stale_sessions_do_not_charge_again)
     // and this transaction's ordinary reservation (Ordinary_and_tower_entry_are_exclusive_even_inside_one_transaction with

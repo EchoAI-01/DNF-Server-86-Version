@@ -51,6 +51,39 @@ namespace Dfo.Server.Protocol.Tests.Game.DungeonEntry;
 /// </remarks>
 public sealed class SelectDungeonHandlerTests
 {
+    [Fact, Trait("Category", "Unit")]
+    public async Task Linked_continuation_enters_directly_without_000F_and_consumes_its_one_shot_intent()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var visits = new RecordingVisits();
+            var sender = new RecordingSender();
+            var intent = DungeonEntryIntent.LinkedContinuation(2016, 2014, DungeonDifficulty.Adventure);
+            var handler = Handler(visits, sender, intent: intent);
+
+            // Wrong dungeon id is refused without consuming the continuation intent.
+            await handler.HandleAsync(Dispatch(),
+                new SelectDungeonRequest(GameMessageMetadata.Empty, 2008, DungeonDifficulty.Adventure, 0, 0), default);
+            var wrongRefusal = Assert.IsType<SelectDungeonRefusal>(Assert.Single(sender.Sent));
+            Assert.Equal(SelectDungeonRefusal.InvalidSelectionState, wrongRefusal.ErrorCode);
+            Assert.Empty(visits.Facts);
+
+            // Matching target enters directly and consumes the one-shot intent.
+            await handler.HandleAsync(Dispatch(),
+                new SelectDungeonRequest(GameMessageMetadata.Empty, 2016, DungeonDifficulty.Adventure, 0, 0), default);
+            Assert.Single(visits.Facts);
+            Assert.Equal(intent, visits.Facts[0].Intent);
+
+            // Second attempt is refused because the one-shot intent was spent.
+            var beforeReplay = sender.Sent.Count;
+            await handler.HandleAsync(Dispatch(),
+                new SelectDungeonRequest(GameMessageMetadata.Empty, 2016, DungeonDifficulty.Adventure, 0, 0), default);
+            var replayRefusal = Assert.IsType<SelectDungeonRefusal>(Assert.Single(sender.Sent.Skip(beforeReplay)));
+            Assert.Equal(SelectDungeonRefusal.InvalidSelectionState, replayRefusal.ErrorCode);
+            Assert.Single(visits.Facts);
+        });
+    }
+
     [Theory]
     [InlineData((byte)0, (short)0, true)]
     [InlineData((byte)0, (short)256, false)]

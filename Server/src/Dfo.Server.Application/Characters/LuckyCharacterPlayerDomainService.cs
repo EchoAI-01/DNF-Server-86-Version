@@ -46,7 +46,7 @@ internal sealed class LuckyCharacterPlayerDomainService(
         if (activityAdmission.Conflict(ActivityAdmission.TownItemAction, session) is not null)
             return new(LuckyCharacterBurningError.OutsideTown);
         var inOrdinaryDungeonSelection = entryIntents.Find(session)?.Kind is
-            DungeonEntryIntentKind.Interactive or DungeonEntryIntentKind.Directed or DungeonEntryIntentKind.OrdinaryRechallenge;
+            DungeonEntryIntentKind.Interactive or DungeonEntryIntentKind.Directed or DungeonEntryIntentKind.OrdinaryRechallenge or DungeonEntryIntentKind.LinkedContinuation;
         if (runtime.StandingOf(session) is null && !inOrdinaryDungeonSelection)
             return new(LuckyCharacterBurningError.OutsideTown);
         if ((await channels.ResolveAsync(session.ListenerPort, ct).ConfigureAwait(false)).IsPvp)

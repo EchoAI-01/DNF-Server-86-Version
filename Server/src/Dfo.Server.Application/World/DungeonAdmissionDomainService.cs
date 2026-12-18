@@ -50,6 +50,15 @@ internal sealed class DungeonAdmissionDomainService(ICharacterDungeonDifficultyD
                 partyLimit.ToString(CultureInfo.InvariantCulture)));
         if (definition?.ProhibitsPractice == true && (context.PracticeMode != 0 || context.Facts.IsPractice))
             return Refuse(DungeonEntryFailure.MissingPrerequisite);
+        if (definition?.LinkedPreviousDungeonIds is { Count: > 0 } predecessors)
+        {
+            var intent = context.Facts.Intent;
+            if (!intent.MatchesLinkedContinuation(context.DungeonId)
+                || intent.LinkedSourceDungeonId is not { } sourceDungeonId
+                || !predecessors.Contains(sourceDungeonId)
+                || intent.LinkedDifficulty is { } expectedDifficulty && context.Facts.Difficulty != expectedDifficulty)
+                return Refuse(DungeonEntryFailure.MissingPrerequisite);
+        }
         var permits = ImmutableArray.CreateBuilder<IDungeonAdmissionPermit>();
         var eligible = new List<(DungeonRunParticipant Member, SelectedSessionIdentity? Selected)>();
         foreach (var member in context.Participants)
@@ -90,16 +99,25 @@ internal sealed class DungeonAdmissionDomainService(ICharacterDungeonDifficultyD
             }
             if (!options.Mirror && options.EnforceOrdinaryDifficulty && (!options.EnforceOrdinaryOpening || member.IsLeader))
             {
-                var maximum = await difficulties.GetMaximumAsync(member.CharacterId, context.DungeonId, ct).ConfigureAwait(false);
-                var cycle = context.Facts.Intent.Kind == DungeonEntryIntentKind.Cycle;
-                if (cycle && context.Facts.Intent.DirectedDungeonId != context.DungeonId)
-                    return Refuse(DungeonEntryFailure.DifficultyNotUnlocked, member.Slot);
-                bool allowed;
-                try { allowed = cycle || options.EnforceOrdinaryOpening
-                    ? await difficultyRules.IsUnlockedAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false)
-                    : await difficultyRules.AllowsAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false); }
-                catch (InvalidDataException error) { return new(null, new(null, DungeonEntryFailure.ConfigurationInvalid, member.Slot, error.Message)); }
-                if (!allowed) return Refuse(DungeonEntryFailure.DifficultyNotUnlocked, member.Slot);
+                if (context.Facts.Intent.MatchesLinkedContinuation(context.DungeonId))
+                {
+                    if (definition?.SupportedDifficulties is { Count: > 0 } supported
+                        && !supported.Contains((byte)context.Facts.Difficulty))
+                        return Refuse(DungeonEntryFailure.DifficultyNotUnlocked, member.Slot);
+                }
+                else
+                {
+                    var maximum = await difficulties.GetMaximumAsync(member.CharacterId, context.DungeonId, ct).ConfigureAwait(false);
+                    var cycle = context.Facts.Intent.Kind == DungeonEntryIntentKind.Cycle;
+                    if (cycle && context.Facts.Intent.DirectedDungeonId != context.DungeonId)
+                        return Refuse(DungeonEntryFailure.DifficultyNotUnlocked, member.Slot);
+                    bool allowed;
+                    try { allowed = cycle || options.EnforceOrdinaryOpening
+                        ? await difficultyRules.IsUnlockedAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false)
+                        : await difficultyRules.AllowsAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false); }
+                    catch (InvalidDataException error) { return new(null, new(null, DungeonEntryFailure.ConfigurationInvalid, member.Slot, error.Message)); }
+                    if (!allowed) return Refuse(DungeonEntryFailure.DifficultyNotUnlocked, member.Slot);
+                }
             }
             eligible.Add((member, selected));
         }

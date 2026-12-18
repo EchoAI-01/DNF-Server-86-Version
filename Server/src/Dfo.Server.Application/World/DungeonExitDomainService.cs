@@ -11,13 +11,19 @@ internal sealed class DungeonExitDomainService(IPartyService parties, IDungeonRu
     public bool LeavesRun(DungeonRunState? run, bool chosenLeave) =>
         run?.Layout.Mode is DungeonRunMode.Altar or DungeonRunMode.Guardian || chosenLeave;
 
-    // Native retry follows the exit with 000F(dungeonId). Retain the ordinary
-    // maze partition rather than treating that nonzero target as a story request.
-    public DungeonEntryIntent? RechallengeIntent(DungeonRunState run, bool retryChosen) =>
-        retryChosen && run.Layout is { Purpose.Kind: DungeonRunPurposeKind.Ordinary, Mode.Capabilities.AllowsOrdinaryRechallenge: true }
-            ? DungeonEntryIntent.OrdinaryRechallenge(run.Layout.DungeonId) with
-                { RechallengeVariantId = (run.Layout.Mode as DungeonRunMode.AncientGate)?.Plan.VariantDungeonId }
-            : null;
+    // Native retry follows the exit with 000F(dungeonId), while linked-dungeon continuation
+    // follows 0048(1, 0) directly with 0010(nextDungeonId, difficulty) without 000F.
+    public DungeonEntryIntent? RechallengeIntent(DungeonRunState run, bool retryChosen)
+    {
+        if (!retryChosen || run.Layout is not { Purpose.Kind: DungeonRunPurposeKind.Ordinary, Mode.Capabilities.AllowsOrdinaryRechallenge: true })
+            return null;
+
+        if (run.ClearedAt is not null && !run.Layout.IsPractice && run.Layout.LinkedNextDungeonId is { } linkedNextId)
+            return DungeonEntryIntent.LinkedContinuation(linkedNextId, run.Layout.DungeonId, run.Difficulty);
+
+        return DungeonEntryIntent.OrdinaryRechallenge(run.Layout.DungeonId) with
+            { RechallengeVariantId = (run.Layout.Mode as DungeonRunMode.AncientGate)?.Plan.VariantDungeonId };
+    }
 
     public async ValueTask<IReadOnlyList<CharacterId>> EndWholeRunAsync(DungeonRunId runId, CancellationToken cancellationToken)
     {

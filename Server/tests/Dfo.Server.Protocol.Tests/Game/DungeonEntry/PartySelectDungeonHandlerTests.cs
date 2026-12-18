@@ -473,6 +473,50 @@ public sealed class PartySelectDungeonHandlerTests
         });
     }
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task Party_linked_continuation_requires_matching_intent_on_every_member_and_000F_does_not_copy_it()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var continuation = DungeonEntryIntent.LinkedContinuation(2016, 2014, DungeonDifficulty.Adventure);
+            var request = new SelectDungeonRequest(GameMessageMetadata.Empty, 2016, DungeonDifficulty.Adventure, 0, 0);
+
+            // Both members cleared the predecessor together: continuation succeeds and consumes both intents.
+            var authorized = World();
+            authorized.Intents.Record(Leader, continuation);
+            authorized.Intents.Record(Member, continuation);
+            await authorized.Handler.HandleAsync(Dispatch(Leader), request, CancellationToken.None);
+            Assert.Equal(1, authorized.Visits.PartyEntries);
+            Assert.Null(authorized.Intents.Consume(Leader));
+            Assert.Null(authorized.Intents.Consume(Member));
+
+            // A new member who joined in town lacks the continuation intent: refused with the member's slot.
+            var mismatched = World();
+            mismatched.Intents.Record(Leader, continuation);
+            await mismatched.Handler.HandleAsync(Dispatch(Leader), request, CancellationToken.None);
+            var refusal = Assert.IsType<SelectDungeonRefusal>(
+                Assert.Single(mismatched.Sender.Messages(Leader.ConnectionId)));
+            Assert.Equal(SelectDungeonRefusal.SelectionCohortUnavailable, refusal.ErrorCode);
+            Assert.Equal(1, refusal.Context);
+            Assert.Equal(0, mismatched.Visits.PartyEntries);
+
+            // Opening 0x000F(2016) with an unauthorized member must downgrade to Directed instead of copying LinkedContinuation.
+            var sessions = new Sessions(Leader, Member);
+            var runtime = new Runtime(SelectCharacterPayloadTestData.CreateComplete(), [Leader, Member]);
+            var intents = new Dfo.Server.Application.World.DungeonEntryIntentDomainService(ProtocolAlgorithmFixture.NoSaoFloors.Create());
+            intents.Record(Leader, continuation);
+            var sender = new Sender();
+            var selectScreen = DungeonSelectionTestDriver.Enter(new UnchangedState(), sessions,
+                new RuntimeCurrentView(runtime), new PartyVisits(), intents, sender,
+                TownAreaProjectionTestFactory.Create(sessions, runtime, sender),
+                NullLogger<EnterSelectDungeonHandler>.Instance, new Parties(Snapshot()));
+            await selectScreen.HandleAsync(Dispatch(Leader),
+                new EnterSelectDungeonRequest(GameMessageMetadata.Empty, 2016), default);
+            Assert.Equal(DungeonEntryIntent.Directed(2016), intents.Find(Leader));
+            Assert.Equal(DungeonEntryIntent.Directed(2016), intents.Find(Member));
+        });
+    }
+
     [Fact]
     public async Task A_party_member_cannot_select_the_story_dungeon_for_the_party()
     {
@@ -1448,6 +1492,7 @@ public sealed class PartySelectDungeonHandlerTests
     private sealed class Intents : IDungeonEntryIntentDomainService
     {
         private readonly Dictionary<SelectedSessionIdentity, DungeonEntryIntent> values = [];
+        public DungeonEntryIntent? Find(SelectedSessionIdentity session) => values.TryGetValue(session, out var value) ? value : null;
         public DungeonEntryIntent? Authorize(SelectedSessionIdentity session, int dungeonId, bool mirror) =>
             global::Dfo.Server.Testing.ProtocolAlgorithmFixture.AuthorizeIntent(session, values.TryGetValue(session, out var held) ? held : null, dungeonId, mirror);
         public void Record(SelectedSessionIdentity session, DungeonEntryIntent intent) => values[session] = intent;

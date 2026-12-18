@@ -52,6 +52,23 @@ internal sealed partial class DungeonEntryCoordinator
                 cancellationToken).ConfigureAwait(false);
             return;
         }
+        if (facts.Intent.Kind == DungeonEntryIntentKind.LinkedContinuation)
+        {
+            foreach (var member in attachments.Members)
+            {
+                if (member.Session == requester)
+                    continue;
+                if (entryIntents.Find(member.Session) is not { } peerIntent
+                    || !peerIntent.MatchesLinkedContinuation(message.DungeonId)
+                    || peerIntent.LinkedSourceDungeonId != facts.Intent.LinkedSourceDungeonId
+                    || peerIntent.LinkedDifficulty != facts.Intent.LinkedDifficulty)
+                {
+                    await RefuseAsync(requesterConnection, SelectDungeonRefusal.SelectionCohortUnavailable, member.Slot,
+                        cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+            }
+        }
 
         var capturedConnections = attachments.Members.ToDictionary(value => value.Session, value => CaptureEntryConnection(value.Session));
         var participants = attachments.Members
@@ -450,6 +467,15 @@ internal sealed partial class DungeonEntryCoordinator
             leaderVisit.Run.Difficulty,
             message.Difficulty, facts.Intent, layout.MazeIndex, layout.Width, layout.Height, layout.StartRoomMapId,
             layout.Purpose.Kind, layout.Purpose.QuestId);
+        if (logger.IsEnabled(LogLevel.Debug))
+        {
+            var bossCandidates = layout.Cells.TryGetValue(layout.BossCell, out var bossCellDef)
+                ? string.Join(",", bossCellDef.BossMapCandidates)
+                : "";
+            logger.LogDebug("Select dungeon layout {ConnectionId}: run={RunId} dungeon={DungeonId} seed={Seed} maze={MazeIndex} bossCell=({BossX},{BossY}) bossCandidates=[{BossCandidates}] linkedNext={LinkedNext}",
+                requesterConnection, runId.Value, layout.DungeonId, layout.Seed, layout.MazeIndex,
+                layout.BossCell.X, layout.BossCell.Y, bossCandidates, layout.LinkedNextDungeonId);
+        }
         if (layout.Mode is DungeonRunMode.LostLand && logger.IsEnabled(LogLevel.Debug))
         {
             logger.LogDebug("LostLand entry registered connection={ConnectionId} run={RunId} seed={Seed} room={RoomId} floorCount={FloorCount}",

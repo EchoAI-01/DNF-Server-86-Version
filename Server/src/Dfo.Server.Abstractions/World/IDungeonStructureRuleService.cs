@@ -13,6 +13,7 @@ public enum DungeonEntryIntentKind : byte
     Cycle = 2,
     OrdinaryRechallenge = 3,
     AntonRaid = 4,
+    LinkedContinuation = 5,
 }
 
 /// <summary>The client-side selection path that immediately precedes dungeon entry.</summary>
@@ -26,10 +27,17 @@ public readonly record struct DungeonEntryIntent(
     public AntonRaidEntryIdentity? Raid { get; init; }
     public DungeonRunId? RaidTransferFrom { get; init; }
     public int? RechallengeVariantId { get; init; }
+    public int? LinkedSourceDungeonId { get; init; }
+    public DungeonDifficulty? LinkedDifficulty { get; init; }
 
     public bool MatchesRechallengeDungeon(int dungeonId) =>
         Kind == DungeonEntryIntentKind.OrdinaryRechallenge
         && (DirectedDungeonId == dungeonId || RechallengeVariantId == dungeonId);
+
+    public bool MatchesLinkedContinuation(int dungeonId) =>
+        Kind == DungeonEntryIntentKind.LinkedContinuation
+        && DirectedDungeonId == dungeonId
+        && LinkedSourceDungeonId is > 0;
 
     public static DungeonEntryIntent Interactive { get; } =
         new(DungeonEntryIntentKind.Interactive, null);
@@ -51,6 +59,15 @@ public readonly record struct DungeonEntryIntent(
 
     public static DungeonEntryIntent AntonRaid(AntonRaidEntryIdentity identity, int? dungeonId, DungeonRunId? transferFrom = null) =>
         new(DungeonEntryIntentKind.AntonRaid, dungeonId) { Raid = identity, RaidTransferFrom = transferFrom };
+
+    public static DungeonEntryIntent LinkedContinuation(int targetDungeonId, int sourceDungeonId, DungeonDifficulty difficulty) =>
+        targetDungeonId > 0 && sourceDungeonId > 0
+            ? new(DungeonEntryIntentKind.LinkedContinuation, targetDungeonId)
+            {
+                LinkedSourceDungeonId = sourceDungeonId,
+                LinkedDifficulty = difficulty,
+            }
+            : throw new ArgumentOutOfRangeException(targetDungeonId <= 0 ? nameof(targetDungeonId) : nameof(sourceDungeonId));
 }
 
 public enum DungeonRunPurposeKind : byte
@@ -196,6 +213,8 @@ public sealed record DungeonLayout(
     public DungeonBossRoomEntranceCondition? BossRoomEntrance { get; init; }
     /// <summary>Where this run placed each hunted conditional monster; null when none is placed.</summary>
     public DungeonEntrancePlan? EntrancePlan { get; init; }
+    /// <summary>Next linked dungeon selected from <c>[linked dungeon]</c> and frozen at entry; null when none applies.</summary>
+    public int? LinkedNextDungeonId { get; init; }
     /// <summary>Whether this run clears on its conditions alone rather than on its boss room.</summary>
     public bool ClearsOnConditions => this.ClearConditions.Any(condition => condition.IsCounted);
     /// <summary>Rule-declared combatants whose script dummy flag must not make a room skippable.</summary>

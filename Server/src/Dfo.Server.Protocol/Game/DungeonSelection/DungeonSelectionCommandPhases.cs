@@ -251,7 +251,14 @@ internal sealed partial class GameDungeonSelectionCommandHandler
             : entryIntents!.Find(session) is { Kind: DungeonEntryIntentKind.OrdinaryRechallenge } retry
                 && retry.MatchesRechallengeDungeon(message.Selection)
                 ? retry
-                : DungeonEntryIntent.Directed(message.Selection));
+                : entryIntents.Find(session) is { Kind: DungeonEntryIntentKind.LinkedContinuation } linked
+                    && linked.MatchesLinkedContinuation(message.Selection)
+                    && attached.All(member => entryIntents.Find(member.Session) is { } peer
+                        && peer.MatchesLinkedContinuation(message.Selection)
+                        && peer.LinkedSourceDungeonId == linked.LinkedSourceDungeonId
+                        && peer.LinkedDifficulty == linked.LinkedDifficulty)
+                    ? linked
+                    : DungeonEntryIntent.Directed(message.Selection));
         var selecting = attached.Select(member => member.Session).ToArray();
         // A new opening always drops previous guild gate proofs, including directed retries.
         intent = intent with { GuildSelection = null };

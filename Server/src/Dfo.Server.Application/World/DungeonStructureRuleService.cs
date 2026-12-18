@@ -53,37 +53,44 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
         }
         var boss = layout.Mode is not DungeonRunMode.LostLand && from is not null && target == layout.BossCell;
         var declared = boss ? cell.BossMapCandidates : cell.MapCandidates;
-        var candidates = new Dictionary<int, DungeonMapDefinition>();
+        var salt = unchecked(3 + target.X * 257 + target.Y * 65537 + (int)entrance * 16777619);
         if (declared.Count > 0)
         {
             // Explicit resources are checked for entrance compatibility, not replaced with
-            // unrelated pool maps if all declared candidates are incompatible.
+            // unrelated pool maps if all declared candidates are incompatible. Preserve repeated
+            // map IDs as PVF-declared selection weights while reading each map definition once.
+            var loaded = new Dictionary<int, DungeonMapDefinition?>();
+            var weightedSlots = new List<int>(declared.Count);
             foreach (var mapId in declared)
             {
-                if (candidates.ContainsKey(mapId)) continue;
-                var map = await maps.GetAsync(mapId, cancellationToken).ConfigureAwait(false);
+                if (!loaded.TryGetValue(mapId, out var map))
+                {
+                    map = await maps.GetAsync(mapId, cancellationToken).ConfigureAwait(false);
+                    loaded.Add(mapId, map);
+                }
                 // An explicit DGN binding is not a random-pool registration. Native 70
                 // get_candidator_map / CheckEntrance use only the arrival mask here.
                 if (map is not null && (entrance == DungeonPathDirection.None
                         || map.Connections.Any(pair => (pair.Entrances & entrance) != 0)))
-                    candidates.Add(mapId, map);
+                    weightedSlots.Add(mapId);
             }
+            if (weightedSlots.Count == 0)
+                return (DungeonMapSelection.Refused(DungeonMapSelectionFailure.NoCompatibleMap), null);
+            var pickedExplicitId = weightedSlots[(int)(Mix(layout.Seed, salt) % (uint)weightedSlots.Count)];
+            return (DungeonMapSelection.Selected(pickedExplicitId), loaded[pickedExplicitId]);
         }
-        else
+        var candidates = new Dictionary<int, DungeonMapDefinition>();
+        var pool = await maps.ListForDungeonAsync(layout.ContentDungeonId, cancellationToken).ConfigureAwait(false);
+        var kind = boss ? DungeonMapKind.Boss : DungeonMapKind.Normal;
+        foreach (var map in pool)
         {
-            var pool = await maps.ListForDungeonAsync(layout.ContentDungeonId, cancellationToken).ConfigureAwait(false);
-            var kind = boss ? DungeonMapKind.Boss : DungeonMapKind.Normal;
-            foreach (var map in pool)
-            {
-                if (from is null ? !map.HasStartArea : map.Kind != kind) continue;
-                if (IsCompatible(map, cell, entrance))
-                    candidates.TryAdd(map.MapId, map);
-            }
+            if (from is null ? !map.HasStartArea : map.Kind != kind) continue;
+            if (IsCompatible(map, cell, entrance))
+                candidates.TryAdd(map.MapId, map);
         }
         if (candidates.Count == 0)
             return (DungeonMapSelection.Refused(DungeonMapSelectionFailure.NoCompatibleMap), null);
         var ordered = candidates.Keys.Order().ToArray();
-        var salt = unchecked(3 + target.X * 257 + target.Y * 65537 + (int)entrance * 16777619);
         var pickedId = ordered[(int)(Mix(layout.Seed, salt) % (uint)ordered.Length)];
         return (DungeonMapSelection.Selected(pickedId), candidates[pickedId]);
     }
@@ -157,6 +164,7 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
                 EntryOnlyFatigue = definition.EntryOnlyFatigue, ChampionRates = definition.ChampionRates,
                 ClearConditions = maze.ClearConditions, IgnoresDefaultClear = definition.IgnoresDefaultClear,
                 BossRoomEntrance = definition.BossRoomEntrance, RandomObjects = maze.InitialObjectSpawns,
+                LinkedNextDungeonId = purpose.Kind == DungeonRunPurposeKind.Ordinary ? ChooseLinkedNext(definition.LinkedDungeon, seed) : null,
                 Mode = maze.SeaChase is { } chase ? new DungeonRunMode.SeaChase(chase) : DungeonRunMode.Ordinary });
     }
 
@@ -217,7 +225,9 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
         var candidates = new List<(MazeCell Cell, int MapId, IReadOnlyList<int> Codes)>();
         foreach (var (cell, definition) in layout.Cells.OrderBy(pair => pair.Key.Y).ThenBy(pair => pair.Key.X))
         {
-            if (cell == layout.StartCell || cell == layout.BossCell || definition.MapCandidates.Count != 1)
+            if (cell == layout.StartCell || cell == layout.BossCell
+                || definition.MapCandidates.Count == 0
+                || definition.MapCandidates.Any(id => id != definition.MapCandidates[0]))
                 continue;
             var map = await maps.GetAsync(definition.MapCandidates[0], cancellationToken).ConfigureAwait(false);
             if (map is { Kind: DungeonMapKind.Normal, ConditionalMonsterCodes.Count: > 0 })
@@ -365,7 +375,7 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
             .ToArray();
 
         if (facts.Intent.Kind == DungeonEntryIntentKind.Interactive
-            || facts.Intent.Kind == DungeonEntryIntentKind.OrdinaryRechallenge
+            || facts.Intent.Kind is DungeonEntryIntentKind.OrdinaryRechallenge or DungeonEntryIntentKind.LinkedContinuation
                 && facts.Intent.DirectedDungeonId == definition.DungeonId)
         {
             var ordinary = definition.Mazes
@@ -439,6 +449,35 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
         && (connection.State == DungeonQuestConnectionState.Active
             ? facts.ActiveQuestIds.Contains(connection.QuestId)
             : facts.ClearedQuestIds.Contains(connection.QuestId));
+
+    internal static int? ChooseLinkedNext(LinkedDungeonDefinition? linked, int seed)
+    {
+        if (linked is null || linked.Next.Count == 0)
+            return null;
+
+        long candidateWeight = 0;
+        foreach (var entry in linked.Next)
+        {
+            if (entry.DungeonId > 0 && entry.Condition == -1 && entry.Weight > 0)
+                candidateWeight += entry.Weight;
+        }
+
+        if (candidateWeight <= 0)
+            return null;
+
+        var totalWeight = candidateWeight + (linked.NoSelectionWeight > 0 ? linked.NoSelectionWeight : 0);
+        var roll = (long)(Mix(seed, salt: 0x4C_4E_4B) % (ulong)totalWeight);
+        foreach (var entry in linked.Next)
+        {
+            if (entry.DungeonId <= 0 || entry.Condition != -1 || entry.Weight <= 0)
+                continue;
+            if (roll < entry.Weight)
+                return entry.DungeonId;
+            roll -= entry.Weight;
+        }
+
+        return null;
+    }
 
     private static MazeCell Choose(IReadOnlyList<MazeCell> candidates, int seed, int salt) =>
         candidates.Count switch
