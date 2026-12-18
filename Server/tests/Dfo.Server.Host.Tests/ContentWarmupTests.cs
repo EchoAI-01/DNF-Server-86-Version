@@ -7,6 +7,7 @@ using Dfo.Server.GameServer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using static Dfo.Server.Host.Tests.ContentWarmupExpectations;
 
 namespace Dfo.Server.Host.Tests;
 
@@ -14,174 +15,22 @@ namespace Dfo.Server.Host.Tests;
 /// Startup content warmup (spec RQ-091, appendix B "启动预热"). W1 runs inside S1's real-content host
 /// (<see cref="AssertWarmedAsync"/>); W2 is structural; F1 pins the failure semantics.
 /// </summary>
+[Trait("Category", "Unit")]
 public sealed partial class ContentWarmupTests
 {
-    /// <summary>The warmup participants a real-content host registers. Appendix B cites this list.</summary>
-    internal static readonly IReadOnlyList<string> Participants =
-    [
-        "achievement-catalog", "title-book-catalog", "character-skill-rules", "gold-carry-limits", "character-manage",
-        "premium-service-rules", "quest-helper-puppets", "experience-rules", "drop-rules",
-        "gold-silver-horn", "hell-reward", "sao-tower", "pvp-grade", "pvp-map", "dark-elf-ruins", "marriage-ceremony", "marriage-proposal",
-        "marriage-capsule", "marriage-housing", "altar-dungeons", "guardian-altar", "joust", "tournament-dungeons",
-        "initial-equipment", "initial-skills", "item-placement-index", "despair-tower", "towns",
-        "daily-activities", "collection-boxes", "quests", "dungeon-index", "dungeon-map-index",
-        "dungeon-room-object-index", "dungeon-room-actor-index", "epic-book-rules",
-        // Whole indexes executor jobs reach outside the synthetic load (review B2).
-        "creatures", "creature-capsule-tables", "creature-equipment-lifetimes", "creature-rules", "cycle-dungeons", "equipment-reseal",
-        "mirror-dungeons", "quest-parameters", "inventory-expansion", "item-catalog-index", "equipment-forging",
-        "equipment-outworld", "illusion-towers", "drop-rate-tables", "clear-reward-rates", "avatar-compound",
-        "cargo-item-index", "cera-shop", "equipment-disjoint", "equipment-enchant-index", "equipment-magic-seal-index",
-        "equipment-magic-seal-grades", "equipment-quality-index", "equipment-reinforcement", "equipment-repair",
-        "equipment-requirement-index", "experience-item-index", "inventory-sort-index", "item-sale-index",
-        "item-socket-index", "item-usage-index", "item-use-index", "mail-item-index", "npc-shop-index", "recipe-index",
-        "stackable-action-index", "teleport-consumable-index", "tutorial-rewards", "lucky-star-rental",
-        "equipment-slot-index", "hell-dungeons", "lost-land-drops", "lost-land-consumable-index",
-        "equipment-growth", "equipment-emancipate-index", "auction-item-index", "character-support-weapons",
-        "equipment-compound", "equipment-synthesizer", "avatar-conversion", "cargo-transport",
-        "creature-growth", "character-mood", "npc-favor", "avatar-disjoint",
-        "anton-raid", "anton-raid-rewards", "anton-conquest", "epic-piece-shop", "dungeon-secret-shop", "guild-compound", "guild-dungeons", "guild-economy",
-        "guild-red-packets", "pvp-colosseum", "pvp-daily-missions",
-    ];
-
-    /// <summary>
-    /// Every Application/Infrastructure type holding a <see cref="Lazy{T}"/> or a <c>??=</c> first-use index,
-    /// and how startup covers it. <c>Via</c> null: the holder is itself a participant. <c>Via</c> "startup:":
-    /// an item StartingAsync already warmed before this unit. <c>Service</c>: how W1 reaches the instance.
-    /// W2 does not see first-use indexes written as <c>if (x is null)</c>, hand-filled dictionaries or
-    /// <c>is {}</c> checks; those are covered by the participant list and the reachability table in TASK-15.
-    /// </summary>
-    private static readonly IReadOnlyDictionary<string, Holder> Holders = new Dictionary<string, Holder>
+    private static ContentWarmupCoverage Inspect()
     {
-        [Infra("PvfAchievementDefinitionSource")] = Warmed<Abstractions.Achievements.IAchievementDefinitionSource>(),
-        [Infra("PvfTitleBookDefinitionSource")] = Warmed<Abstractions.Achievements.ITitleBookDefinitionSource>(),
-        [App("Characters.CharacterSkillRuleService")] = Warmed<Abstractions.Characters.ICharacterSkillRuleService>("CharacterSkillRuleWarmup"),
-        [Infra("PvfSkillPointDefinitionSource")] = Warmed<ISkillRuleDefinitionSource>("CharacterSkillRuleWarmup"),
-        [Infra("PvfGoldCarryLimitSource")] = Warmed<IGoldCarryLimitSource>(),
-        [Infra("PvfCharacterManageContentSource")] = Warmed<ICharacterManageContentSource>(),
-        [App("Accounts.PremiumServiceRuleService")] = Warmed<Abstractions.Accounts.IPremiumServiceRuleService>(),
-        [App("Accounts.QuestHelperPuppetRuleService")] = Warmed<Abstractions.Accounts.IQuestHelperPuppetRuleService>(),
-        [App("World.ExperienceRuleService")] = Warmed<Abstractions.World.IExperienceRuleService>(),
-        [Infra("PvfExperienceParameterSource")] = Warmed<IExperienceParameterSource>("ExperienceRuleService"),
-        [Infra("PvfDungeonRankGradeSource")] = Warmed<IDungeonRankGradeSource>("ExperienceRuleService"),
-        [Infra("ChannelScriptExperienceSource")] = Warmed<Abstractions.Channel.IChannelExperienceSource>("ExperienceRuleService"),
-        [Infra("PvfDropItemPoolSource")] = Warmed<IDropItemPoolSource>("DropRuleService"),
-        [Infra("PvfGoldSilverHornContentSource")] = Warmed<Abstractions.World.IGoldSilverHornContentSource>(),
-        [Infra("PvfHellRewardDefinitionSource")] = Warmed<Abstractions.World.IHellRewardDefinitionSource>(),
-        [Infra("PvfSaoTowerContentSource")] = Warmed<Abstractions.World.ISaoTowerContentSource>(),
-        [Infra("PvfPvpGradeDefinitionSource")] = Warmed<Abstractions.Pvp.IPvpGradeDefinitionSource>(),
-        [Infra("PvfAntonRaidContentSource")] = Warmed<Abstractions.Raids.IAntonRaidContentSource>(),
-        [Infra("PvfAntonRaidRewardContentSource")] = Warmed<Abstractions.Raids.IAntonRaidRewardContentSource>(),
-        [Infra("PvfGuildCompoundContentSource")] = Warmed<Abstractions.Inventory.IGuildCompoundContentSource>(),
-        [Infra("PvfGuildDungeonContentSource")] = Warmed<Abstractions.Guilds.IGuildDungeonContentSource>(),
-        [Infra("PvfGuildEconomySource")] = Warmed<Abstractions.Guilds.IGuildEconomySource>(),
-        [Infra("PvfGuildRedPacketRuleSource")] = Warmed<Abstractions.Guilds.IGuildRedPacketRuleSource>(),
-        [Infra("PvfPvpColosseumRuleSource")] = Warmed<Abstractions.Pvp.IPvpColosseumRuleSource>(),
-        [Infra("PvfPvpDailyMissionDefinitionSource")] = Warmed<Abstractions.Pvp.IPvpDailyMissionDefinitionSource>(),
-        [Infra("PvfPvpMapDefinitionSource")] = Warmed<Abstractions.Pvp.IPvpMapDefinitionSource>(),
-        [Infra("PvfDarkElfRuinsContentSource")] = Warmed<Abstractions.World.IDarkElfRuinsContentSource>(),
-        [Infra("PvfMarriageCeremonyContentSource")] = Warmed<Abstractions.Marriage.IMarriageCeremonyContentSource>(),
-        [Infra("PvfMarriageProposalContentSource")] = Warmed<Abstractions.Marriage.IMarriageProposalContentSource>(),
-        [Infra("PvfMarriageCapsuleContentSource")] = Warmed<Abstractions.Marriage.IMarriageCapsuleContentSource>(),
-        [Infra("PvfMarriageHousingContentSource")] = Warmed<IMarriageHousingContentSource>(),
-        [Infra("PvfGuardianAltarContentSource")] = Warmed<Abstractions.World.IGuardianAltarContentSource>(),
-        [Infra("PvfItemPlacementDefinitionSource")] = Warmed<IItemPlacementDefinitionSource>(),
-        [Infra("PvfTownDefinitionSource")] = Warmed<ITownDefinitionSource>(),
-        [Infra("PvfDailyActivityDefinitionSource")] = Warmed<IDailyActivityDefinitionSource>(),
-        [Infra("PvfCollectionBoxDefinitionSource")] = Warmed<ICollectionBoxDefinitionSource>(),
-        [Infra("PvfQuestDefinitionSource")] = Warmed<IQuestDefinitionSource>(),
-        [Infra("PvfDungeonMapDefinitionSource")] = Warmed<IDungeonMapDefinitionSource>(),
-        [Infra("PvfPackageOpeningDefinitionSource")] = Warmed<IPackageOpeningDefinitionSource>(
-            "startup: lottery definitions build paths; premiums through JoustRuleService"),
-        [Infra("PvfCeraShopDefinitionSource")] = Warmed<ICeraShopDefinitionSource>(),
-        [App("Inventory.EpicBookRuleService")] = Warmed<Abstractions.Inventory.IEpicBookRuleService>(),
-        [Infra("PvfEpicBookDefinitionSource")] = Warmed<Abstractions.Inventory.IEpicBookDefinitionSource>("EpicBookRuleService"),
-        [Infra("PvfAvatarCompoundDefinitionSource")] = Warmed<IAvatarCompoundDefinitionSource>(),
-        [Infra("PvfCargoItemDefinitionSource")] = Warmed<ICargoItemDefinitionSource>(),
-        [Infra("PvfCreatureDefinitionSource")] = Warmed<ICreatureDefinitionSource>(),
-        [Infra("PvfCreatureCapsuleDefinitionSource")] = Warmed<ICreatureCapsuleDefinitionSource>(),
-        [Infra("PvfCreatureEquipmentLifetimeSource")] = Warmed<ICreatureEquipmentLifetimeSource>(),
-        [Infra("PvfCreatureRuleSource")] = Warmed<Abstractions.Creatures.ICreatureRuleSource>(),
-        [Infra("PvfCycleDungeonDefinitionSource")] = Warmed<Abstractions.World.ICycleDungeonDefinitionSource>(),
-        [Infra("PvfEquipmentDisjointDefinitionSource")] = Warmed<IEquipmentDisjointDefinitionSource>(),
-        [Infra("PvfEquipmentGrowthDefinitionSource")] = Warmed<IEquipmentGrowthDefinitionSource>(),
-        [Infra("PvfEquipmentEmancipateDefinitionSource")] = Warmed<IEquipmentEmancipateDefinitionSource>(),
-        [Infra("PvfEquipmentEnchantContentSource")] = Warmed<IEquipmentEnchantContentSource>(),
-        [Infra("PvfEquipmentMagicSealContentSource")] = Warmed<IEquipmentMagicSealContentSource>(),
-        [Infra("PvfEquipmentMagicSealGradeDefinitionSource")] = Warmed<IEquipmentMagicSealGradeDefinitionSource>(),
-        [Infra("PvfEquipmentQualityDefinitionSource")] = Warmed<IEquipmentQualityDefinitionSource>(),
-        [Infra("PvfEquipmentReinforcementDefinitionSource")] = Warmed<IEquipmentReinforcementDefinitionSource>(),
-        [Infra("PvfEquipmentRepairDefinitionSource")] = Warmed<IEquipmentRepairDefinitionSource>(),
-        [Infra("PvfEquipmentRequirementDefinitionSource")] = Warmed<IEquipmentRequirementDefinitionSource>(),
-        [Infra("PvfExperienceItemDefinitionSource")] = Warmed<IExperienceItemDefinitionSource>(),
-        [Infra("PvfHellDungeonDefinitionSource")] = Warmed<Abstractions.World.IHellDungeonDefinitionSource>(),
-        [Infra("PvfInventorySortKeySource")] = Warmed<Abstractions.Inventory.IInventorySortKeySource>(),
-        [Infra("PvfCharacterSupportWeaponDefinitionSource")] = Warmed<ICharacterSupportWeaponDefinitionSource>(),
-        [Infra("PvfItemSaleDefinitionSource")] = Warmed<IItemSaleDefinitionSource>(),
-        [Infra("PvfItemSocketDefinitionSource")] = Warmed<IItemSocketDefinitionSource>(),
-        [Infra("PvfItemUsageRuleSource")] = Warmed<IItemUsageRuleSource>(),
-        [Infra("PvfItemUseRuleDefinitionSource")] = Warmed<IItemUseRuleDefinitionSource>(),
-        [Infra("PvfLuckyStarRentalContentSource")] = Warmed<Abstractions.Rental.ILuckyStarRentalContentSource>(),
-        [Infra("PvfMailItemDefinitionSource")] = Warmed<IMailItemDefinitionSource>(),
-        [Infra("PvfAuctionItemDefinitionSource")] = Warmed<Abstractions.Auction.IAuctionItemDefinitionSource>(),
-        [Infra("PvfMirrorDungeonDefinitionSource")] = Warmed<Abstractions.World.IMirrorDungeonDefinitionSource>(),
-        [Infra("PvfNpcShopDefinitionSource")] = Warmed<INpcShopDefinitionSource>(),
-        [Infra("PvfQuestParameterSource")] = Warmed<IQuestParameterSource>(),
-        [Infra("PvfRecipeContentSource")] = Warmed<Abstractions.Inventory.IRecipeContentSource>(),
-        [Infra("PvfStackableActionDefinitionSource")] = Warmed<IStackableActionDefinitionSource>(),
-        [Infra("PvfTeleportConsumableDefinitionSource")] = Warmed<Abstractions.Inventory.ITeleportConsumableDefinitionSource>(),
-        [Infra("PvfLostLandConsumableDefinitionSource")] = Warmed<Abstractions.World.ILostLandConsumableDefinitionSource>(),
-        [App("World.LostLandDropRuleService")] = Warmed<Abstractions.World.ILostLandDropRuleService>(),
-        [Infra("PvfTutorialRewardDefinitionSource")] = Warmed<ITutorialRewardDefinitionSource>(),
-        // Warmed by StartingAsync items that predate this unit.
-        [Infra("PvfExtraDropContentSource")] = Warmed<IExtraDropContentSource>("startup: extra drop content"),
-        [App("World.ExtraDropRuleService")] = Warmed<IExtraDropRuleService>("startup: extra drop content"),
-        [Infra("PvfDimensionDungeonContentSource")] = Warmed<Abstractions.World.IDimensionDungeonContentSource>("startup: dimension dungeon content"),
-        [App("World.DimensionDungeonRuleService")] = Warmed<Abstractions.World.IDimensionDungeonRuleService>("startup: dimension dungeon content"),
-        [App("World.IndependentDropRuleService")] = Warmed<IIndependentDropRuleService>("startup: independent drops"),
-        [Infra("PvfEquipmentDefinitionSource")] = Warmed<IEquipmentDefinitionSource>("startup: equipment content index"),
-        [App("World.EpicPieceShopRuleService")] = Warmed<Dfo.Server.Application.World.EpicPieceShopRuleService>(),
-        [Infra("PvfAntonConquestContentSource")] = Warmed<Abstractions.World.IAntonConquestContentSource>(),
-        [Infra("PvfEpicPieceShopContentSource")] = Warmed<IEpicPieceShopContentSource>("EpicPieceShopRuleService"),
-        [Infra("PvfEquipmentCompoundDefinitionSource")] = Warmed<IEquipmentCompoundDefinitionSource>(),
-        [Infra("PvfEquipmentSynthesizerDefinitionSource")] = Warmed<IEquipmentSynthesizerDefinitionSource>(),
-        [Infra("PvfAvatarConversionDefinitionSource")] = Warmed<IAvatarConversionDefinitionSource>(),
-        [Infra("PvfCargoTransportStoneDefinitionSource")] = Warmed<ICargoTransportStoneDefinitionSource>(),
-        [Infra("PvfCreatureGrowthSource")] = Warmed<ICreatureGrowthSource>(),
-        [Infra("PvfCharacterMoodContentSource")] = Warmed<ICharacterMoodContentSource>(),
-        [Infra("PvfNpcFavorDefinitionSource")] = Warmed<INpcFavorDefinitionSource>(),
-        [Infra("PvfAvatarDisjointDefinitionSource")] = Warmed<IAvatarDisjointDefinitionSource>(),
-        [Infra("PvfEquipmentForgingContentSource")] = Warmed<IEquipmentForgingContentSource>(),
-        // Feature-local declarations and derived views without an archive-wide scan.
-        [App("Events.CardGameRuleService")] = Exempt("optional card event definition; only its activation check requires the event script"),
-        [App("World.AntonConquestRuleService")] = Exempt("small reverse lookup over the already warmed conquest catalog; no archive reads"),
-        [App("World.TreasureCityRuleService")] = Exempt("optional event dungeon definition; validation depends on enabled map and town content"),
-        [Infra("PvfAccountStrikerDefinitionSource")] = Exempt("single account support configuration read on the support selection path"),
-        [Infra("PvfBingoNativeDefinitionSource")] = Exempt("optional native bingo settings, checked when configuring that event"),
-        [Infra("PvfCraneMinigameDefinitionSource")] = Exempt("machine-specific settings only needed for the optional crane minigame"),
-        [Infra("PvfFarmContentSource")] = Exempt("one optional feeding interval for the farm event"),
-        [Infra("PvfFatigueBurningDungeonContentSource")] = Exempt("one exclusion list for the optional fatigue burning feature"),
-        [Infra("PvfHotTimeNativeContentSource")] = Exempt("native event tables for scheduled hot time periods only"),
-        [Infra("PvfKnightShieldDefinitionSource")] = Exempt("knight-specific shield settings; no global item index"),
-        [Infra("PvfLuckyPickProgressContentSource")] = Exempt("single compatibility flag for the optional lucky pick event"),
-        [Infra("PvfMercenaryExpeditionContentSource")] = Exempt("expedition-specific configuration; not needed for ordinary dungeon admission"),
-        [Infra("PvfPaidCareerChangeContentSource")] = Exempt("optional price table consulted on paid career change only"),
-        [Infra("PvfPcRoomTimePointDefinitionSource")] = Exempt("PC room time reward settings; only eligible sessions need this table"),
-        [Infra("PvfPhantomAnvilContentSource")] = Exempt("optional phantom anvil event catalog; its own availability check validates the event NPC"),
-        // Not executor content caches.
-        [Infra("PvfArchiveProvider")] = Exempt("the archive itself; every warmup item opens it first"),
-        [App("Effects.InventoryEffectPreflightDomainService+Standing")] = Exempt("a value computed inside one preflight call, not a content cache"),
-        [App("World.DungeonRunStore+DungeonCellAggregate")] = Exempt("a room's published snapshot, dropped on every change to the room; run state, not a content cache"),
-        [App("World.DungeonRunStore+DungeonRunAggregate")] = Exempt("a run's published kill list, dropped on every kill; run state, not a content cache"),
-        [Infra("PvfEntryLifecycleContentSource")] = Exempt("slotMappings is a rule object built without reading the archive"),
-        [Infra("PvfItemTooltipSource")] = Exempt("read only by GET /api/gm/v1/items/{itemId}/tooltip, a route outside gameplay (appendix B)"),
-    };
+        var types = ProductionTypes();
+        var coverage = new ContentWarmupCoverage(FindHolders(types, ProductionSources()), Items, Initializers, Exemptions);
+        var declared = Items.Select(item => item.Implementation).ToHashSet();
+        foreach (var type in types.Where(t => !t.IsAbstract && typeof(IContentWarmup).IsAssignableFrom(t)))
+            if (!declared.Contains(type)) coverage.Errors.Add($"{type.FullName}: undeclared warmup participant");
+        Assert.Empty(coverage.Errors);
+        return coverage;
+    }
 
     [Fact]
-    public void W2_every_lazy_or_first_use_index_holder_is_warmed_or_exempt_with_a_reason()
-    {
-        var violations = Violations(FindHolders(ProductionTypes(), ProductionSources()), Holders);
-        Assert.True(violations.Count == 0, string.Join('\n', violations));
-    }
+    public void W2_every_lazy_or_first_use_index_holder_is_warmed_or_exempt_with_a_reason() => Inspect();
 
     [Fact]
     public void W2_rejects_an_unlisted_lazy_field_and_an_unlisted_first_use_index()
@@ -189,10 +38,117 @@ public sealed partial class ContentWarmupTests
         var found = FindHolders([typeof(UnlistedLazyHolder), typeof(UnlistedIndexHolder)],
             [("UnlistedIndexHolder.cs", "sealed class UnlistedIndexHolder\n{\n    public int[] Index => index ??= [1];\n}\n")]);
 
-        var violations = Violations(found, new Dictionary<string, Holder>());
+        var violations = new ContentWarmupCoverage(found, [], [], []).Errors;
 
         Assert.Contains(violations, v => v.Contains(typeof(UnlistedLazyHolder).FullName!) && v.Contains("value"));
         Assert.Contains(violations, v => v.Contains(typeof(UnlistedIndexHolder).FullName!) && v.Contains("index"));
+    }
+
+    [Fact]
+    public void W2_exempting_one_field_does_not_hide_a_new_lazy_cache()
+    {
+        var found = FindHolders([typeof(MixedHolder)], []);
+        var violations = new ContentWarmupCoverage(found, [], [],
+            [new(typeof(MixedHolder), "waiting", typeof(Lazy<int>), "waiting is local scheduler state")]).Errors;
+        Assert.Contains("newCache", Assert.Single(violations), StringComparison.Ordinal);
+    }
+
+    private sealed class MixedHolder
+    {
+        public readonly Lazy<int> waiting = new(() => 1);
+        public readonly Lazy<int> newCache = new(() => 2);
+    }
+
+    [Theory]
+    [InlineData("value", "", "without a reason")]
+    [InlineData("value", "  ", "without a reason")]
+    [InlineData("removed", "previous field", "stale exemption")]
+    public void W2_rejects_invalid_exemptions(string field, string reason, string expected)
+    {
+        var owner = typeof(UnlistedLazyHolder);
+        var coverage = new ContentWarmupCoverage(FindHolders([owner], []), [], [],
+            [new(owner, field, typeof(Lazy<int>), reason)]);
+        Assert.Contains(coverage.Errors, e => e.Contains($"{owner.FullName}.{field}") && e.Contains(expected));
+    }
+
+    [Fact]
+    public void W2_rejects_removed_owners_and_changed_field_types()
+    {
+        var found = FindHolders([typeof(UnlistedLazyHolder)], []);
+        var coverage = new ContentWarmupCoverage(found, [], [], [
+            new(typeof(UnlistedIndexHolder), "index", typeof(int[]), "owner removed"),
+            new(typeof(UnlistedLazyHolder), "value", typeof(Task<bool>), "was a pending wait")]);
+        Assert.Contains(coverage.Errors, e => e.Contains("UnlistedIndexHolder.index: stale exemption"));
+        Assert.Contains(coverage.Errors, e => e.Contains("UnlistedLazyHolder.value: stale exemption"));
+    }
+
+    [Fact]
+    public void W2_rejects_duplicate_responsibility_before_indexing()
+    {
+        var owner = typeof(UnlistedLazyHolder);
+        var item = new Item("test", typeof(Participant), null, [new(owner, owner)]);
+        var coverage = new ContentWarmupCoverage(FindHolders([owner], []),
+            [item, item with { Caches = [] }], [], [new(owner, "value", typeof(Lazy<int>), "on demand")]);
+        Assert.Contains("test: duplicate declaration", coverage.Errors);
+        Assert.Contains(coverage.Errors, e => e.Contains("UnlistedLazyHolder.value: duplicate coverage"));
+    }
+
+    [Fact]
+    public void W2_rejects_unrelated_services_unknown_initializers_and_stale_caches()
+    {
+        var owner = typeof(UnlistedLazyHolder);
+        var coverage = new ContentWarmupCoverage(FindHolders([owner], []),
+            [new("test", typeof(Participant), null, [new(owner, typeof(IReplaceableSource)), new(owner, owner, "gone")])],
+            [new(typeof(Participant), "invented startup action", [])], []);
+        Assert.Contains(coverage.Errors, e => e.Contains("UnlistedLazyHolder") && e.Contains("IReplaceableSource"));
+        Assert.Contains(coverage.Errors, e => e.Contains("gone: stale cache"));
+        Assert.Contains(coverage.Errors, e => e.Contains("unknown startup action"));
+    }
+
+    [Fact]
+    public void W1_explicit_cache_must_exist_and_be_loaded_before_second_warmup()
+    {
+        var owner = typeof(UnlistedIndexHolder);
+        var index = new UnlistedIndexHolder();
+        using var provider = new ServiceCollection().AddSingleton(index).BuildServiceProvider();
+        ContentWarmupCoverage Check(string field) => new(FindHolders([owner], []),
+            [new("test", typeof(Participant), null, [new(owner, owner, field, typeof(int[]))])], [], []);
+
+        Assert.Contains(Check("gone").Errors, e => e.Contains("gone: stale explicit field"));
+        var coverage = Check("index");
+        Assert.Empty(coverage.Errors);
+        var failure = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertHoldersLoaded(provider, coverage));
+        Assert.Contains("UnlistedIndexHolder.index", failure.Message, StringComparison.Ordinal);
+        _ = index.Index;
+        AssertHoldersLoaded(provider, coverage);
+    }
+
+    [Fact]
+    public void W1_rejects_missing_extra_duplicate_and_wrong_singleton_registrations()
+    {
+        var instance = new Participant("test", () => 1);
+        using var provider = new ServiceCollection().AddSingleton(instance).BuildServiceProvider();
+        var item = new Item("test", typeof(Participant), typeof(Participant), []);
+        string[] Errors(params IContentWarmup[] actual) =>
+            ContentWarmupCoverage.RegistrationErrors([item], actual, provider).ToArray();
+
+        Assert.Empty(Errors(instance));
+        Assert.Contains("test: missing registration", Errors());
+        Assert.Contains("extra: unexpected registration", Errors(instance, new Participant("extra", () => 1)));
+        Assert.Contains("test: duplicate registration", Errors(instance, instance));
+        Assert.Contains(Errors(new Participant("test", () => 1)), e => e.Contains("test: different instance"));
+        Assert.Equal(0, instance.Calls);
+    }
+
+    [Fact]
+    public void W1_rejects_a_real_cache_attributed_to_an_unrelated_participant()
+    {
+        var instance = new Participant("unrelated", () => 1);
+        using var provider = new ServiceCollection().AddSingleton(instance).AddSingleton(new UnlistedLazyHolder()).BuildServiceProvider();
+        var owner = typeof(UnlistedLazyHolder);
+        var item = new Item("unrelated", typeof(Participant), typeof(Participant), [new(owner, owner)]);
+        var errors = ContentWarmupCoverage.RegistrationErrors([item], [instance], provider);
+        Assert.Contains(errors, e => e.Contains("unrelated") && e.Contains("UnlistedLazyHolder"));
     }
 
     [Fact]
@@ -226,6 +182,22 @@ public sealed partial class ContentWarmupTests
     }
 
     [Fact]
+    public async Task F1_cancellation_during_the_last_item_is_not_logged_as_an_optional_failure()
+    {
+        using var source = new CancellationTokenSource();
+        var log = new Capture();
+        var item = new Participant("last", () =>
+        {
+            source.Cancel();
+            throw new OperationCanceledException(source.Token);
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ContentWarmup.RunAsync(true, () => [item], log, source.Token));
+        Assert.Equal(1, item.Calls);
+        Assert.DoesNotContain(log.Entries, e => e.Level == LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task Switched_off_the_warmup_resolves_and_calls_no_participant()
     {
         var log = new Capture();
@@ -253,6 +225,8 @@ public sealed partial class ContentWarmupTests
 
         var items = await ContentWarmup.RunAsync(true, provider.GetServices<IContentWarmup>, log, CancellationToken.None);
 
+        Assert.Contains(ContentWarmupCoverage.RegistrationErrors([], provider.GetServices<IContentWarmup>(), provider),
+            e => e.Contains("replaced service"));
         Assert.Equal(1, items);
         var skipped = Assert.Single(log.Entries, entry => entry.Level == LogLevel.Warning);
         Assert.StartsWith("Content warmup skipped", skipped.Message, StringComparison.Ordinal);
@@ -280,55 +254,61 @@ public sealed partial class ContentWarmupTests
     internal static async Task AssertWarmedAsync(IServiceProvider services, IEnumerable<string> hostLog)
     {
         var warmups = services.GetServices<IContentWarmup>().ToArray();
-        Assert.Equal(Participants.Order(StringComparer.Ordinal), warmups.Select(w => w.Name).Order(StringComparer.Ordinal));
+        var coverage = Inspect();
+        Assert.Empty(ContentWarmupCoverage.RegistrationErrors(Items, warmups, services));
 
         // StartingAsync ran the warmup exactly once, every item succeeded.
         var log = hostLog.ToArray();
-        Assert.Single(log, line => line.StartsWith($"Content warmup finished: {Participants.Count} items, 0 failed,", StringComparison.Ordinal));
+        var beforeWarmup = log.TakeWhile(line => !line.StartsWith("Content warmup:", StringComparison.Ordinal)).ToArray();
+        foreach (var startup in Initializers)
+        {
+            Assert.Contains(beforeWarmup, line => line.Contains(startup.CompletionMessage, StringComparison.Ordinal));
+            var root = services.GetRequiredService(startup.Service).GetType();
+            foreach (var cache in startup.Caches)
+                Assert.True(ContentWarmupCoverage.HasDependency(root, cache, services),
+                    $"{startup.Service}: no dependency path to {cache.Owner.FullName}");
+        }
+        Assert.Single(log, line => line.StartsWith($"Content warmup finished: {Items.Count} items, 0 failed,", StringComparison.Ordinal));
         Assert.DoesNotContain(log, line => line.StartsWith("Content warmup failed", StringComparison.Ordinal)
             || line.StartsWith("Content warmup skipped", StringComparison.Ordinal));
 
         // Fields first: this is the state the host started with, before this check touches any participant.
-        AssertHoldersLoaded(services);
+        AssertHoldersLoaded(services, coverage);
+        AssertKeySets(services, coverage);
         foreach (var warmup in warmups)
             Assert.True(await warmup.WarmAsync(CancellationToken.None) > 0, warmup.Name);
     }
 
-    private static void AssertHoldersLoaded(IServiceProvider services)
+    private static void AssertHoldersLoaded(IServiceProvider services, ContentWarmupCoverage coverage)
     {
-        var found = FindHolders(ProductionTypes(), ProductionSources());
         var missing = new List<string>();
-        foreach (var (type, fields) in found)
+        foreach (var (field, service) in coverage.Required)
         {
-            if (!Holders.TryGetValue(type.FullName!, out var holder) || holder.Service is null) continue;
-            var instance = Locate(services.GetRequiredService(holder.Service), type)
-                ?? throw new Xunit.Sdk.XunitException($"{type.FullName} is not reachable from {holder.Service.Name}");
-            foreach (var field in fields)
-            {
-                var value = field.GetValue(instance);
-                if (!IsLoaded(value))
-                {
-                    missing.Add($"{type.Name}.{field.Name} was not loaded at startup");
-                    continue;
-                }
-                if (KeySets(services).TryGetValue((type.FullName!, field.Name), out var keys))
-                    Assert.Superset(keys.ToHashSet(), ((IDictionary)value!).Keys.Cast<object>().ToHashSet());
-            }
+            var type = field.DeclaringType!;
+            var instance = Locate(services.GetRequiredService(service), type)
+                ?? throw new Xunit.Sdk.XunitException($"{type.FullName} is not reachable from {service.Name}");
+            if (!IsLoaded(field.GetValue(instance)))
+                missing.Add($"{type.Name}.{field.Name} was not loaded at startup");
         }
-        Assert.True(missing.Count == 0, string.Join('\n', missing));
+        Assert.Empty(missing);
     }
 
-    private static Dictionary<(string, string), IEnumerable<object>> KeySets(IServiceProvider services)
+    private static void AssertKeySets(IServiceProvider services, ContentWarmupCoverage coverage)
     {
         var jobs = services.GetRequiredService<Abstractions.Characters.ICharacterStatRuleService>().SupportedCareers
             .Select(career => (object)career.Job).Distinct().ToArray();
         Assert.NotEmpty(jobs);
-        return new()
+        Check(typeof(Abstractions.Characters.ICharacterSkillRuleService), "jobs", jobs);
+        Check(typeof(ISkillRuleDefinitionSource), "catalogs", jobs);
+        Check(typeof(IDropItemPoolSource), "_pools", Enum.GetValues<DropItemFamily>().Cast<object>());
+
+        void Check(Type service, string name, IEnumerable<object> keys)
         {
-            [(App("Characters.CharacterSkillRuleService"), "jobs")] = jobs,
-            [(Infra("PvfSkillPointDefinitionSource"), "catalogs")] = jobs,
-            [(Infra("PvfDropItemPoolSource"), "_pools")] = Enum.GetValues<DropItemFamily>().Cast<object>().ToArray(),
-        };
+            var field = Assert.Single(coverage.Required, p => p.Value == service && p.Key.Name == name).Key;
+            var instance = Locate(services.GetRequiredService(service), field.DeclaringType!);
+            var dictionary = Assert.IsAssignableFrom<IDictionary>(field.GetValue(instance));
+            Assert.Superset(keys.ToHashSet(), dictionary.Keys.Cast<object>().ToHashSet());
+        }
     }
 
     private static bool IsLoaded(object? value)
@@ -352,13 +332,6 @@ public sealed partial class ContentWarmupTests
         }
         return null;
     }
-
-    internal sealed record Holder(Type? Service, string? Via, string? Reason);
-
-    private static Holder Warmed<TService>(string? via = null) => new(typeof(TService), via, null);
-    private static Holder Exempt(string reason) => new(null, null, reason);
-    private static string Infra(string name) => "Dfo.Server.Infrastructure.Content." + name;
-    private static string App(string name) => "Dfo.Server.Application." + name;
 
     /// <summary>
     /// A holder is a type with an instance field that is a <see cref="Lazy{T}"/> (or a concurrent map of
@@ -389,31 +362,6 @@ public sealed partial class ContentWarmupTests
         return found.ToDictionary(pair => pair.Key,
             pair => (IReadOnlyList<FieldInfo>)pair.Value.OrderBy(field => field.Name, StringComparer.Ordinal).ToArray());
     }
-
-    internal static IReadOnlyList<string> Violations(
-        IReadOnlyDictionary<Type, IReadOnlyList<FieldInfo>> found, IReadOnlyDictionary<string, Holder> table)
-    {
-        var violations = new List<string>();
-        var names = found.Keys.Select(type => type.FullName!).ToHashSet();
-        foreach (var (type, fields) in found.OrderBy(pair => pair.Key.FullName, StringComparer.Ordinal))
-        {
-            var what = $"{type.FullName} ({string.Join(", ", fields.Select(field => field.Name))})";
-            if (!table.TryGetValue(type.FullName!, out var holder))
-                violations.Add($"{what}: neither warmed nor exempt");
-            else if (holder.Reason is { } reason && string.IsNullOrWhiteSpace(reason))
-                violations.Add($"{what}: exempt without a reason");
-            else if (holder.Reason is null && holder.Via is null && !typeof(IContentWarmup).IsAssignableFrom(type))
-                violations.Add($"{what}: listed as a participant but does not implement IContentWarmup");
-            else if (holder.Via is { } via && !via.StartsWith("startup:", StringComparison.Ordinal)
-                     && !ParticipantTypes().Any(participant => participant.Name == via))
-                violations.Add($"{what}: warmed via {via}, which is not an IContentWarmup participant");
-        }
-        violations.AddRange(table.Keys.Where(name => !names.Contains(name)).Select(name => $"{name}: listed but holds nothing"));
-        return violations;
-    }
-
-    private static IEnumerable<Type> ParticipantTypes() =>
-        ProductionTypes().Where(type => typeof(IContentWarmup).IsAssignableFrom(type) && !type.IsInterface);
 
     private static Type[] ProductionTypes() =>
         [.. Assembly.Load("Dfo.Server.Application").GetTypes(), .. Assembly.Load("Dfo.Server.Infrastructure").GetTypes()];

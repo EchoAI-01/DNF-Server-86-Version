@@ -42,7 +42,7 @@ evidence:
   - eacd6d279731:Document/DailyRefillSettings.md
   - eacd6d279731:Document/InitializationSettings.md
   - Document/login-session-lifecycle.md
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # 宿主运行时、执行器、时钟与周期规范
@@ -64,10 +64,18 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 - **开关组合**：`LauncherAuth:Enabled` 与 `GmWeb:Enabled` 任一开启才启动共同 Kestrel，二者监听独立端口、路由不跨端口。`Networking:UdpDiscoveryEnabled` 仅在游戏网络开启时生效；HTTP 开而游戏关时，gate 注册可用，status/login 返回 `503 service_unavailable`。
 - **启动顺序**：
   1. 构建容器并校验配置（`ValidateOnBuild` / `ValidateScopes`）；
-  2. `GameServer` 在 `IHostedLifecycleService.StartingAsync` 记录非敏感启动摘要并预热 PVF 内容（PVF 缺失允许启动、具体内容请求失败；存在但损坏或预热失败则直接中止启动）；
+  2. `GameServer` 在 `IHostedLifecycleService.StartingAsync` 记录非敏感启动摘要，执行下述 PVF 初始化与预热。
   3. 强校验必需频道脚本 `Channel:ScriptPath`（默认 `Resources/Channel/channel_info.etc`，路径不存在/非文件/为空均拒绝启动），读入只读内存快照；
   4. 启动 TCP/UDP、HTTP 监听；`ApplicationStarted` 后分别标记 HTTP 与 `IGameServerReadiness` 就绪；
   5. **有序停机**：`ApplicationStopping` 立即撤销就绪 → 停止接受新连接与 HTTP、停后台服务 → `GameplayExecutorLifetime` 排空生产者（拆除仍在线的连接并落库）→ 排空并停止执行器。
+
+### PVF 初始化与预热
+
+找不到 PVF 时允许启动，依赖档案的内容请求会明确失败。找到档案时，`GameServerStartupService.StartingAsync` 在监听前执行装备索引、掉落表等初始化和决斗场校验。这些必需步骤抛出的异常会中止启动。关闭可选预热不会跳过必需步骤。
+
+随后 `ContentWarmup.RunAsync` 依次调用已注册的 `IContentWarmup`。预热默认开启，显式设置 `ContentWarmup:Enabled=false` 会跳过参与者解析与调用。服务被替换时告警并跳过该项。单个 `WarmAsync` 调用失败会记录警告并继续，后续请求沿用原缓存的失败或重试行为。启动令牌触发的取消向上传递。配置错误或服务解析失败不属于单项调用失败。
+
+新增预热项时，在生产模块注册后同步维护 Host.Tests 的 `ContentWarmupExpectations`。直接预热、间接加载和必需初始化分别标明负责的服务。扫描无法识别的缓存须显式指定字段和类型。按需加载或非内容状态的豁免须限定字段、类型并说明理由。无 PVF 的单元测试检查声明与扫描结果，使用 dev PVF 的真实宿主测试独立核对注册、实例和启动结束时的缓存状态，再验证重复预热。
 
 ### 频道脚本目录与频道经验加成
 
