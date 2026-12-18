@@ -80,6 +80,8 @@ internal static class QuestsRegistration
         services.TryAddSingleton<ICharacterQuestLogDomainService, CharacterQuestLogDomainService>();
         services.TryAddSingleton<IQuestTriggerDomainService, QuestTriggerDomainService>();
         services.TryAddSingleton<IQuestProgressDomainService, QuestProgressDomainService>();
+        services.TryAddSingleton<IImageCommunicationRuleService, ImageCommunicationRuleService>();
+        services.TryAddSingleton<IImageCommunicationDomainService, ImageCommunicationDomainService>();
         return services;
     }
 }

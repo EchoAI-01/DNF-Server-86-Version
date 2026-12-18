@@ -1,4 +1,5 @@
 using Dfo.Server.Protocol.Game.CaptureObjectMission;
+using Dfo.Server.Protocol.Game.ImageCommunication;
 using Dfo.Server.Protocol.Game.ExpertJobs;
 using Dfo.Server.Protocol.Game.WeeklyAttendance;
 using Dfo.Server.Protocol.Game.PairPuzzle;
@@ -388,6 +389,7 @@ public sealed class ProtocolModule : IServerModule
             GameNotiStateSynchronizationEncoder<Game.StoryBook.StoryBookInfoMessage>>();
         services.AddQuestGiveUpSlice();
         services.AddQuestCompletionSlice();
+        services.AddImageCommunicationSlice();
         Dfo.Server.Protocol.Game.CareerChange.CareerChangeRegistration.AddCareerChangeSlice(services);
         services.AddTaggedIdReportSlice();
         services.AddStoryPauseSlice();

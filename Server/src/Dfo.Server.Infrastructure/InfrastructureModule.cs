@@ -118,6 +118,7 @@ public sealed class InfrastructureModule : IServerModule
         services.TryAddSingleton<Dfo.Server.Abstractions.Events.IPcRoomTimePointDefinitionSource, PvfPcRoomTimePointDefinitionSource>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Events.IJoustDefinitionSource, PvfJoustDefinitionSource>();
         services.TryAddSingleton<IQuestDefinitionSource, PvfQuestDefinitionSource>();
+        services.TryAddSingleton<IImageCommunicationContentSource, PvfImageCommunicationContentSource>();
         services.TryAddSingleton<Dfo.Server.Abstractions.World.ICycleDungeonDefinitionSource, PvfCycleDungeonDefinitionSource>();
         services.TryAddSingleton<Dfo.Server.Abstractions.World.IMirrorDungeonDefinitionSource, PvfMirrorDungeonDefinitionSource>();
         services.TryAddSingleton<IMailItemDefinitionSource, PvfMailItemDefinitionSource>();
@@ -276,6 +277,7 @@ public sealed class InfrastructureModule : IServerModule
         .AddContentWarmup<IDailyActivityDefinitionSource>()
         .AddContentWarmup<ICollectionBoxDefinitionSource>()
         .AddContentWarmup<IQuestDefinitionSource>()
+        .AddContentWarmup<IImageCommunicationContentSource>()
         .AddContentWarmup<IItemPlacementDefinitionSource>()
         .AddContentWarmup<IInitialEquipmentDefinitionSource>()
         .AddContentWarmup<IInitialSkillDefinitionSource>()

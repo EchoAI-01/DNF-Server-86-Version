@@ -107,6 +107,9 @@ public enum ActivityAdmission
 
     /// <summary>Playing the adventurer training activity from a public town area.</summary>
     AdventurerTraining,
+
+    /// <summary>Using a town image communication device (0x01DC).</summary>
+    ImageCommunication,
 }
 
 /// <summary>Answers whether an action conflicts with what a selected session is doing.</summary>
