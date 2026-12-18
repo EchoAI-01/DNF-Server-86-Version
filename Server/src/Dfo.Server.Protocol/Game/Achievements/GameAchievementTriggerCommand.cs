@@ -32,8 +32,10 @@ public sealed class GameAchievementTriggerCommandHandler(ISelectedSessionDomainS
                 async (unit, token) => {
                     try
                     {
-                        // All three deltas are observations. Only authoritative facts may advance progress.
-                        return new Reconciliation(await achievements.ReconcileAsync(session.CharacterId, message.AchievementId, token).ConfigureAwait(false));
+                        var reportedSingleStep = message is { Delta1: 1, Delta2: 0, Delta3: 0 }
+                            && !GameRequestFreshness.IsStale(message.Metadata);
+                        return new Reconciliation(await achievements.ReconcileAsync(session.CharacterId,
+                            message.AchievementId, reportedSingleStep, token).ConfigureAwait(false));
                     }
                     catch (Exception failure) when (failure is not OperationCanceledException && !TransactionOutcomeUncertainException.Contains(failure))
                     {

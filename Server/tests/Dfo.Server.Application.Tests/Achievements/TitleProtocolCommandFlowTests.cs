@@ -217,6 +217,56 @@ public sealed class TitleProtocolCommandFlowTests(ITestOutputHelper output)
         Assert.Equal(MutationBody(false, 3, 13), f.Sender.Outbound.Frames.Last()[15..]); Assert.Empty(trace.Transactions);
     }
 
+    [Fact]
+    public async Task Client_clear_advances_once_and_returns_the_persisted_remaining_count()
+    {
+        using var f = await Create(5, new Trace());
+        var request = new GameMessageMetadata(1, 0x01A1, 0, 7) { InboundOrdinal = 1, SequenceIsFresh = true };
+        byte[] body = [.. BitConverter.GetBytes(6557), 1, 0, 0, 0, 0, 0];
+        await EffectRequestTransport.SendRaw(f, request, body);
+        Assert.Equal(9, f.Scalar("SELECT p1 FROM character_achievement_complete WHERE achievement_id=6557"));
+        Assert.Equal(new byte[] { 1, 0x9D, 0x19, 0, 0, 9, 0, 0, 0, 0, 0 },
+            f.Sender.Outbound.Frames.Single(x => x[0] == 1 && Type(x) == 0x01A1)[15..]);
+
+        await EffectRequestTransport.SendRaw(f, request with { InboundOrdinal = 2, SequenceIsFresh = false }, body);
+        Assert.Equal(9, f.Scalar("SELECT p1 FROM character_achievement_complete WHERE achievement_id=6557"));
+    }
+
+    [Fact]
+    public async Task Failed_commit_rolls_back_the_last_client_clear_and_its_reward_events()
+    {
+        var trace = new Trace();
+        using var f = await Create(5, trace);
+        f.Sql("""
+            INSERT INTO character_achievement_complete(character_id,sort_order,achievement_id,p1,p2,p3,p4)
+                VALUES(1,0,6557,1,0,0,0);
+            CREATE TABLE task53_parent(id INTEGER PRIMARY KEY);
+            CREATE TABLE task53_fault(id INTEGER REFERENCES task53_parent(id) DEFERRABLE INITIALLY DEFERRED);
+            """);
+        var before = f.Scalar("SELECT count(*) FROM domain_events");
+        trace.SqlFault = true;
+        await EffectRequestTransport.SendRaw(f, new(1, 0x01A1, 0, 7) { InboundOrdinal = 1, SequenceIsFresh = true },
+            [.. BitConverter.GetBytes(6557), 1, 0, 0, 0, 0, 0]);
+        Assert.Equal(DomainTransactionCompletion.ConfirmedRollback, Assert.Single(trace.Transactions).Completion);
+        Assert.Equal(1, f.Scalar("SELECT p1 FROM character_achievement_complete WHERE achievement_id=6557"));
+        Assert.Equal(before, f.Scalar("SELECT count(*) FROM domain_events"));
+        Assert.Equal(new byte[] { 0, 1, 0x9D, 0x19, 0, 0 }, Assert.Single(f.Sender.Outbound.Frames)[15..]);
+    }
+
+    [Theory]
+    [InlineData(6557, 0, 0, 0, 10)]
+    [InlineData(6557, 10, 0, 0, 10)]
+    [InlineData(6557, 1, 1, 0, 10)]
+    [InlineData(6557, 1, 0, 1, 10)]
+    [InlineData(9001, 1, 0, 0, 30)]
+    public async Task Other_deltas_and_server_counted_rules_only_return_existing_progress(int id, byte first, byte second, byte third, int expected)
+    {
+        using var f = await Create(5, new Trace());
+        await EffectRequestTransport.SendRaw(f, new(1, 0x01A1, 0, 7) { InboundOrdinal = 1, SequenceIsFresh = true },
+            [.. BitConverter.GetBytes(id), first, 0, second, 0, third, 0]);
+        Assert.Equal(expected, f.Scalar($"SELECT p1 FROM character_achievement_complete WHERE achievement_id={id}"));
+    }
+
     private static async Task<ShopFixture> Create(int protocol, Trace trace, RemainingOpeningProtocolCommandFlowTests.SenderProbe? delivery = null)
     {
         var content = new Content();
@@ -343,7 +393,9 @@ public sealed class TitleProtocolCommandFlowTests(ITestOutputHelper output)
     }
     private sealed class Content : ITitleBookDefinitionSource, IAchievementDefinitionSource, IItemPlacementDefinitionSource, IEquipmentSlotDefinitionSource, IEquipmentRequirementDefinitionSource, IAchievementCharacterFactsDomainService, IWeeklyAttendanceRuleService {
         IReadOnlyList<TitleBookCategoryDefinition> ITitleBookDefinitionSource.Load() => Enumerable.Range(0, 5).Select(c => new TitleBookCategoryDefinition(c, 20, c == 4 ? [new(4, 10, 0, -1, [26596, 26628])] : [])).ToArray();
-        IReadOnlyList<AchievementDefinition> IAchievementDefinitionSource.Load() => [new(9001, 1, 99, new("huntmonster", -1, [-1, -1, -1, 30], 1), [])];
+        IReadOnlyList<AchievementDefinition> IAchievementDefinitionSource.Load() => [
+            new(9001, 1, 99, new("huntmonster", -1, [-1, -1, -1, 30], 1), []),
+            new(6557, 10, 99, new("condition under clear", 13, [-1, 2, -1, -1], 10), [])];
         public ValueTask<ItemPlacement?> GetAsync(int id, CancellationToken ct) => ValueTask.FromResult<ItemPlacement?>(id is 26596 or 26628 ? new(1, 1, new(BusinessInventorySpace.CarriedEquipment, 0, 47)) { WorldClass = ItemWorldClass.Equipment } : new(2, 1000, new(BusinessInventorySpace.Consumable, 0, 55)));
         ValueTask<BusinessSlot?> IEquipmentSlotDefinitionSource.GetAsync(int id, CancellationToken ct) => ValueTask.FromResult<BusinessSlot?>(id is 26596 or 26628 ? new(BusinessInventorySpace.WornEquipment, 1) : null);
         public ValueTask<int?> MinimumLevelAsync(int id, CancellationToken ct) => ValueTask.FromResult<int?>(1);

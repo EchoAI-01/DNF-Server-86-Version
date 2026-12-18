@@ -161,6 +161,11 @@ internal sealed class AchievementRuleService(IAchievementDefinitionSource source
         public AchievementDefinition[] RaidPhases { get; }
         public AchievementDefinition[] DungeonClears { get; }
     }
+    // A21 checks the run's consumable history locally for these two title objectives.
+    public bool IsClientReportedClear(AchievementDefinition d) => d.Id is 6548 or 6557 && d.SupportedRestrictions
+        && d.Condition is { Type: "condition under clear" or "conditionunderclear", SubType: 13,
+            Values.Count: 4, Count: > 0 and <= ushort.MaxValue };
+
     public bool IsSupported(AchievementDefinition d) => d.SupportedRestrictions && d.Condition.Count is > 0 and <= ushort.MaxValue && (d.Condition.Type switch
     {
         "hunt monster" or "huntmonster" => d.Condition.Values.Count == 4 && d.Condition.Values[3] is > 0 and <= ushort.MaxValue,
@@ -168,7 +173,8 @@ internal sealed class AchievementRuleService(IAchievementDefinitionSource source
         "use item" or "useitem" => d.Condition.Values.Count == 3 && d.Condition.Values[0] == 1 && d.Condition.Values[1] > 0 && d.Condition.Values[2] == 1,
         RaidPhaseClearObjectives.Type => d.Condition.Values is { Count: 3 } raid
             && raid[0] is 0 or 1 && raid[1] is > 0 and <= 511 && raid[2] is >= -1 and <= 2,
-        "condition under clear" or "conditionunderclear" => d.Condition.SubType == 6 && d.Condition.Values.Count == 3 && d.Condition.Values[2] is > 0 and <= ushort.MaxValue,
+        "condition under clear" or "conditionunderclear" => IsClientReportedClear(d)
+            || d.Condition.SubType == 6 && d.Condition.Values.Count == 3 && d.Condition.Values[2] is > 0 and <= ushort.MaxValue,
         _ => false,
     });
     public int InitialRemaining(AchievementDefinition d)
@@ -195,7 +201,7 @@ internal sealed class AchievementRuleService(IAchievementDefinitionSource source
             "use item" or "useitem" => f.Kind is "item.used" or "material.consumed" && v[1] == f.SubjectId,
             RaidPhaseClearObjectives.Type => f.Kind == "raid.phase-cleared" && v[0] == f.SubjectId
                 && (v[2] == -1 || v[2] == f.RaidRole),
-            "condition under clear" or "conditionunderclear" => f.Kind == "dungeon.cleared"
+            "condition under clear" or "conditionunderclear" when c.SubType == 6 => f.Kind == "dungeon.cleared"
                 && (v[0] < 0 || v[0] == f.DungeonId) && (v[1] < 0 || f.Difficulty >= v[1]),
             _ => false,
         };

@@ -73,7 +73,7 @@ public sealed class SelectCharacterProductionStateTests
         { CheckPreparation(); return ValueTask.FromResult<IReadOnlyList<int>>([]); }
         public ValueTask<IReadOnlyList<CharacterAchievementProgressState>> GetAsync(CharacterId id, CancellationToken ct)
         { Reads++; return ValueTask.FromResult<IReadOnlyList<CharacterAchievementProgressState>>([new(6501, 1, 0, 0, 0)]); }
-        public ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId id, int aid, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId id, int aid, bool reportedSingleStep, CancellationToken ct) => throw new NotSupportedException();
     }
     [Theory]
     [InlineData(11, 11)]

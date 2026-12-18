@@ -70,7 +70,7 @@ public sealed class TitleProjectionOrderTests
         public ValueTask PrepareAsync(CharacterId character, int level, CancellationToken ct) => ValueTask.CompletedTask;
         public ValueTask<IReadOnlyList<CharacterAchievementProgressState>> GetAsync(CharacterId character, CancellationToken ct) =>
             ValueTask.FromResult<IReadOnlyList<CharacterAchievementProgressState>>([]);
-        public ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId character, int achievementId, CancellationToken ct) =>
+        public ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId character, int achievementId, bool reportedSingleStep, CancellationToken ct) =>
             ValueTask.FromResult<CharacterAchievementProgressState?>(null);
         public ValueTask<IReadOnlyList<int>> UnlockSatisfiedAchievementsAsync(CharacterId character, CancellationToken ct) =>
             ValueTask.FromResult<IReadOnlyList<int>>([]);

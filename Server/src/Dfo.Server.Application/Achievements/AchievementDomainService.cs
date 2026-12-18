@@ -20,6 +20,10 @@ internal sealed class AchievementDomainService(IAchievementRuleService rules, IA
     public async ValueTask PrepareAsync(CharacterId character, int level, CancellationToken ct)
     {
         var facts = await characterFacts.ReadAsync(character, ct);
+        await PrepareAsync(character, facts with { Level = level }, ct);
+    }
+    private async ValueTask PrepareAsync(CharacterId character, AchievementCharacterFacts facts, CancellationToken ct)
+    {
         var progress = await CurrentProgressAsync(character, ct);
         var activated = titleRules.ActivatedAchievements((await titlePersistence.ReadUnlockedSlotsAsync(character, ct)).ToHashSet());
         var confirmed = rules.CompletedFromFacts(progress, facts.ClearedQuests, activated);
@@ -36,9 +40,9 @@ internal sealed class AchievementDomainService(IAchievementRuleService rules, IA
         foreach (var row in progress) known.Add(row.AchievementId);
         known.UnionWith(activated);
         foreach (var definition in rules.Catalog())
-            if (level >= definition.MinimumLevel && !known.Contains(definition.Id))
+            if (facts.Level >= definition.MinimumLevel && !known.Contains(definition.Id))
                 await persistence.EnsureAsync(character, definition.Id, rules.InitialRemaining(definition), ct);
-        await ReconcileAuthoritativeAsync(character, facts with { Level = level }, ct);
+        await ReconcileAuthoritativeAsync(character, facts, ct);
     }
     public async ValueTask<IReadOnlyList<CharacterAchievementProgressState>> GetAsync(CharacterId character, CancellationToken ct) =>
         (await CurrentProgressAsync(character, ct)).Select(Project).ToArray();
@@ -100,10 +104,16 @@ internal sealed class AchievementDomainService(IAchievementRuleService rules, IA
         }
         return newlyCompleted;
     }
-    public async ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId character, int achievementId, CancellationToken ct)
+    public async ValueTask<CharacterAchievementProgressState?> ReconcileAsync(CharacterId character, int achievementId, bool reportedSingleStep, CancellationToken ct)
     {
-        if (!rules.IsKnown(achievementId)) return null;
-        await PrepareAsync(character, (await characterFacts.ReadAsync(character, ct)).Level, ct);
+        var definition = rules.Catalog().FirstOrDefault(d => d.Id == achievementId);
+        if (definition is null) return null;
+        var facts = await characterFacts.ReadAsync(character, ct);
+        await PrepareAsync(character, facts, ct);
+        if (reportedSingleStep && rules.IsClientReportedClear(definition)
+            && await EligibleAsync(character, definition, facts, ct)
+            && await CompleteAsync(character, achievementId, 1, ct))
+            await ReconcileAuthoritativeAsync(character, facts, ct);
         return (await GetAsync(character, ct)).FirstOrDefault(x => x.AchievementId == achievementId);
     }
     private static CharacterAchievementProgressState Project(AchievementProgress p) => new(p.AchievementId,
