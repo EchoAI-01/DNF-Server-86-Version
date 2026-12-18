@@ -47,8 +47,7 @@ internal sealed class LotteryRuleService(ILotteryDefinitionCache cache, ILottery
 
     // 70 CUser::lottery_item: with the quick bar full, the equipment, material and expert material
     // tabs each need an empty slot, and the consumable tab too while more pots remain stacked.
-    // Equipment is the only physical result a pot supported here can give, so its tab is always
-    // checked: a gold pot must not be accepted or refused according to which of the two it draws.
+    // Equipment is always checked before drawing so acceptance does not depend on which prize is rolled.
     public System.Collections.Immutable.ImmutableArray<OpeningRoomRequirement> RoomBeforeDrawing(bool quickBarFull, int potCount)
     {
         var result = System.Collections.Immutable.ImmutableArray.CreateBuilder<OpeningRoomRequirement>();
@@ -99,11 +98,18 @@ internal sealed class LotteryOpeningDomainService(IOpeningInventoryDomainService
         var reward = selector.Roll(source.ItemId);
         var goldReward = reward.ItemId == 0 && reward.Count > 0;
         if (goldReward && mode != 0) throw Reject("Gold pots have no double opening.");
-        if (!goldReward && reward.Count != 1) throw Reject("Only one equipment result per pot is supported.");
-        var grants = await rules.PrepareAsync([reward with { Count = goldReward ? reward.Count : mode == 1 ? 2 : 1 }], now, token).ConfigureAwait(false);
-        if (!goldReward && (grants[0].Item.Placement.WorldClass != ItemWorldClass.Equipment || grants[0].Item.Placement.ItemKind != 1
-            || grants[0].Item.PremiumType != 0 || grants[0].Item.Placement.Destination.Space != BusinessInventorySpace.CarriedEquipment))
-            throw Reject("This lottery result variant is not supported yet.");
+        var grants = await rules.PrepareAsync([reward], now, token).ConfigureAwait(false);
+        var prepared = grants[0];
+        var equipmentReward = !goldReward && IsSupportedEquipment(prepared);
+        var stackableReward = !goldReward && IsSupportedStackable(prepared);
+        if (!goldReward && !equipmentReward && !stackableReward)
+            throw Reject($"This lottery result variant is not supported yet (pot={source.ItemId}, reward={reward.ItemId}, count={reward.Count}).");
+        if (equipmentReward && reward.Count != 1)
+            throw Reject($"Only one equipment result per pot is supported (pot={source.ItemId}, reward={reward.ItemId}, count={reward.Count}).");
+        if (!equipmentReward && mode != 0)
+            throw Reject($"Only single-equipment pots support double opening (pot={source.ItemId}, reward={reward.ItemId}).");
+        if (equipmentReward && mode == 1)
+            grants = [prepared with { Reward = prepared.Reward with { Count = 2 } }];
         var consumed = plans.SourceCosts(sourceSlot, source.ItemId, useRule, definition.SourceCount);
         if (definition.MaterialItemId != 0)
             consumed = consumed.AddRange(plans.MaterialCosts([new RecipeAmount(definition.MaterialItemId, definition.MaterialCount)],
@@ -114,14 +120,35 @@ internal sealed class LotteryOpeningDomainService(IOpeningInventoryDomainService
         var receipt = applied.Inventory;
         var gold = applied.Applied.Changes<GoldEffectChange>().LastOrDefault()?.Remaining
             ?? await characters.Get(session.CharacterId).GoldAsync(token).ConfigureAwait(false);
-        if (receipt.Rewards.Length != (mode == 1 ? 2 : 1)
-            || !goldReward && receipt.Rewards.Any(x => x.Count != 1 || x.Snapshot is null))
+        var validReceipt = goldReward
+            ? receipt.Rewards.Length == 1 && receipt.Rewards[0].ItemId == 0 && receipt.Rewards[0].Count == reward.Count
+            : equipmentReward
+                ? receipt.Rewards.Length == (mode == 1 ? 2 : 1)
+                    && receipt.Rewards.All(x => x.ItemId == reward.ItemId && x.Count == 1 && x.Slot is not null && x.Snapshot is not null)
+                : receipt.Rewards.Length >= 1
+                    && receipt.Rewards.All(x => x.ItemId == reward.ItemId && x.Count > 0 && x.Slot is not null && x.Snapshot is not null)
+                    && receipt.Rewards.Sum(x => (long)x.Count) == reward.Count;
+        if (!validReceipt)
             throw Reject("Unexpected lottery receipt layout.");
         // Pot pools carry no broadcast column; the 70 server announced by the prize's rarity instead.
-        if (!goldReward && await broadcasts.IsNotableLotteryPrizeAsync(reward.ItemId, token).ConfigureAwait(false))
+        if (equipmentReward && await broadcasts.IsNotableLotteryPrizeAsync(reward.ItemId, token).ConfigureAwait(false))
             await events.EnqueueAsync(new BoxRewardAnnounced(session.CharacterId, source.ItemId, reward.ItemId), token).ConfigureAwait(false);
         return new(receipt, slot, gold);
     }
+    private static bool IsSupportedEquipment(OpeningPreparedGrant grant) =>
+        grant.Item.Placement.WorldClass == ItemWorldClass.Equipment
+        && grant.Item.Placement.ItemKind == 1
+        && grant.Item.PremiumType == 0
+        && grant.Item.Placement.Destination.Space == BusinessInventorySpace.CarriedEquipment;
+
+    private static bool IsSupportedStackable(OpeningPreparedGrant grant) =>
+        grant.Item.Placement.WorldClass == ItemWorldClass.Interchangeable
+        && grant.Item.PremiumType == 0
+        && !grant.Item.ExpandsWhenGranted
+        && grant.Item.Placement.Destination.Space is BusinessInventorySpace.Consumable
+            or BusinessInventorySpace.Material
+            or BusinessInventorySpace.Quest
+            or BusinessInventorySpace.ExpertMaterial;
     private async ValueTask<List<OpeningHeldItem>> HeldAsync(SelectedSessionIdentity session, CancellationToken token)
     {
         var held = new List<OpeningHeldItem>();
