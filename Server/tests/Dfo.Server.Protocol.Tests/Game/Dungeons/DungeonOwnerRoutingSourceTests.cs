@@ -237,6 +237,8 @@ public sealed class DungeonOwnerRoutingSourceTests(ITestOutputHelper output)
             "0x0040 gift carts ignore original-frame replays before they can charge or mail a second gift."),
         new(Rule.Stale, "Game/GoldLimitUpgrade/GoldLimitUpgradeSlice.cs", "HandleAsync", 1,
             "A replayed gold limit request cannot charge the current character."),
+        new(Rule.Stale, "Game/ImageCommunication/ImageCommunicationSlice.cs", "HandleAsync", 1,
+            "A replayed image communication request cannot charge gold a second time."),
         new(Rule.Stale, "Game/MonsterCardUpgrade/MonsterCardUpgradeSlice.cs", "HandleAsync", 1,
             "A repeated NPC upgrade must not consume a second card."),
         new(Rule.Stale, "Game/NpcFavor/NpcFavorOperationSlice.cs", "HandleAsync", 1,

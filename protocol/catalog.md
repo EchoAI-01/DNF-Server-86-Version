@@ -1,5 +1,9 @@
 # 协议清单
 
+## 视频通信装置（#116，2026-12-18）
+
+**ClientStatic / ContentStatic / 70Reference / WireCaptured / ClientVerified**。[CMD `0x01DC`](game/client-to-server/0x01DC.md#a21-逆向与线上证据1162026-12-17)（`IMAGE_COMMUNICATION_EQUIPMENT_USE`）已确认 C2S 为 0 字节体，S2C 成功体为 `u8 ok(=1) + u32 chargeGold + u32 remainingGold`（9B），失败体为 `u8 ok(=0) + u8 reason`（2B，`0x0A` 金币不足 / `0x04` 不可用）。已接入 `etc/imagecommunication.etc` 读取、活跃 `[require quest]` 校验（含 `trigger=0` 重呼与副本冲突拦截）及随身金币扣除。`Client-116`（2026-12-18）已实机验证梅尔文（NPC `2000`，任务 `2555` → `2556`）与皇女艾丽婕（NPC `2001`，任务 `2588`）乐观路径通过，拒呼与余额不足分支由自动化测试覆盖。
+
 ## 奇异的矿石与宠物成长（2026-12-14）
 
 [CMD 0x0204](game/client-to-server/0x0204.md#奇异的矿石与宠物成长2026-12-14) 已采到 2683441 请求，动作 106，首操作数与机械大师球所在槽 2 一致。已接入组 1 的矿石成长、属性变更和两种气息。高阶按权重重抽，允许降级。已实测首次进化，消耗 30 个矿石并保留原 UID。其他分支待验。

@@ -55,6 +55,7 @@ public sealed class ActivityAdmissionTableTests
         [ActivityAdmission.AccountStrikerSelection] = ("Q14", Participation),
         [ActivityAdmission.StackableItemUse] = ("Q15", [PracticeDuelSeat]),
         [ActivityAdmission.Fishing] = ("P95", [DuelSeat, StreetAssaultBattle, TradeAccepted, PrivateStall, ExpertStoreOfSession]),
+        [ActivityAdmission.ImageCommunication] = ("P116", Participation),
     };
 
     public static TheoryData<ActivityAdmission> Actions() => new(Enum.GetValues<ActivityAdmission>());

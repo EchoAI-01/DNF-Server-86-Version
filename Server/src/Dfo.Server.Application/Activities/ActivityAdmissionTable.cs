@@ -109,6 +109,7 @@ internal static class ActivityAdmissionTable
         // Using a stackable item: only a practice room seat.
         { ActivityAdmission.StackableItemUse, new("Q15", [PracticeDuelSeat]) },
         { ActivityAdmission.Fishing, new("P95", [DuelSeat, StreetAssaultBattle, TradeAccepted, PrivateStall, ExpertStoreOfSession]) },
+        { ActivityAdmission.ImageCommunication, new("P116", [OrdinaryDungeon, IllusionTowerDungeon, BossTowerDungeon]) },
     }.ToFrozenDictionary();
 
     internal static Row RowOf(ActivityAdmission action) =>
