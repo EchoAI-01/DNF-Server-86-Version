@@ -124,6 +124,8 @@ public sealed class PersistenceModule : IServerModule
         services.TryAddSingleton<Dfo.Server.Abstractions.Guilds.IGuildDungeonStore, Dfo.Server.Persistence.Guilds.SqliteGuildDungeonStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Guilds.IGuildMonthlyContributionStore, Dfo.Server.Persistence.Guilds.SqliteGuildMonthlyContributionStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Auction.IAuctionDomainStore, Dfo.Server.Persistence.Auction.SqliteAuctionDomainStore>();
+        services.TryAddSingleton<Dfo.Server.Abstractions.Auction.IAuctionRestockConfigurationStore,
+            Dfo.Server.Persistence.Auction.SqliteAuctionRestockConfigurationStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.PrivateStore.IPrivateStoreDomainStore, Dfo.Server.Persistence.PrivateStore.SqlitePrivateStoreDomainStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.World.ISaoTowerDomainStore, Dfo.Server.Persistence.Characters.SqliteSaoTowerDomainStore>();
         services.TryAddSingleton<Dfo.Server.Abstractions.World.IDespairTowerDomainStore, Dfo.Server.Persistence.Characters.SqliteDespairTowerDomainStore>();

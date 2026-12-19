@@ -1,7 +1,6 @@
 using Dfo.Server.Abstractions.Auction;
 using Dfo.Server.Infrastructure.Content;
 using Xunit;
-using Xunit;
 
 namespace Dfo.Server.Infrastructure.Tests.Content;
 

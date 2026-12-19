@@ -92,22 +92,29 @@ internal sealed class PvfAuctionItemDefinitionSource(PvfArchiveProvider provider
     internal static AuctionItemCategory CategoryOf(string relativePath, IReadOnlyList<string>? usableJobs)
     {
         var segments = relativePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length > 0 && segments[0].Equals("character", StringComparison.OrdinalIgnoreCase))
+            segments = segments[1..];
         var groups = AuctionJobGroup.None;
         var weapon = AuctionWeaponKind.None;
         var material = AuctionArmorMaterial.None;
         var slot = AuctionEquipmentSlot.None;
-        if (segments.Length > 1) groups |= JobGroupOf(segments[1]);
-        if (segments.Length > 2 && segments[0] == "weapon")
+        if (segments.Length > 0) groups |= JobGroupOf(segments[0]);
+        var weaponIndex = Array.FindIndex(segments, segment => segment.Equals("weapon", StringComparison.OrdinalIgnoreCase));
+        if (weaponIndex >= 0 && weaponIndex + 1 < segments.Length)
         {
             slot = AuctionEquipmentSlot.Weapon;
-            weapon = WeaponKindOf(segments[2]);
+            weapon = WeaponKindOf(segments[weaponIndex + 1]);
         }
-        else if (segments.Length > 1)
+        else
         {
-            slot = SlotOf(segments[0]);
-            if (slot is AuctionEquipmentSlot.Jacket or AuctionEquipmentSlot.Shoulder or AuctionEquipmentSlot.Pants
-                or AuctionEquipmentSlot.Shoes or AuctionEquipmentSlot.Belt && segments.Length > 1)
-                material = MaterialOf(segments[^1]);
+            var slotIndex = Array.FindIndex(segments, segment => SlotOf(segment) != AuctionEquipmentSlot.None);
+            if (slotIndex >= 0)
+            {
+                slot = SlotOf(segments[slotIndex]);
+                if (slot is AuctionEquipmentSlot.Jacket or AuctionEquipmentSlot.Shoulder or AuctionEquipmentSlot.Pants
+                    or AuctionEquipmentSlot.Shoes or AuctionEquipmentSlot.Belt && slotIndex + 1 < segments.Length)
+                    material = MaterialOf(segments[slotIndex + 1]);
+            }
         }
         if (usableJobs is not null)
             foreach (var job in usableJobs) groups |= JobGroupOfTag(job);

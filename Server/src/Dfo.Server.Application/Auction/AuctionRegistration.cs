@@ -29,6 +29,7 @@ internal static class AuctionRegistration
         services.AddScheduledTask(new("auction.expiry", new IntervalTaskSchedule(TimeSpan.FromMinutes(1)), typeof(AuctionExpiryTask))
         { MissedRun = ScheduledTaskMissedRunPolicy.RunOnce });
         services.TryAddSingleton<AuctionRestockConfigurationDomainService>();
+        services.TryAddSingleton<IAuctionRestockConfigurationDomainService>(sp => sp.GetRequiredService<AuctionRestockConfigurationDomainService>());
         services.TryAddSingleton<IAuctionRestockRuleService>(sp => new AuctionRestockRuleService(
             sp.GetRequiredService<IAuctionRestockItemSource>(), sp.GetRequiredService<IAuctionRuleService>(),
             sp.GetRequiredService<Dfo.Server.Abstractions.Inventory.IMailItemRuleService>(),
@@ -44,7 +45,7 @@ internal static class AuctionRegistration
 }
 
 internal sealed class AuctionRestockTask(IAuctionRestockDomainService restock,
-    AuctionRestockConfigurationDomainService configuration, ICommandWorkUnits units) : IScheduledGameplayTask
+    IAuctionRestockConfigurationDomainService configuration, ICommandWorkUnits units) : IScheduledGameplayTask
 {
     public async ValueTask<ScheduledTaskBusinessResult> RunAsync(CommandExecutionContext execution,
         ScheduledTaskContext scheduled, CancellationToken ct)

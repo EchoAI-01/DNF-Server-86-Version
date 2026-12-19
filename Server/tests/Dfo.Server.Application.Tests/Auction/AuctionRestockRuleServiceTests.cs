@@ -96,7 +96,7 @@ public sealed class AuctionRestockRuleServiceTests
         Assert.Equal(1_000_000, middayGold.GoldAmount);
 
         var partial = new Dictionary<int, int> { [101] = 1, [600] = 2, [1000] = 3 };
-        var full = await service.PlanAsync(FullWindow, configuration, false, partial,
+        var full = await service.PlanAsync(FullWindow, configuration, true, partial,
             new Dictionary<int, int> { [2681725] = 2 }, Empty(), default);
         Assert.Equal(3 + 6 + 1, full.Listings.Count(x => x.Market == AuctionMarket.Items));
         Assert.DoesNotContain(full.Listings, x => x.Market == AuctionMarket.GoldConsignment);
