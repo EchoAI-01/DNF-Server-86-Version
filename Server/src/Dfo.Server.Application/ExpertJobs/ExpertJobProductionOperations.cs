@@ -110,10 +110,10 @@ internal sealed class ExpertJobProductionOperations(IExpertJobStateStore states,
     }
 
     private async ValueTask<ExpertJobCraftResult> CraftBeadAsync(CharacterId owner, SelectedSessionIdentity actor,
-        int recipeId, BusinessSlot card, IEffectFootprintRecorder footprint, CancellationToken ct)
+        int recipeId, ushort attempts, BusinessSlot card, IEffectFootprintRecorder footprint, CancellationToken ct)
     {
         var context = Context(owner, actor, footprint);
-        if (context is null || activityAdmission.Conflict(ActivityAdmission.ExpertJobCraft, actor) is not null)
+        if (context is null || attempts == 0 || activityAdmission.Conflict(ActivityAdmission.ExpertJobCraft, actor) is not null)
             return new(ExpertJobProductionRejection.InvalidState);
         var state = await states.ReadAsync(owner, ct).ConfigureAwait(false);
         if (state.Type != ExpertJobType.Enchanter
@@ -133,31 +133,57 @@ internal sealed class ExpertJobProductionOperations(IExpertJobStateStore states,
             || cardItem.Snapshot.Lifetime.IsExpired(context.At)
             || await enchantmentRules.ResolveBeadProductAsync(recipe, cardItem.Snapshot, ct).ConfigureAwait(false) is not { } product)
             return new(ExpertJobProductionRejection.InvalidItem);
+        if (cardItem.Count < attempts)
+            return new(ExpertJobProductionRejection.InsufficientMaterials);
 
-        var plan = new List<DomainEffect> { new ConsumeFromContainerEffect(card, cardItem.ItemId, 1) };
-        try
+        var plan = new List<DomainEffect> { new ConsumeFromContainerEffect(card, cardItem.ItemId, attempts) };
+        var requiredMaterials = recipe.BeadMaterials.Count == 0
+            ? recipe.Materials
+            : [.. recipe.Materials, .. recipe.BeadMaterials];
+        if (requiredMaterials.Count > 0)
         {
-            var standing = await ExpertJobMaterialInventory.ReadAsync(bags, owner, ct, excluded: card).ConfigureAwait(false);
-            var costs = materials.MaterialCosts(recipe.Materials, 1, standing, context.At);
-            plan.AddRange(costs.Items.Select(cost => new ConsumeFromContainerEffect(cost.Slot, cost.ItemId, cost.Count)));
-        }
-        catch (OpeningRejectedException error) when (error.Reason is OpeningRejection.MissingMaterial
-            or OpeningRejection.InvalidRequest or OpeningRejection.UnsupportedContent)
-        {
-            return new(error.Reason == OpeningRejection.MissingMaterial
-                ? ExpertJobProductionRejection.InsufficientMaterials : ExpertJobProductionRejection.InvalidRecipe);
+            try
+            {
+                var standing = await ExpertJobMaterialInventory.ReadAsync(bags, owner, ct, excluded: card).ConfigureAwait(false);
+                var costs = materials.MaterialCosts(requiredMaterials, attempts, standing, context.At);
+                plan.AddRange(costs.Items.Select(cost => new ConsumeFromContainerEffect(cost.Slot, cost.ItemId, cost.Count)));
+            }
+            catch (OpeningRejectedException error) when (error.Reason is OpeningRejection.MissingMaterial
+                or OpeningRejection.InvalidRequest or OpeningRejection.UnsupportedContent)
+            {
+                return new(error.Reason == OpeningRejection.MissingMaterial
+                    ? ExpertJobProductionRejection.InsufficientMaterials : ExpertJobProductionRejection.InvalidRecipe);
+            }
         }
 
-        if (!await AddGrantsAsync(plan, [product.Reward], context.At, ct, product.UpgradeCount).ConfigureAwait(false))
+        var maximumReward = product.Reward with { Count = checked(product.Reward.Count * attempts) };
+        if (!await AddGrantsAsync(plan, [maximumReward], context.At, ct, product.UpgradeCount).ConfigureAwait(false))
             return new(ExpertJobProductionRejection.InvalidRecipe);
-        // Validate capacity for the potential product before rolling, including the card and material debits.
+        // Validate capacity for the worst-case (all attempts succeeding) before rolling, including card and material debits.
         var rejection = await PreviewAsync(context, plan, limitRewards: false, ct).ConfigureAwait(false);
         if (rejection != ExpertJobProductionRejection.None) return new(rejection);
-        var outcome = enchantmentRules.Roll(rollRule, Random.Shared.Next());
-        if (!outcome.Success) plan.RemoveAt(plan.Count - 1);
+
+        var outcome = enchantmentRules.RollBatch(rollRule, attempts, Random.Shared.Next());
+        if (outcome.Successes == 0)
+        {
+            plan.RemoveAt(plan.Count - 1);
+        }
+        else if (outcome.Successes < attempts)
+        {
+            var grant = (GrantPreparedItemEffect)plan[^1];
+            plan[^1] = grant with
+            {
+                Grant = grant.Grant with
+                {
+                    Reward = product.Reward with { Count = checked(product.Reward.Count * outcome.Successes) },
+                },
+            };
+        }
         var receipt = await SettleAsync(context, plan, definition, state, outcome.ExperienceGain, ct).ConfigureAwait(false);
+        // A21 (0x011398d0 -> 0x024ca6a0) and 70 (CUser::compound_item) treat output.Count as per-attempt yield,
+        // displaying (successes + bonus) * output.Count.
         return new(ExpertJobProductionRejection.None, receipt, new(product.Reward.ItemId, product.Reward.Count),
-            outcome.Success ? 1 : 0, outcome.Success ? 0 : 1);
+            outcome.Successes, outcome.Failures);
     }
 
     private async ValueTask<ExpertJobExtractionResult> ExtractAsync(CharacterId owner, ExpertJobType type,
@@ -291,9 +317,9 @@ internal sealed class ExpertJobProductionOperations(IExpertJobStateStore states,
     private sealed class Enchanter(ExpertJobProductionOperations operations, CharacterId owner)
         : Role(operations, owner, ExpertJobType.Enchanter), IEnchanterDomainService
     {
-        public ValueTask<ExpertJobCraftResult> CraftBeadAsync(SelectedSessionIdentity actor, int recipeId, BusinessSlot card,
-            IEffectFootprintRecorder footprint, CancellationToken ct) =>
-            Operations.CraftBeadAsync(Owner, actor, recipeId, card, footprint, ct);
+        public ValueTask<ExpertJobCraftResult> CraftBeadAsync(SelectedSessionIdentity actor, int recipeId, ushort attempts,
+            BusinessSlot card, IEffectFootprintRecorder footprint, CancellationToken ct) =>
+            Operations.CraftBeadAsync(Owner, actor, recipeId, attempts, card, footprint, ct);
 
         public ValueTask<EnchanterStoreUseResult> EnchantAsync(ExpertStoreVisit visit, int recipeId, BusinessSlot card,
             BusinessSlot target, IEffectFootprintRecorder footprint, CancellationToken ct) =>

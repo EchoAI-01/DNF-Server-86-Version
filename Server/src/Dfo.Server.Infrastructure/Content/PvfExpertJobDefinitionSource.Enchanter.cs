@@ -75,7 +75,14 @@ internal sealed partial class PvfExpertJobDefinitionSource
                 .Select(row => new RecipeAmount(row[0], row[1])).ToArray();
             if (requirements.Any(cost => cost.ItemId <= 0 || cost.Count <= 0 || !stackables.ContainsKey(cost.ItemId)))
                 throw new InvalidDataException($"Invalid card recipe cost in '{recipePath}'.");
-            recipes.Add(group.RecipeId, new(group.Qualification, group.Level, skill[0], requirements, group.Beads));
+            var beadRequirements = ReadRows(drawing, "[bead item]", 2, recipePath, optional: true)
+                .Select(row => new RecipeAmount(row[0], row[1])).ToArray();
+            if (beadRequirements.Any(cost => cost.ItemId <= 0 || cost.Count <= 0 || !stackables.ContainsKey(cost.ItemId)))
+                throw new InvalidDataException($"Invalid card bead material cost in '{recipePath}'.");
+            recipes.Add(group.RecipeId, new(group.Qualification, group.Level, skill[0], requirements, group.Beads)
+            {
+                BeadMaterials = beadRequirements,
+            });
         }
 
         var root = doc.AtRoot();
