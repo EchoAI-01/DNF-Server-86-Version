@@ -6,7 +6,7 @@
 
 | 域目录 | 标题 | 状态 | 文档数 | 关联协议 | 代码入口 |
 | --- | --- | --- | ---: | --- | --- |
-| `activities` | [活动系统总览](activities/README.md) | `active` | 2 | `0x0010`, `NOTI-0x0015`, `0x001E`, `NOTI-0x0023`, `0x002C`, `NOTI-0x006C` 等 40 条 | `Server/src/Dfo.Server.Abstractions/Events`, `Server/src/Dfo.Server.Application/Characters`, `Server/src/Dfo.Server.Application/Events` 等 25 项 |
+| `activities` | [活动系统总览](activities/README.md) | `active` | 2 | `0x0010`, `NOTI-0x0015`, `0x001E`, `NOTI-0x0023`, `0x002C`, `NOTI-0x006C` 等 42 条 | `Server/src/Dfo.Server.Abstractions/Events`, `Server/src/Dfo.Server.Application/Characters`, `Server/src/Dfo.Server.Application/Events` 等 25 项 |
 | `auction` | [拍卖行与金币寄售总览](auction/README.md) | `active` | 1 | `NOTI-0x00A9`, `0x00B6`, `0x00B7`, `NOTI-0x00B7`, `0x00B8`, `0x00B9` 等 12 条 | `Server/src/Dfo.Server.Abstractions/Auction`, `Server/src/Dfo.Server.Application/Auction`, `Server/src/Dfo.Server.Infrastructure/Content/PvfAuctionItemDefinitionSource.cs` 等 7 项 |
 | `character` | [角色、经验、技能与外观总览](character/README.md) | `active` | 4 | `NOTI-0x0002`, `0x0003`, `0x0004`, `0x0005`, `0x0006`, `0x0007` 等 56 条 | `Server/src/Dfo.Server.Abstractions/Characters`, `Server/src/Dfo.Server.Application/Accounts`, `Server/src/Dfo.Server.Application/Achievements` 等 58 项 |
 | `contracts` | [契约系统总览](contracts/README.md) | `active` | 2 | `NOTI-0x000E`, `0x0012`, `NOTI-0x0023`, `NOTI-0x0024`, `NOTI-0x0025`, `0x0040` 等 17 条 | `Server/src/Dfo.Server.Abstractions/Accounts/ICrystalContractDomainService.cs`, `Server/src/Dfo.Server.Abstractions/Accounts/IPremiumServiceDomainService.cs`, `Server/src/Dfo.Server.Abstractions/Accounts/IPremiumServiceRuleService.cs` 等 38 项 |

@@ -42,6 +42,15 @@ internal sealed class EquipmentReinforcementFailureRuleService(
                 : medalResult;
         }
         var penalty = PenaltyType(oldLevel, definition.Rarity, table, row);
+        if (penalty is 2 or 3 && context.FailureProtection is { } protection)
+        {
+            var retained = protection.Draw < protection.Percent;
+            logger.LogInformation(
+                "REINFORCEMENT_PROTECTION kind={Kind} old={OldLevel} percent={Percent} draw={Draw} retained={Retained}",
+                context.Kind, oldLevel, protection.Percent, protection.Draw, retained);
+            if (retained)
+                return new(EquipmentReinforcementRejection.None, EquipmentReinforcementOutcome.Retained, oldLevel, false, []);
+        }
         var result = context.Kind == EquipmentUpgradeKind.Amplification && penalty == 2
             && context.Protection is { Kind: EquipmentReinforcementProtectionKind.RetainLevel, RetainedLevel: >= 0 and <= 31 } ticket
             && oldLevel > ticket.RetainedLevel

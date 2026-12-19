@@ -3,6 +3,9 @@ using Dfo.Server.Data.Inventory;
 
 namespace Dfo.Server.Abstractions.Inventory;
 
+public readonly record struct EquipmentFailureProtectionBenefit(EquipmentUpgradeKind Kind, int Percent)
+    : IGameplayBenefitEffect;
+
 /// <summary>Adds success units on the NPC reinforcement or amplification roll's 100,000-unit scale.</summary>
 public readonly record struct EquipmentReinforcementChanceBenefit : IGameplayBenefitEffect
 {

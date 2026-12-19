@@ -1,4 +1,4 @@
-"""Patch confirmed SAO translations or the Peace Shout refusal in dstr.dat's Chinese FILE/102 resource.
+"""Patch SAO, Peace Shout or Lucky Amplification in dstr.dat's Chinese FILE/102 resource.
 
 Windows only. Requires pefile for independent readback; writes via Win32 resources.
 Never edits the source or accepts an already patched/unfamiliar translation.
@@ -16,6 +16,7 @@ import pefile
 
 TRANSLATIONS = {38379: '%s 第 %d 层', 38386: '第 %d 层已被通关。'}
 PEACE_SHOUT = {46486: '发起或接受街头争霸挑战后的10分钟内，无法使用“和平的呐喊”。'}
+AMPLIFICATION = {79138: r'普通增幅成功率提升。\n失败时有几率保留原增幅等级并避免装备损毁。\n具体数值请查看活动日历。'}
 TARGET = ('FILE', 102, 1042)
 
 
@@ -57,13 +58,20 @@ def encode(plain):
     return bytes(result)
 
 
-def patch(source, output, translations=TRANSLATIONS):
+def patch(source, output, translations=TRANSLATIONS, *, append=False):
     if source.resolve() == output.resolve() or output.exists() or Path(str(output) + '.json').exists():
         raise ValueError('Refuse in-place editing or overwriting output')
     before = resources(source)
     original = decode(before[TARGET])
     changed = original
     for key, text in translations.items():
+        if append:
+            if re.search(rb'(?m)^\s*' + str(key).encode() + rb'\s*>', changed):
+                raise ValueError(f'String {key} already exists')
+            if not changed.endswith(b'\n') or '\n' in text or '\r' in text:
+                raise ValueError('Expected one string per line')
+            changed += f'{key}>{text}\n'.encode('utf-8')
+            continue
         pattern = rb'(?m)^' + str(key).encode() + rb'>dnf_' + str(key).encode() + rb'(?=\r?$)'
         changed, count = re.subn(pattern, lambda _: f'{key}>{text}'.encode('utf-8'), changed)
         if count != 1:
@@ -116,6 +124,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--peace-shout', action='store_true', help='Patch only Chinese 46486, leaving SAO strings intact')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--peace-shout', action='store_true', help='Patch only Chinese 46486, leaving SAO strings intact')
+    mode.add_argument('--amplification', action='store_true', help='Append only the Lucky Amplification tooltip (79138)')
     arguments = parser.parse_args()
-    patch(arguments.source, arguments.output, PEACE_SHOUT if arguments.peace_shout else TRANSLATIONS)
+    if arguments.amplification:
+        patch(arguments.source, arguments.output, AMPLIFICATION, append=True)
+    else:
+        patch(arguments.source, arguments.output, PEACE_SHOUT if arguments.peace_shout else TRANSLATIONS)

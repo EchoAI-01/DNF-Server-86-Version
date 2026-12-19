@@ -356,7 +356,7 @@ internal sealed partial class DungeonEntryCoordinator
                 if (HellPartyProjection.For(visit.Run) is { } hellInfo) frames.Add(hellInfo);
                 var at = clock.GetUtcNow();
                 frames.Add(new Fatigue.FatigueNotification(await fatigue.BalanceOfAsync(receiver.Session.CharacterId, cancellationToken).ConfigureAwait(false)));
-                frames.AddRange(await events.AfterFatigueAsync(receiver.Session, at, cancellationToken).ConfigureAwait(false));
+                frames.AddRange(await events.AfterFatigueAsync(receiver.Session, at, cancellationToken, dungeonEntry: true).ConfigureAwait(false));
                 deliveries.Add((receiver.Session, frames));
             }
 

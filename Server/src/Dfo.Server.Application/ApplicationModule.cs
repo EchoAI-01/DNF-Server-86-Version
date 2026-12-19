@@ -5,6 +5,7 @@ using Dfo.Server.Application.ExpertJobs;
 using Dfo.Server.Application.UsageQuotas;
 using Dfo.Server.Application.Marriage;
 using Dfo.Server.Application.Events;
+using Dfo.Server.Application.Events.Features.Amplification;
 using Dfo.Server.Application.Events.Features.HotTime;
 using Dfo.Server.Application.Rental;
 using Dfo.Server.Application.Administration;
@@ -104,6 +105,7 @@ public sealed class ApplicationModule : IServerModule
         services.AddEvents(configuration);
         Events.Features.HotDeal.HotDealRegistration.AddHotDeal(services, configuration);
         services.AddHotTime();
+        services.AddAmplification();
         services.AddJoust();
         services.AddSeriaDecoration();
         services.AddWeeklyAttendance();

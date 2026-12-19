@@ -146,19 +146,29 @@ internal sealed class EquipmentReinforcementDomainService(
             }
         }
         ImmutableArray<EquipmentReinforcementChanceBenefit> chanceBenefits = [];
+        var protectionPercent = 0;
         if (rule.CanUseChanceBenefits)
         {
             var snapshot = await reinforcementBenefits.ReadAsync(session, ct, GameplayBenefitScope.Global,
                 GameplayBenefitScope.For(session.AccountId), GameplayBenefitScope.For(session.CharacterId)).ConfigureAwait(false);
             chanceBenefits = snapshot.Effects<EquipmentReinforcementChanceBenefit>().ToImmutableArray();
+            if (rule.CanUseFailureProtection)
+                protectionPercent = snapshot.Effects<EquipmentFailureProtectionBenefit>()
+                    .Where(effect => effect.Kind == resolvedKind).Select(effect => effect.Percent).DefaultIfEmpty().Max();
         }
         var draw = rolls.Next(rule.RollUpperBound);
         rule = rule.ResolveRoll(draw);
         var succeeded = rule.TryReinforce(draw, chanceBenefits);
+        var failed = !succeeded && !quote.IsTicket;
+        var failure = new EquipmentReinforcementFailureContext(protectionDefinition,
+            failed ? rolls.Next(10_000) : 0, failed ? rolls.Next(10_000) : 0, resolvedKind)
+        {
+            FailureProtection = failed && protectionPercent > 0 ? (protectionPercent, rolls.Next(100)) : null
+        };
         var plan = await plans.ReinforcementAsync(target, rule,
             materialCost,
             protectionSlot is { } ticket ? new(ticket, protectionItem!.ItemId, 1) : null,
-            new(protectionDefinition, succeeded || quote.IsTicket ? 0 : rolls.Next(10_000), succeeded || quote.IsTicket ? 0 : rolls.Next(10_000), resolvedKind), succeeded, ct, payment.CarriedGold).ConfigureAwait(false);
+            failure, succeeded, ct, payment.CarriedGold).ConfigureAwait(false);
         var decision = plan.Decision;
         if (decision.Rejection != EquipmentReinforcementRejection.None) return new(decision.Rejection);
         var context = new EffectExecutionContext(session.AccountId, session.CharacterId, timeProvider.GetUtcNow(), footprint, session);

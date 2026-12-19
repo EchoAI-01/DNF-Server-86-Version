@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { WeeklyAttendanceSettings, type ActivitySettingsProps } from './WeeklyAttendanceSettings';
 import { JoustSettings } from './JoustSettings';
 import { BingoParameters, initialBingoRules } from './BingoParameters';
+import { AmplificationParameters, initialAmplification, prepareAmplification } from './AmplificationParameters';
 import { DropRateParameters, initialDropRates } from './DropRateParameters';
 import { DiceBoardParameters } from './DiceBoardParameters';
 import { GrowthEquipmentParameters, initialGrowthEquipment } from './GrowthEquipmentParameters';
@@ -100,6 +101,14 @@ export const activityViews: Readonly<Record<string, ActivityView>> = {
     toggleNotice: {
       enable: '有效期内暂停扣除疲劳，零疲劳角色也可进入地下城；不会补满余额。',
       disable: '停用后，后续进图、换房及竞技地下城每轮恢复扣除疲劳，现有余额保留。',
+    },
+  },
+  'npc-amplification': {
+    label: '增幅活动',
+    parameters: { Editor: AmplificationParameters, initialValue: initialAmplification, prepare: prepareAmplification },
+    toggleNotice: {
+      enable: '有效期内普通 NPC 增幅享受成功率加成和失败保护。图标按分钟刷新，结算以实际时间为准。',
+      disable: '停用后立即恢复原增幅规则，已使用的秘药继续生效。',
     },
   },
   'drop-rate': {

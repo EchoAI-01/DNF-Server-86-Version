@@ -360,6 +360,8 @@
 | `0x01E6` | [0x01E6.md](../protocol/game/client-to-server/0x01E6.md) | [装备合成、卡片升级与衍生道具玩法](domains/inventory/synthesis-and-cards.md) |
 | `0x01E7` | [0x01E7.md](../protocol/game/client-to-server/0x01E7.md) | [装备合成、卡片升级与衍生道具玩法](domains/inventory/synthesis-and-cards.md) |
 | `0x01E8` | [0x01E8.md](../protocol/game/client-to-server/0x01E8.md) | [成就、称号簿与角色外围成长专题](domains/character/achievements-and-adventure.md) |
+| `NOTI-0x01E8` | [NOTI-0x01E8.md](../protocol/game/server-to-client/NOTI-0x01E8.md) | [活动系统总览](domains/activities/README.md) |
+| `NOTI-0x01E9` | [NOTI-0x01E9.md](../protocol/game/server-to-client/NOTI-0x01E9.md) | [活动系统总览](domains/activities/README.md) |
 | `NOTI-0x01EB` | [NOTI-0x01EB.md](../protocol/game/server-to-client/NOTI-0x01EB.md) | [活动系统总览](domains/activities/README.md), [重点托管活动与限时玩法专题](domains/activities/featured-events.md) |
 | `NOTI-0x01F7` | [NOTI-0x01F7.md](../protocol/game/server-to-client/NOTI-0x01F7.md) | [契约系统总览](domains/contracts/README.md), [黑钻特权专项规格](domains/contracts/black-diamond.md), [公会、结婚婚房与社交](domains/guild-social/README.md), [商城系统总览](domains/shop/README.md) |
 | `NOTI-0x01F9` | [NOTI-0x01F9.md](../protocol/game/server-to-client/NOTI-0x01F9.md) | [决斗场与 PVP 系统总览](domains/pvp/README.md) |
