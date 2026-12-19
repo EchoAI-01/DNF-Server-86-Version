@@ -28,6 +28,8 @@ internal class EffectFootprintProjection(ReplayProjectionNeeds minimum)
                 case (SetEquipmentUpgradeEffect or SetEquipmentEnchantmentEffect or SetEquipmentDimensionalEffect
                     or SetEquipmentMagicSealEffect or SetEquipmentForgingEffect or DestroyEquipmentEffect, EquipmentEffectChange change):
                     Physical(change.Slot); break;
+                case (SetPetEnchantmentEffect, PetEnchantmentEffectChange change):
+                    Physical(change.Slot); break;
                 case (GrantStackableEffect, StackableGrantEffectChange change):
                     Needs |= ReplayProjectionNeeds.Inventory;
                     foreach (var addition in change.Additions) Physical(addition.Slot);

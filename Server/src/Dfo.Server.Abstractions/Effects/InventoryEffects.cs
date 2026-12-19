@@ -13,6 +13,8 @@ public abstract record EquipmentEffect(EquipmentEffectTarget Equipment) : Invent
 public sealed record SetEquipmentUpgradeEffect(EquipmentEffectTarget Equipment, byte Level) : EquipmentEffect(Equipment);
 public sealed record SetEquipmentEnchantmentEffect(EquipmentEffectTarget Equipment, int CardId, byte? UpgradeCount = null)
     : EquipmentEffect(Equipment);
+public sealed record SetPetEnchantmentEffect(ItemReference Pet, int ExpectedTemplateId, int CardId, byte? UpgradeCount = null)
+    : InventoryEffect;
 public sealed record SetEquipmentDimensionalEffect(EquipmentEffectTarget Equipment, byte Type, ushort Value) : EquipmentEffect(Equipment);
 public sealed record SetEquipmentMagicSealEffect(EquipmentEffectTarget Equipment, IReadOnlyList<RandomOptionState> Options) : EquipmentEffect(Equipment);
 public sealed record SetEquipmentForgingEffect(EquipmentEffectTarget Equipment, byte Level) : EquipmentEffect(Equipment);
@@ -20,6 +22,7 @@ public sealed record DestroyEquipmentEffect(EquipmentEffectTarget Equipment) : E
 
 public sealed record InventorySlotEffectChange(BusinessSlot Slot, ItemSnapshot? Core);
 public sealed record EquipmentEffectChange(BusinessSlot Slot, ItemSnapshot Before, ItemSnapshot? After) : EffectChange;
+public sealed record PetEnchantmentEffectChange(BusinessSlot Slot, ItemSnapshot Before, ItemSnapshot After) : EffectChange;
 public sealed record GoldEffectChange(int Remaining) : EffectChange;
 public sealed record StackableGrantAddition(BusinessSlot Slot, int ItemId, int Count);
 public sealed record StackableGrantEffectChange(IReadOnlyList<StackableGrantAddition> Additions,

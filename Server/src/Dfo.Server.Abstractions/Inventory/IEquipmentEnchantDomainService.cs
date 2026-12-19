@@ -10,3 +10,9 @@ public interface IEquipmentEnchantDomainService
         SelectedSessionIdentity session, BusinessSlot beadSlot, BusinessSlot targetSlot,
         IEffectFootprintRecorder footprint, CancellationToken cancellationToken);
 }
+
+/// <summary>Draws an index from a multi-card bead's weighted candidate pool.</summary>
+public interface IEquipmentEnchantRollSource
+{
+    int Next(int exclusiveUpperBound);
+}

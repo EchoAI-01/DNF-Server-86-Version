@@ -86,6 +86,18 @@ internal sealed class SqliteCreatureDomainStoreSession(SqliteDatabaseParticipant
         }, ct).ConfigureAwait(false);
     }
 
+    public async ValueTask<ItemReference> SetEnchantmentAsync(ItemReference reference, int cardId,
+        byte? upgradeCount, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(cardId);
+        var current = await ReadItemAsync(reference, ct).ConfigureAwait(false);
+        return await items.UpdateAsync(current, item => item with
+        {
+            EnchantCardId = cardId,
+            EnchantUpgradeCount = upgradeCount ?? item.EnchantUpgradeCount
+        }, ct).ConfigureAwait(false);
+    }
+
     internal void WriteCondition(OwnedCharacterId place, long uid, int stomach, bool onlyWhenAtMostZero) =>
         StageCondition(place.Character, checked((int)uid), place.Account.Value, stomach, onlyWhenAtMostZero);
     public void ReviveIfEmpty(CharacterId character, int uid) => StageCondition(character, uid, null, 1, true);

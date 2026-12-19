@@ -37,12 +37,14 @@ internal sealed class EquipmentEffectPlanRuleService(IEquipmentReinforcementFail
     }
 
     public async ValueTask<EquipmentEffectPlan<int?>> EnchantAsync(ItemReference target, BusinessSlot source,
-        ItemSnapshot bead, CancellationToken ct)
+        ItemSnapshot bead, Func<int, int> draw, CancellationToken ct, bool isPetTarget = false)
     {
-        var card = await enchant.ResolveAsync(bead, target.Snapshot.ItemId, ct).ConfigureAwait(false);
+        var card = await enchant.ResolveAsync(bead, target.Snapshot.ItemId, draw, ct).ConfigureAwait(false);
         return new(card?.CardItemId, card is null ? [] : Array.AsReadOnly<DomainEffect>([
             new ConsumeFromContainerEffect(source, bead.ItemId, 1),
-            new SetEquipmentEnchantmentEffect(Target(target), card.CardItemId, card.UpgradeCount)]));
+            isPetTarget
+                ? new SetPetEnchantmentEffect(target, target.ItemId, card.CardItemId, card.UpgradeCount)
+                : new SetEquipmentEnchantmentEffect(Target(target), card.CardItemId, card.UpgradeCount)]));
     }
 
     public async ValueTask<EquipmentEffectPlan<EquipmentOutworldDecision>> OutworldAsync(ItemReference target,

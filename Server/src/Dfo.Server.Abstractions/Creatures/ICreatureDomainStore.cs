@@ -54,5 +54,7 @@ public interface ICreatureDomainStoreSession
     ValueTask<ItemReference> ReadItemAsync(ItemReference reference, CancellationToken cancellationToken);
     ValueTask<ItemReference> WriteAsync(ItemReference reference, CreatureState creature,
         int? expiration, CancellationToken cancellationToken);
+    ValueTask<ItemReference> SetEnchantmentAsync(ItemReference reference, int cardId,
+        byte? upgradeCount, CancellationToken cancellationToken);
     void ReviveIfEmpty(CharacterId owner, int itemUid);
 }

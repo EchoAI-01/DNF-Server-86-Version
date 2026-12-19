@@ -23,6 +23,7 @@ internal sealed partial class PvfEquipmentEnchantContentSource(PvfArchiveProvide
         internal static readonly PvfField<int> EnchantIndexField = PvfField.Int32("[enchant index]", optional: true);
         internal static readonly PvfField<IReadOnlyList<string>> UnableUseRarityField = PvfField.Strings("[unable use rarity]", optional: true);
         internal static readonly PvfField<int> RarityField = PvfField.Int32("[rarity]", optional: true);
+        internal static readonly PvfField<int> SubTypeField = PvfField.Int32("[sub type]", optional: true);
     }
 
     private readonly Lock gate = new();
@@ -192,29 +193,41 @@ internal sealed partial class PvfEquipmentEnchantContentSource(PvfArchiveProvide
         if (!stackables.TryGetValue(key.Bead, out var beadPath)
             || !equipment.TryGetValue(key.Target, out var targetPath)) return null;
 
-        var bead = (PvfDocument.TryOpen(archive, "stackable/" + beadPath, PvfPreamble.Ignore)?.Sections ?? []);
-        var cardId = PvfSections.SingleInt32(archive, bead, Fields.MonsterCardIdField, PvfRepeats.AsUndeclared, "equipment");
-        if (!IsBead(archive, bead) || cardId is not > 0 || !stackables.TryGetValue(cardId.Value, out var cardPath)
-            || !AllowsBeadTarget(bead, key.Target)) return null;
+        var bead = PvfDocument.TryOpen(archive, "stackable/" + beadPath, PvfPreamble.Ignore)?.AtRoot().Sections ?? [];
+        var cardIds = ReadMonsterCardIds(bead);
+        if (!IsBead(archive, bead) || cardIds is null || !AllowsBeadTarget(bead, key.Target)) return null;
 
-        var cardDoc = PvfDocument.TryOpen(archive, "stackable/" + cardPath, PvfPreamble.Ignore);
         var targetDoc = PvfDocument.TryOpen(archive, "equipment/" + targetPath, PvfPreamble.Ignore);
-        if (cardDoc is null || targetDoc is null) return null;
-        var cardRoot = cardDoc.AtRoot().Sections;
+        if (targetDoc is null) return null;
         var targetRoot = targetDoc.AtRoot().Sections;
         var equipmentType = PvfSections.Single(targetRoot, Fields.EquipmentTypeField, PvfRepeats.AsUndeclared, "equipment");
-        var stringData = PvfSections.Single(cardRoot, Fields.StringDataField, PvfRepeats.AsUndeclared, "equipment");
-        if (!(IsMonsterCard(archive, cardRoot) || IsExpertEnchantMaterialCard(archive, cardRoot))
-            || equipmentType is null || equipmentType.Values.Count is < 1 or > 2
+        if (equipmentType is null || equipmentType.Values.Count is < 1 or > 2
             || !equipmentType.Values[0].IsString
-            || equipmentType.Values.Count == 2 && equipmentType.Values[1].Kind != PvfTokenKind.Int32
-            || stringData is null || stringData.Values.Count < 2 || stringData.Values.Any(token => !token.IsString)
-            || !HasSupportedEnchantIndex(cardDoc.Sections)
-            || !AllowsTargetRarity(archive, cardRoot, targetRoot)) return null;
+            || equipmentType.Values.Count == 2 && equipmentType.Values[1].Kind != PvfTokenKind.Int32)
+            return null;
         var targetType = Name(archive, equipmentType.Values[0]);
-        return targetType.Length > 0 && stringData.Values.Skip(1)
-            .Any(token => Name(archive, token) == targetType)
-            ? new(key.Bead, cardId.Value) : null;
+        if (targetType.Length == 0 || targetType == "creature" && IsCreatureEgg(targetRoot))
+            return null;
+
+        foreach (var cardId in cardIds.Distinct())
+        {
+            if (!stackables.TryGetValue(cardId, out var cardPath)) return null;
+            var cardDoc = PvfDocument.TryOpen(archive, "stackable/" + cardPath, PvfPreamble.Ignore);
+            if (cardDoc is null) return null;
+            var cardRoot = cardDoc.AtRoot().Sections;
+            var stringData = PvfSections.Single(cardRoot, Fields.StringDataField, PvfRepeats.AsUndeclared, "equipment");
+            if (!(IsMonsterCard(archive, cardRoot) || IsExpertEnchantMaterialCard(archive, cardRoot))
+                || stringData is null || stringData.Values.Count < 2 || stringData.Values.Any(token => !token.IsString)
+                || !HasSupportedEnchantIndex(cardDoc.Sections)
+                || !AllowsTargetRarity(archive, cardRoot, targetRoot)
+                || !stringData.Values.Skip(1).Any(token => Name(archive, token) == targetType))
+                return null;
+        }
+
+        return new EquipmentEnchantDefinition(key.Bead, cardIds[0])
+        {
+            CandidateCardItemIds = Array.AsReadOnly(cardIds)
+        };
     }
 
     private bool ValidateExpertCard(PvfArchive archive, int cardItemId, byte upgradeCount, int? equipmentItemId)
@@ -246,7 +259,9 @@ internal sealed partial class PvfEquipmentEnchantContentSource(PvfArchiveProvide
                 && equipmentType.Values[1].Kind != PvfTokenKind.Int32)
             return false;
         var targetType = Name(archive, equipmentType.Values[0]);
-        return targetType.Length > 0 && allowed.Values.Skip(1).Any(token => Name(archive, token) == targetType);
+        return targetType.Length > 0
+            && !(targetType == "creature" && IsCreatureEgg(target.Sections))
+            && allowed.Values.Skip(1).Any(token => Name(archive, token) == targetType);
     }
 
     internal static bool IsMagicStoneBead(PvfArchive archive, string path, Func<int, string?> resolveCard)
@@ -281,17 +296,80 @@ internal sealed partial class PvfEquipmentEnchantContentSource(PvfArchiveProvide
     {
         var declarations = cardRoot.Where(section => section.Name == Fields.UnableUseRarityField.Name).ToArray();
         if (declarations.Length == 0) return true;
-        if (declarations.Length > 1 || declarations[0].Values.Count == 0) return false;
-        var forbidden = new HashSet<int>();
-        foreach (var token in declarations[0].Values)
-        {
-            if (!token.IsString
-                || !PvfEquipmentReinforcementDefinitionSource.Rarities.TryGetValue(Name(archive, token), out var rarity))
-                return false;
-            forbidden.Add(rarity);
-        }
+        if (declarations.Length > 1 || declarations[0].Values.Count == 0
+            || declarations[0].Values.Any(token => !token.IsString))
+            return false;
+        var tokens = declarations[0].Values.Select(token => Name(archive, token)).ToArray();
         var targetRarity = PvfSections.SingleInt32(archive, targetRoot, Fields.RarityField, PvfRepeats.AsUndeclared, "equipment");
-        return targetRarity is { } value && !forbidden.Contains(value);
+        return AllowsTargetRarity(tokens, targetRarity, IsLegacyEquipment(archive, targetRoot));
+    }
+
+    internal static bool AllowsTargetRarity(IReadOnlyList<string> unableUseRarityTokens, int? targetRarity, bool targetIsLegacy)
+    {
+        if (unableUseRarityTokens.Count == 0) return false;
+        var forbidden = new HashSet<int>();
+        var forbidRareNormal = false;
+        var forbidRareLegacy = false;
+        for (var i = 0; i < unableUseRarityTokens.Count; i++)
+        {
+            var token = unableUseRarityTokens[i];
+            if (!PvfEquipmentReinforcementDefinitionSource.Rarities.TryGetValue(token, out var rarity))
+                return false;
+            if (rarity == 2)
+            {
+                var qualified = false;
+                while (i + 1 < unableUseRarityTokens.Count
+                    && unableUseRarityTokens[i + 1] is "normal" or "legacy")
+                {
+                    qualified = true;
+                    i++;
+                    if (unableUseRarityTokens[i] == "normal") forbidRareNormal = true;
+                    else forbidRareLegacy = true;
+                }
+                if (!qualified)
+                {
+                    forbidRareNormal = true;
+                    forbidRareLegacy = true;
+                }
+            }
+            else
+            {
+                forbidden.Add(rarity);
+            }
+        }
+        if (targetRarity is not { } value) return false;
+        return value == 2
+            ? !(targetIsLegacy ? forbidRareLegacy : forbidRareNormal)
+            : !forbidden.Contains(value);
+    }
+
+    private static bool IsLegacyEquipment(PvfArchive archive, IReadOnlyList<PvfSection> targetRoot)
+    {
+        var category = PvfSections.Single(targetRoot, Fields.ItemCategoryField, PvfRepeats.AsUndeclared, "equipment");
+        return category is not null && category.Values.Any(token => Name(archive, token) == "legacy");
+    }
+
+    private static bool IsCreatureEgg(IReadOnlyList<PvfSection> targetRoot)
+    {
+        var declarations = targetRoot.Where(section => section.Name == Fields.SubTypeField.Name).ToArray();
+        if (declarations.Length == 0) return false;
+        if (declarations.Length > 1 || declarations[0].Values is not [{ Kind: PvfTokenKind.Int32 } token])
+            return true;
+        return token.Value == 1;
+    }
+
+    private static int[]? ReadMonsterCardIds(IReadOnlyList<PvfSection> bead)
+    {
+        var section = PvfSections.Single(bead, Fields.MonsterCardIdField, PvfRepeats.AsUndeclared, "equipment");
+        if (section is null || section.Values.Count == 0) return null;
+        var ids = new int[section.Values.Count];
+        for (var i = 0; i < section.Values.Count; i++)
+        {
+            if (section.Values[i].Kind != PvfTokenKind.Int32 || section.Values[i].Value <= 0)
+                return null;
+            ids[i] = section.Values[i].Value;
+        }
+        return ids;
     }
 
     private static bool IsBead(PvfArchive archive, IReadOnlyList<PvfSection> bead)
@@ -321,7 +399,9 @@ internal sealed partial class PvfEquipmentEnchantContentSource(PvfArchiveProvide
     }
 
     internal static bool HasSupportedEnchantIndex(IReadOnlyList<PvfSection> sections) =>
-        ReadDeclaredEnchantRanks(sections) is [0];
+        ReadDeclaredEnchantRanks(sections) is { Length: > 0 } ranks
+        && ranks.Contains((byte)0)
+        && ranks.Distinct().Count() == ranks.Length;
 
     internal static byte[]? ReadDeclaredEnchantRanks(IReadOnlyList<PvfSection> sections)
     {
