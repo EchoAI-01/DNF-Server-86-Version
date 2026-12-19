@@ -73,16 +73,18 @@ public sealed class PlayerPortalMigrationTests
         }
     }
 
-    [Fact]
-    public void Version_111_upgrade_adds_the_mall_switch_closed()
+    [Theory]
+    [InlineData(111)]
+    [InlineData(112)]
+    public void Mall_switch_upgrade_adds_the_column_closed_from_111_or_112(int version)
     {
-        var path = Unversioned.NewPath("player-portal-v111");
+        var path = Unversioned.NewPath($"player-portal-v{version}");
         try
         {
             _ = Unversioned.Open(path);
-            Execute(path, """
+            Execute(path, $$"""
                 ALTER TABLE player_portal_settings DROP COLUMN mall_enabled;
-                PRAGMA user_version=111;
+                PRAGMA user_version={{version}};
                 INSERT INTO player_portal_settings(id,enabled,cera_enabled,mail_enabled,cera_per_grant,cera_per_day,
                     token_cera_per_grant,token_cera_per_day,mail_gold_per_mail,mails_per_day,revision,equipment_enabled)
                     VALUES(1,1,1,1,0,0,0,0,0,0,5,1);
@@ -90,7 +92,7 @@ public sealed class PlayerPortalMigrationTests
 
             var migrated = Migrator.Migrate(path, backup: false);
 
-            Assert.Equal((111L, (long)CharacterDatabaseSchema.Version), (migrated.From, migrated.To));
+            Assert.Equal(((long)version, (long)CharacterDatabaseSchema.Version), (migrated.From, migrated.To));
             Assert.Equal(1, Scalar(path, "SELECT COUNT(*) FROM pragma_table_info('player_portal_settings') WHERE name='mall_enabled'"));
             Assert.Equal(0, Scalar(path, "SELECT mall_enabled FROM player_portal_settings WHERE id=1"));
             Assert.Equal(5, Scalar(path, "SELECT revision FROM player_portal_settings WHERE id=1"));

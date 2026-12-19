@@ -136,6 +136,8 @@ public static class Migrator
             [109] = PlayerPortalItemPolicyUpgrade.Apply,
             [110] = PlayerPortalGoldSwitchUpgrade.Apply,
             [111] = PlayerPortalMallSwitchUpgrade.Apply,
+            // A database from the pre-rebase auction branch is already at 112 but predates the mall column.
+            [112] = PlayerPortalMallSwitchUpgrade.Apply,
         };
 
     private static void UpgradeCharacterPurchaseRestrictions(SqliteConnection connection)
