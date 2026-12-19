@@ -14,12 +14,20 @@ internal sealed record AuctionRestockConfigurationSnapshot(
     DateTimeOffset? UpdatedAt,
     string? UpdatedBy);
 
+internal interface IAuctionRestockConfigurationDomainService
+{
+    ValueTask<AuctionRestockConfigurationSnapshot> ReadAsync(CancellationToken cancellationToken);
+    ValueTask<AuctionRestockConfigurationSnapshot> ReadEffectiveAsync(CancellationToken cancellationToken);
+    ValueTask<AuctionRestockConfigurationSnapshot> SaveAsync(AuctionRestockConfiguration configuration,
+        long expectedRevision, string actor, CancellationToken cancellationToken);
+}
+
 /// <summary>Reads, validates and saves the single auction restock preset.</summary>
 internal sealed class AuctionRestockConfigurationDomainService(
     IAuctionRestockConfigurationStore store,
     IConfiguration configuration,
     TimeProvider clock,
-    ILogger<AuctionRestockConfigurationDomainService> logger)
+    ILogger<AuctionRestockConfigurationDomainService> logger) : IAuctionRestockConfigurationDomainService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

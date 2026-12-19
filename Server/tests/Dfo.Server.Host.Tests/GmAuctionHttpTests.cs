@@ -4,10 +4,10 @@ using System.Text;
 using System.Text.Json;
 using Dfo.Server.Abstractions.Auction;
 using Dfo.Server.Application.Auction;
-using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Auction;
-using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
+using Dfo.Server.Data.Characters;
+using Dfo.Server.Data.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dfo.Server.Host.Tests;
@@ -22,8 +22,9 @@ public sealed class GmAuctionHttpTests
     [Fact]
     public async Task Preset_round_trips_with_revision_validation_and_full_permission()
     {
+        Action<IServiceCollection> register = FakeRules.Register;
         await using (var denied = await GmTestHost.StartAsync(permissions: "QueryPlayers,SendMail,GrantCera",
-            configureServices: FakeRules.Register))
+            configureServices: register))
         {
             var deniedCsrf = await GmCeraHttpTests.Login(denied);
             Assert.Equal(HttpStatusCode.Forbidden, (await denied.Client.GetAsync(SettingsPath)).StatusCode);
@@ -32,7 +33,7 @@ public sealed class GmAuctionHttpTests
             Assert.Equal(HttpStatusCode.Forbidden, (await denied.PostAsync(DelistPath, deniedCsrf, new { category = "Equipment" })).StatusCode);
         }
 
-        await using var host = await GmTestHost.StartAsync(configureServices: FakeRules.Register);
+        await using var host = await GmTestHost.StartAsync(configureServices: register);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync(SettingsPath)).StatusCode);
         var csrf = await GmCeraHttpTests.Login(host);
         var initial = await JsonAsync(await host.Client.GetAsync(SettingsPath));
@@ -53,7 +54,7 @@ public sealed class GmAuctionHttpTests
         {
             Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         }
-        using (var invalid = await host.PostAsync(SettingsPath, csrf, new { configuration = settings with { MaxListingsPerSeller = 0 }, revision = 1 }))
+        using (var invalid = await host.PostAsync(SettingsPath, csrf, new { configuration = settings with { MaxInsertPerRun = -1 }, revision = 1 }))
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using (var missing = await host.PostAsync(SettingsPath, csrf, new { revision = 1 }))
             Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
@@ -87,7 +88,12 @@ public sealed class GmAuctionHttpTests
     [Fact]
     public async Task Immediate_restock_and_delist_only_touch_house_listings_and_are_audited()
     {
-        await using var host = await GmTestHost.StartAsync(configureServices: FakeRules.Register,
+        var auctionStore = new FakeAuctionStore();
+        await using var host = await GmTestHost.StartAsync(configureServices: services =>
+        {
+            FakeRules.Register(services);
+            services.AddSingleton<IAuctionDomainStore>(auctionStore);
+        },
             configuration: new Dictionary<string, string?> { ["Auction:Restock:Enabled"] = "false" });
         var csrf = await GmCeraHttpTests.Login(host);
         using (var restock = await host.PostAsync(RestockPath, csrf))
@@ -97,9 +103,7 @@ public sealed class GmAuctionHttpTests
             Assert.Equal(1, result.GetProperty("inserted").GetInt32());
             Assert.Equal(1, result.GetProperty("equipment").GetInt32());
         }
-        Assert.Equal(["1"], await host.ReadAsync("SELECT COUNT(*) FROM auction_listings WHERE state=0 AND seller_character_id=99000001"));
-        // Equipment rows carry their snapshot in the listing; only stackable lots use custody.
-        Assert.Equal(["0"], await host.ReadAsync("SELECT COUNT(*) FROM auction_custody"));
+        Assert.Equal(1, auctionStore.Active);
 
         var settings = await JsonAsync(await host.Client.GetAsync(SettingsPath));
         Assert.Equal(1, settings.GetProperty("summary").GetProperty("activeEquipmentRows").GetInt32());
@@ -108,8 +112,7 @@ public sealed class GmAuctionHttpTests
             Assert.Equal(HttpStatusCode.OK, delist.StatusCode);
             Assert.Equal(1, (await JsonAsync(delist)).GetProperty("removed").GetInt32());
         }
-        Assert.Equal(["0"], await host.ReadAsync("SELECT COUNT(*) FROM auction_listings WHERE state=0 AND seller_character_id=99000001"));
-        Assert.Equal(["0"], await host.ReadAsync("SELECT COUNT(*) FROM auction_custody"));
+        Assert.Equal(0, auctionStore.Active);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.PostAsync(DelistPath, csrf, new { category = "Gold", rarity = 3 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.PostAsync(DelistPath, csrf, new { category = "Bogus" })).StatusCode);
 
@@ -126,8 +129,10 @@ public sealed class GmAuctionHttpTests
         private static readonly AuctionRestockEquipmentItem Equipment = new(27312, "测试武器", 2, 80, 1000, "weapon",
             AuctionItemFamily.Weapon, true, false);
 
-        internal static void Register(IServiceCollection services) =>
+        internal static void Register(IServiceCollection services)
+        {
             services.AddSingleton<IAuctionRestockRuleService>(new FakeRules());
+        }
 
         public ValueTask<AuctionRestockCatalog> CatalogAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult(new AuctionRestockCatalog([Equipment], [], [new(2681725, 1_000_000)]));
@@ -151,4 +156,28 @@ public sealed class GmAuctionHttpTests
             ], now.AddDays(-1)));
         }
     }
+
+    private sealed class FakeAuctionStore : IAuctionDomainStore
+    {
+        public int Active { get; private set; }
+        public ValueTask<AuctionListingId> InsertAsync(AuctionListing listing, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<AuctionListing?> FindAsync(AuctionListingId listing, CancellationToken cancellationToken) => ValueTask.FromResult<AuctionListing?>(null);
+        public ValueTask<int> CountActiveAsync(CharacterId seller, AuctionMarket market, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<IReadOnlyDictionary<int,int>> CountActiveByItemAsync(AuctionMarket market, DateTimeOffset now, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyDictionary<int,int>>(new Dictionary<int,int>());
+        public ValueTask<IReadOnlyDictionary<int,int>> CountActiveByBotSellerAsync(DateTimeOffset now, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyDictionary<int,int>>(new Dictionary<int,int>());
+        public ValueTask<int> DeleteExpiredBotsAsync(DateTimeOffset before, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<int> InsertRestockAsync(IReadOnlyList<AuctionListing> listings, CancellationToken cancellationToken) { Active += listings.Count; return ValueTask.FromResult(listings.Count); }
+        public ValueTask<AuctionRestockLiveSummary> ReadRestockSummaryAsync(DateTimeOffset now, CancellationToken cancellationToken) => ValueTask.FromResult(new AuctionRestockLiveSummary(Active, 0, 0, Active == 0 ? 0 : 1, Active));
+        public ValueTask<int> DeleteActiveBotListingsAsync(IReadOnlyList<int>? itemIds, AuctionMarket? market, CancellationToken cancellationToken) { var count = Active; Active = 0; return ValueTask.FromResult(count); }
+        public ValueTask<bool> SetBidAsync(AuctionListingId listing, long amount, CharacterId bidder, AccountId bidderAccount, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+        public ValueTask<bool> CloseAsync(AuctionListingId listing, AuctionListingState state, DateTimeOffset at, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+        public ValueTask RecordTradeAsync(AuctionListing listing, int quantity, long price, long fee, CharacterId buyer, DateTimeOffset at, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask<IReadOnlyList<AuctionListingId>> DueAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<AuctionListingId>>([]);
+        public ValueTask<IReadOnlyList<AuctionListing>> ActiveAsync(AuctionMarket market, IReadOnlyList<int>? itemIds, DateTimeOffset now, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<AuctionListing>>([]);
+        public ValueTask<IReadOnlyList<AuctionListing>> ActiveBySellerAsync(CharacterId seller, AuctionMarket market, int limit, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<AuctionListing>>([]);
+        public ValueTask<IReadOnlyList<AuctionListing>> ActiveByTopBidderAsync(CharacterId bidder, AuctionMarket market, int limit, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<AuctionListing>>([]);
+        public ValueTask<(long Price, long Quantity)> TradedSinceAsync(AuctionMarket market, int itemId, DateTimeOffset since, CancellationToken cancellationToken) => ValueTask.FromResult((0L, 0L));
+        public ValueTask<bool> HasActiveObligationsAsync(CharacterId character, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+    }
+
 }

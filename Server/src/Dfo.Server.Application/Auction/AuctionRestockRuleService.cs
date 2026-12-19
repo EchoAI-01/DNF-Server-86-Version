@@ -173,7 +173,7 @@ internal sealed class AuctionRestockRuleService(
         foreach (var (item, targetRows) in equipment)
         {
             var current = activeItems.GetValueOrDefault(item.ItemId, 0);
-            var deficit = fullWindow ? Math.Max(0, targetRows - current) : current == 0 ? targetRows : 0;
+            var deficit = forceFullWindow ? Math.Max(0, targetRows - current) : current == 0 ? targetRows : 0;
             var take = Math.Min(deficit, remaining);
             if (take > 0)
             {
@@ -195,7 +195,7 @@ internal sealed class AuctionRestockRuleService(
             var quantity = QuantityRange(category, item.Rarity, itemRule, rarityRules,
                 rule.QuantityMin, rule.QuantityMax);
             var current = activeItems.GetValueOrDefault(item.ItemId, 0);
-            var deficit = fullWindow ? Math.Max(0, targetRows - current) : current == 0 ? targetRows : 0;
+            var deficit = forceFullWindow ? Math.Max(0, targetRows - current) : current == 0 ? targetRows : 0;
             var take = Math.Min(deficit, remaining);
             if (take > 0)
             {

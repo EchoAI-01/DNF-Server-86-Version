@@ -9,7 +9,7 @@ namespace Dfo.Server.Application.Auction;
 internal sealed class AuctionRestockAdministrationDomainService(
     IGmAccessDomainService access,
     IAuctionRestockConfigurationStore store,
-    AuctionRestockConfigurationDomainService configuration,
+    IAuctionRestockConfigurationDomainService configuration,
     IAuctionRestockDomainService restock,
     IAuctionRestockRuleService rules,
     IAuctionDomainStore auctionStore,
