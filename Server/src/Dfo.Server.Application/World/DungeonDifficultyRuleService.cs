@@ -20,6 +20,15 @@ internal sealed class DungeonDifficultyRuleService(
                 && (definition.HasStoryMode || definition.ArchivePath.StartsWith("dungeon/quest/", StringComparison.OrdinalIgnoreCase));
     }
 
+    public async ValueTask<bool> AllowsScenarioNormalAsync(int dungeonId, DungeonDifficulty requested,
+        IReadOnlyCollection<int> activeQuestIds, CancellationToken cancellationToken)
+    {
+        if (requested != DungeonDifficulty.Normal || activeQuestIds.Count == 0) return false;
+        var definition = await DefinitionAsync(dungeonId, cancellationToken).ConfigureAwait(false);
+        return definition?.InProgressQuestIds is { Count: > 0 } questIds
+            && questIds.Any(activeQuestIds.Contains);
+    }
+
     public async ValueTask<bool> IsUnlockedAsync(int dungeonId, DungeonDifficulty requested,
         DungeonDifficulty maximum, CancellationToken cancellationToken)
     {

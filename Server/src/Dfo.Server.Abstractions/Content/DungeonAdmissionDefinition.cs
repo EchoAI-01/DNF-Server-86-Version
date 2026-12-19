@@ -8,6 +8,8 @@ public sealed record DungeonAdmissionDefinition(int DungeonId, string ArchivePat
 {
     /// <summary>Maze connections declared by story maps that also have a separate ordinary maze.</summary>
     public IReadOnlyList<int> StoryMazeQuestIds { get; init; } = [];
+    /// <summary>Quest identifiers that expose this dungeon via <c>worldmap/*.wdm</c> <c>[in progress]</c>.</summary>
+    public IReadOnlyList<int> InProgressQuestIds { get; init; } = [];
     /// <summary>Predecessor dungeon IDs declared by <c>[linked dungeon] [prev]</c>; non-empty requires linked continuation.</summary>
     public IReadOnlyList<int> LinkedPreviousDungeonIds { get; init; } = [];
 
@@ -16,6 +18,7 @@ public sealed record DungeonAdmissionDefinition(int DungeonId, string ArchivePat
         d.RequiredItems, d.EventRequiredItems, d.ProhibitsPractice, d.PartyLimit)
     {
         StoryMazeQuestIds = ReadStoryMazeQuestIds(d.HasStoryMode, d.QuestConnection, d.Mazes, d.StoryModeQuestIds),
+        InProgressQuestIds = d.InProgressQuestIds,
         LinkedPreviousDungeonIds = d.LinkedDungeon?.PreviousDungeonIds ?? [],
     };
 

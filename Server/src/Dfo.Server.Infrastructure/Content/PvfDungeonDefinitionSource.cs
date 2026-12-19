@@ -68,6 +68,8 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
 
     private const string ListPath = "dungeon/dungeon.lst";
     private const string MonsterListPath = "monster/monster.lst";
+    private const string WorldMapListPath = "worldmap/worldmap.lst";
+    private const string WorldMapDirectory = "worldmap";
     private const string MonsterDirectory = "monster";
     private const string MonsterObjectTypeTag = "[monster object type]";
     private const string RidableObjectType = "[ridable object]";
@@ -87,6 +89,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
     private IReadOnlyDictionary<int, string>? _paths;
     private IReadOnlyDictionary<int, string>? _monsterPaths;
     private IReadOnlyDictionary<int, int>? _specialTimers;
+    private IReadOnlyDictionary<int, IReadOnlyList<int>>? _inProgressQuests;
 
     public PvfDungeonDefinitionSource(PvfArchiveProvider provider, ILogger<PvfDungeonDefinitionSource> logger)
     {
@@ -111,7 +114,8 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
                 return ValueTask.FromResult(cached);
 
             var archive = _provider.Archive;
-            var definition = Read(archive, Paths(), dungeonId,
+            var inProgressQuests = InProgressQuests(archive).GetValueOrDefault(dungeonId) ?? [];
+            var definition = Read(archive, Paths(), dungeonId, inProgressQuests,
                 templateId => IsRidableMonster(archive, templateId),
                 SpecialTimerSeconds(archive).TryGetValue(dungeonId, out var timerSeconds) ? timerSeconds : null,
                 _logger, out var admission);
@@ -150,6 +154,75 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         return _monsterPaths = archive.FindFile(MonsterListPath) >= 0
             ? PvfListFile.Paths(archive, MonsterListPath, Dfo.Pvf.PvfListDuplicates.First)
             : ImmutableDictionary<int, string>.Empty;
+    }
+
+    private IReadOnlyDictionary<int, IReadOnlyList<int>> InProgressQuests(PvfArchive archive)
+    {
+        if (_inProgressQuests is not null)
+            return _inProgressQuests;
+
+        var paths = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (archive.FindFile(WorldMapListPath) >= 0)
+        {
+            foreach (var (_, relative) in PvfListFile.Read(archive, WorldMapListPath))
+                paths.Add(relative.StartsWith($"{WorldMapDirectory}/", StringComparison.OrdinalIgnoreCase)
+                    ? relative : $"{WorldMapDirectory}/{relative}");
+        }
+        for (var i = 0; i < archive.FileCount; i++)
+        {
+            var entry = archive.GetEntry(i);
+            if (!entry.IsScript) continue;
+            var folder = archive.ResolveString(entry.PathOffset);
+            var name = archive.ResolveString(entry.NameOffset);
+            if (folder.Equals(WorldMapDirectory, StringComparison.OrdinalIgnoreCase)
+                && name.EndsWith(".wdm", StringComparison.OrdinalIgnoreCase))
+                paths.Add($"{folder}/{name}");
+        }
+
+        var byDungeon = new Dictionary<int, HashSet<int>>();
+        foreach (var path in paths)
+        {
+            var fileIndex = archive.FindFile(path);
+            if (fileIndex < 0 || !archive.GetEntry(fileIndex).IsScript) continue;
+            var reader = archive.OpenScript(fileIndex);
+            var inside = false;
+            var tokens = new List<PvfToken>();
+            while (reader.Read(out var token))
+            {
+                if (token.Kind == PvfTokenKind.Identifier)
+                {
+                    var name = archive.ResolveString(token.Value);
+                    if (name == "[dungeon]") { inside = true; continue; }
+                    if (name == "[/dungeon]") { inside = false; continue; }
+                }
+                if (inside) tokens.Add(token);
+            }
+            for (var at = 0; at < tokens.Count;)
+            {
+                Require(tokens[at].Kind == PvfTokenKind.Int32, path, "[dungeon]", "expected dungeon id");
+                var dungeonId = tokens[at++].Value;
+                Require(at < tokens.Count, path, "[dungeon]", "incomplete dungeon/quest pair");
+                var inProgress = false;
+                if (tokens[at].Kind == PvfTokenKind.Identifier)
+                {
+                    var marker = archive.ResolveString(tokens[at++].Value);
+                    Require(marker == "[in progress]", path, "[dungeon]", $"unknown dungeon-list marker {marker}");
+                    inProgress = true;
+                }
+                Require(at < tokens.Count && tokens[at].Kind == PvfTokenKind.Int32, path, "[dungeon]", "expected quest id");
+                var questId = tokens[at++].Value;
+                if (inProgress && dungeonId > 0 && questId > 0)
+                {
+                    if (!byDungeon.TryGetValue(dungeonId, out var set))
+                        byDungeon[dungeonId] = set = [];
+                    set.Add(questId);
+                }
+            }
+        }
+
+        return _inProgressQuests = byDungeon.ToDictionary(
+            pair => pair.Key,
+            pair => (IReadOnlyList<int>)pair.Value.Order().ToArray());
     }
 
     private bool IsRidableMonster(PvfArchive archive, int templateId)
@@ -207,6 +280,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         PvfArchive archive,
         IReadOnlyDictionary<int, string> paths,
         int dungeonId,
+        IReadOnlyList<int> inProgressQuestIds,
         Func<int, bool> isRidableMonster,
         int? timerSeconds,
         ILogger logger,
@@ -588,6 +662,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
             admission = new(dungeonId, archivePath, minimumLevel, consumesFatigue, supportedDifficulties,
                 hasStoryMode, requiredItems, eventRequiredItems, prohibitsPractice, partyLimit)
             {
+                InProgressQuestIds = inProgressQuestIds,
                 LinkedPreviousDungeonIds = linkedDungeon?.PreviousDungeonIds ?? [],
             };
             return null;
@@ -599,7 +674,8 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
             supportedDifficulties, entryMode)
         { RecommendedLevels = document.Read(PvfField.Int32List("[recommended level]", optional: true)) ?? [], RequiredItems = requiredItems,
             EventRequiredItems = eventRequiredItems, IsSpiciesDungeon = isSpicies, PartyLimit = partyLimit, ProhibitsPractice = prohibitsPractice,
-            HasStoryMode = hasStoryMode, StoryModeQuestIds = storyModeQuestIds.Distinct().Order().ToArray(), NoGiveupPenalty = noGiveupPenalty, NamedMonsterCodes = namedMonsterCodes.ToImmutable(),
+            HasStoryMode = hasStoryMode, StoryModeQuestIds = storyModeQuestIds.Distinct().Order().ToArray(),
+            InProgressQuestIds = inProgressQuestIds, NoGiveupPenalty = noGiveupPenalty, NamedMonsterCodes = namedMonsterCodes.ToImmutable(),
             LinkedDungeon = linkedDungeon, EntryOnlyFatigue = entryOnlyFatigue,
             GiantDragonClearCards = giantDragonCards,
             ChampionRates = championRates, IgnoresDefaultClear = ignoresDefaultClear,
