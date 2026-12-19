@@ -127,9 +127,10 @@ internal sealed class ItemUseEffectRuleService(IItemUseRuleService judgement, IS
             return isConsumable && rule.RootTags.All(tag => OrdinaryItemTags.Contains(tag)
                 || tag is "[monster summons]" or "[event monster summons]" or "[hp recovery]" or "[mp recovery]") ? rule : null;
         // A21 applies these potion effects locally even though their PVF declares no server effect tags:
-        // 8 (Remi's Touch), 1085 (mana juice), 2600018 (treasure hunter) and 2600021 (mental stimulus).
+        // 8 (Remi's Touch), 1085 (mana juice), 2600018 (treasure hunter), 2600020 (sacred blessing),
+        // 2600021 (mental stimulus) and 2600027 (divine protection).
         // The server settles the one-item debit and the declared cooldown; the effect itself stays on the client.
-        var isLegacyClientPotion = itemId is (8 or 1085 or 2600018 or 2600021) && isConsumable;
+        var isLegacyClientPotion = itemId is (8 or 1085 or 2600018 or 2600020 or 2600021 or 2600027) && isConsumable;
         if (!hasExperienceEffect && rule.OneMatchBuff is null && !isLegacyClientPotion && !rule.RootTags.Any(ClientPotionEffectTags.Contains))
             return null;
         // A21 applies recovery locally on foods carrying [medal].
