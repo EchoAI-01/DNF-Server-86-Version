@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, InputNumber, Popconfirm, Switch, Table } from 'antd';
-import { LockOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CloseOutlined, LockOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api, ApiError } from './api';
 import { bjTime, numberFormat } from './format';
+import { ItemSearch } from './ItemSearch';
+import { ItemIcon, ItemName, briefOf, useItemDetails } from './itemInfo';
 import { useNotiBar } from './NotiBar';
-import type { PlayerLimits, PlayerPortalSessionEntry, PlayerPortalSettings } from './playerApi';
-import { Banner, Field, PageHead, Panel } from './ui';
+import type { PlayerItemCategoryPolicy, PlayerItemPolicy, PlayerLimits, PlayerPortalSessionEntry, PlayerPortalSettings } from './playerApi';
+import { Banner, Field, PageHead, Panel, Pill } from './ui';
 
-/* 玩家后台：开关切换即提交（限额取已保存的值），限额点"保存"才提交；两者都带读到的 revision。
+/* 玩家后台：开关/道具类型/单物品例外切换即提交（限额取已保存的值），限额点"保存"才提交；两者都带读到的 revision。
    冲突或结果未确认时锁定写入，重新读取后才能继续。 */
 type Access = { onExpired: () => void; onDenied: () => void };
 const limitFields: [keyof PlayerLimits, string][] = [['ceraPerGrant', '点券单次'], ['ceraPerDay', '点券每日'], ['tokenCeraPerGrant', '代币券单次'],
   ['tokenCeraPerDay', '代币券每日'], ['mailGoldPerMail', '邮件金币单封'], ['mailsPerDay', '邮件每日封数']];
+const categoryFields: [keyof PlayerItemCategoryPolicy, string][] = [['equipment', '装备'], ['material', '材料'], ['consumable', '消耗品'],
+  ['quest', '任务物品'], ['other', '其他']];
 type Draft = Record<keyof PlayerLimits, number | null>;
-type Switches = Pick<PlayerPortalSettings, 'enabled' | 'ceraEnabled' | 'mailEnabled'>;
+type Switches = Pick<PlayerPortalSettings, 'enabled' | 'goldEnabled' | 'ceraEnabled' | 'mailEnabled'>;
 
 export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
   const noti = useNotiBar();
@@ -24,6 +28,8 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
   const [busy, setBusy] = useState(false); const [reading, setReading] = useState(false); const [kicking, setKicking] = useState(false);
   const alive = useRef(true); const writing = useRef(false);
   useEffect(() => { alive.current = true; void reload(); return () => { alive.current = false; }; }, []);
+  const ruleIds = settings ? settings.itemPolicy.overrides.map(rule => rule.itemId) : [];
+  const itemDetails = useItemDetails('mail', ruleIds, { onExpired, onDenied });
   function routed(failure: unknown) {
     if (failure instanceof ApiError && failure.status === 401) { onExpired(); return true; }
     if (failure instanceof ApiError && failure.status === 403) { onDenied(); return true; }
@@ -43,11 +49,11 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
     finally { if (alive.current) setReading(false); }
     await readSessions();
   }
-  async function save(switches: Switches, limits: PlayerLimits, fromDraft: boolean) {
+  async function save(switches: Switches, limits: PlayerLimits, itemPolicy: PlayerItemPolicy, fromDraft: boolean) {
     if (!settings || writing.current || lock) return;
     writing.current = true; setBusy(true);
     try {
-      const value = await api<PlayerPortalSettings>('player-portal/settings', { ...switches, limits, revision: settings.revision });
+      const value = await api<PlayerPortalSettings>('player-portal/settings', { ...switches, limits, itemPolicy, revision: settings.revision });
       if (!alive.current) return;
       setSettings(value);
       if (fromDraft) { setDraft({ ...value.limits }); noti.success('已保存'); }
@@ -72,10 +78,37 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
   const locked = !!lock || busy || !settings;
   const valid = !!draft && limitFields.every(([key]) => draft[key] !== null);
   const dirty = !!draft && !!settings && limitFields.some(([key]) => draft[key] !== settings.limits[key]);
-  const toggle = (patch: Partial<Switches>) => settings && void save({ enabled: settings.enabled, ceraEnabled: settings.ceraEnabled, mailEnabled: settings.mailEnabled, ...patch }, settings.limits, false);
-  const switchRow = (name: string, value: boolean | undefined, patch: (on: boolean) => Partial<Switches>, kind: 'master' | 'sub') =>
-    <div className={`sw-row ${kind} ${kind === 'sub' && settings && !settings.enabled ? 'muted' : ''}`}><span className="name">{name}</span>
-      <Switch aria-label={name} checked={!!value} disabled={locked} loading={busy && !!settings} onChange={on => toggle(patch(on))} /></div>;
+  const switchesOf = (value: PlayerPortalSettings): Switches => ({ enabled: value.enabled, goldEnabled: value.goldEnabled, ceraEnabled: value.ceraEnabled, mailEnabled: value.mailEnabled });
+  const toggle = (patch: Partial<Switches>) => settings && void save({ ...switchesOf(settings), ...patch }, settings.limits, settings.itemPolicy, false);
+  const toggleCategory = (key: keyof PlayerItemCategoryPolicy, on: boolean) => {
+    if (!settings) return;
+    const itemPolicy: PlayerItemPolicy = { ...settings.itemPolicy, [key]: on };
+    void save(switchesOf(settings), settings.limits, itemPolicy, false);
+  };
+  const setRule = (itemId: number, allowed: boolean) => {
+    if (!settings || locked) return;
+    const maxPerMail = ruleOf(itemId)?.maxPerMail ?? null;
+    const overrides = [...settings.itemPolicy.overrides.filter(rule => rule.itemId !== itemId), { itemId, allowed, maxPerMail }]
+      .sort((left, right) => left.itemId - right.itemId);
+    void save(switchesOf(settings), settings.limits, { ...settings.itemPolicy, overrides }, false);
+  };
+  const setLimit = (itemId: number, maxPerMail: number) => {
+    if (!settings || locked) return;
+    const rule = ruleOf(itemId);
+    if (!rule) return;
+    const overrides = [...settings.itemPolicy.overrides.filter(value => value.itemId !== itemId), { ...rule, maxPerMail }]
+      .sort((left, right) => left.itemId - right.itemId);
+    void save(switchesOf(settings), settings.limits, { ...settings.itemPolicy, overrides }, false);
+  };
+  const removeRule = (itemId: number) => {
+    if (!settings || locked) return;
+    const overrides = settings.itemPolicy.overrides.filter(rule => rule.itemId !== itemId);
+    void save(switchesOf(settings), settings.limits, { ...settings.itemPolicy, overrides }, false);
+  };
+  const ruleOf = (itemId: number) => settings?.itemPolicy.overrides.find(rule => rule.itemId === itemId);
+  const switchRow = (name: string, value: boolean | undefined, onChange: (on: boolean) => void, kind: 'master' | 'sub') =>
+    <div key={name} className={`sw-row ${kind} ${kind === 'sub' && settings && !settings.enabled ? 'muted' : ''}`}><span className="name">{name}</span>
+      <Switch aria-label={name} checked={!!value} disabled={locked} loading={busy && !!settings} onChange={onChange} /></div>;
   return <div className="page">
     <PageHead title="玩家后台"><Button size="small" icon={<ReloadOutlined />} loading={reading} disabled={busy} onClick={() => void reload()}>重新读取</Button></PageHead>
     {lock && <Banner kind="crit" icon={<LockOutlined />} title={lock === 'conflict' ? '设置已被修改' : '结果未确认'}
@@ -83,15 +116,56 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
     <div className="grid g-2">
       <div className="grid">
         <section className="panel" aria-label="开关">
-          {switchRow('玩家后台', settings?.enabled, on => ({ enabled: on }), 'master')}
-          {switchRow('加点券', settings?.ceraEnabled, on => ({ ceraEnabled: on }), 'sub')}
-          {switchRow('发邮件', settings?.mailEnabled, on => ({ mailEnabled: on }), 'sub')}
+          {switchRow('玩家后台', settings?.enabled, on => toggle({ enabled: on }), 'master')}
+          {switchRow('加点券', settings?.ceraEnabled, on => toggle({ ceraEnabled: on }), 'sub')}
+          {switchRow('发金币', settings?.goldEnabled, on => toggle({ goldEnabled: on }), 'sub')}
+          {switchRow('发邮件', settings?.mailEnabled, on => toggle({ mailEnabled: on }), 'sub')}
         </section>
+        <Panel title="可发放道具类型" label="可发放道具类型" flush>
+          <div style={{ padding: '10px 14px 0' }}><span className="faint small">商城道具和时装礼包按商城目录单独识别，不进入自助发放目录；这里的“消耗品”只控制普通消耗品。</span></div>
+          {categoryFields.map(([key, label]) => switchRow(label, settings?.itemPolicy[key], on => toggleCategory(key, on), 'sub'))}
+          <div className="sw-row sub"><span className="name">商城道具 / 时装礼包</span><Pill kind="idle">仅商城购买</Pill></div>
+        </Panel>
         <Panel title="限额" count="0 = 不限" foot={<><span className="grow" />
-          <Button type="primary" disabled={locked || !dirty || !valid} loading={busy} onClick={() => settings && draft && void save({ enabled: settings.enabled, ceraEnabled: settings.ceraEnabled, mailEnabled: settings.mailEnabled }, draft as PlayerLimits, true)}>保存</Button></>}>
+          <Button type="primary" disabled={locked || !dirty || !valid} loading={busy} onClick={() => settings && draft && void save(switchesOf(settings), draft as PlayerLimits, settings.itemPolicy, true)}>保存</Button></>}>
           <div className="fgrid">{limitFields.map(([key, label]) => <Field key={key} label={label} htmlFor={`limit-${key}`}>
             <InputNumber<number> id={`limit-${key}`} min={0} max={2147483647} precision={0} style={{ width: '100%' }} disabled={locked} {...numberFormat}
               value={draft?.[key] ?? null} onChange={value => setDraft(old => old && { ...old, [key]: value })} /></Field>)}</div>
+        </Panel>
+        <Panel title="单物品规则" count={settings ? settings.itemPolicy.overrides.length : ''}>
+          <div className="grid">
+            <span className="faint small">默认跟随上方分类开关；单独设置“允许”或“禁止”时覆盖分类开关，优先级更高。每次最多发放 1000 个，且不能超过物品自身堆叠上限；可在单物品规则里调低。</span>
+            {settings && settings.itemPolicy.overrides.length > 0 && <div className="att-list" aria-label="单物品规则列表">
+              {settings.itemPolicy.overrides.map(rule => {
+                const details = itemDetails.details[rule.itemId]; const brief = briefOf(details);
+                return <div className="p-att rule-row" key={rule.itemId}>
+                  <ItemIcon itemId={rule.itemId} brief={brief} size="sm" />
+                  <div className="nm"><ItemName itemId={rule.itemId} brief={brief} />
+                    <Pill kind={rule.allowed ? 'ok' : 'crit'}>{rule.allowed ? '单独允许' : '单独禁止'}</Pill></div>
+                  <span className="inline-fields" style={{ justifyContent: 'flex-end' }}>
+                    <span className="faint small">单次上限</span>
+                    <InputNumber<number> aria-label={`单次上限 ${rule.itemId}`} min={1} max={1000} precision={0} style={{ width: 92 }} disabled={locked}
+                      value={rule.maxPerMail ?? 1000} onChange={value => setLimit(rule.itemId, value ?? 1000)} />
+                  </span>
+                  <Button size="small" type="text" danger aria-label={`移除物品规则 ${rule.itemId}`} icon={<CloseOutlined />} disabled={locked}
+                    onClick={() => removeRule(rule.itemId)} />
+                </div>;
+              })}
+            </div>}
+            {settings && <div className="item-search" aria-label="添加单物品规则">
+              <ItemSearch purpose="mail" requireQuery onExpired={onExpired} onDenied={onDenied}
+                emptyText={({ busy: reading, error }) => reading ? '' : error ? '目录读取失败' : '没有符合条件的物品'}
+                tags={entry => { const rule = ruleOf(entry.itemId);
+                  return rule ? <Pill kind={rule.allowed ? 'ok' : 'crit'}>{rule.allowed ? '单独允许' : '单独禁止'}</Pill> : null; }}
+                action={entry => { const rule = ruleOf(entry.itemId);
+                  return <span style={{ display: 'inline-flex', gap: 4 }}>
+                    <Button size="small" type={rule?.allowed === true ? 'primary' : 'default'} disabled={locked} aria-label={`允许物品 ${entry.itemId}`}
+                      onClick={() => setRule(entry.itemId, true)}>允许</Button>
+                    <Button size="small" danger type={rule?.allowed === false ? 'primary' : 'default'} disabled={locked} aria-label={`禁止物品 ${entry.itemId}`}
+                      onClick={() => setRule(entry.itemId, false)}>禁止</Button>
+                  </span>; }} />
+            </div>}
+          </div>
         </Panel>
       </div>
       <Panel title="在线会话" count={sessions?.length ?? ''} flush tools={<>

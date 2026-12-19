@@ -28,6 +28,12 @@ public sealed record GmMailOperation(string PayloadHash, GmMailReceipt Receipt);
 public sealed record GmMailSendResult(GmMailReceipt Receipt, bool Replayed);
 public sealed record GmMailPreparation(Guid RequestId, GmMailInput Input, IReadOnlyList<AccountId> Accounts);
 public sealed record GmMailPreparedItem(GmMailItem Requested, GmMailItemPreview Preview, ItemSnapshot Snapshot);
+
+/// <summary>The hard ceiling shared by every mail-grant path; item stack limits may lower it.</summary>
+public static class GmMailLimits
+{
+    public const int MaximumSingleGrant = 1000;
+}
 public sealed record GmMailQueryResult(object Value);
 public enum GmMailQuery { Draft, Templates, Recipients, Preview, Prepare, Operations, Operation }
 public enum GmMailEdit { Draft, CreateTemplate, UpdateTemplate, DeleteTemplate }

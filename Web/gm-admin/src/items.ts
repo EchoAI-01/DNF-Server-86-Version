@@ -7,7 +7,7 @@ export type ItemCatalogPage = { items: ItemCatalogEntry[]; page: number; pageSiz
 export type ItemEquipmentCapabilities = { maxReinforcementLevel: number; maxAmplificationLevel: number; canAmplify: boolean;
   reinforcementReason: string | null; amplificationReason: string | null; amplifyValues: Record<string, number>;
   maxForgeLevel?: number; socketCount?: number; socketClass?: string | null };
-export type ItemCatalogDetails = { item: ItemCatalogEntry; kind: string; defaultSealed: boolean; durability: number; equipment: ItemEquipmentCapabilities | null };
+export type ItemCatalogDetails = { item: ItemCatalogEntry; kind: string; defaultSealed: boolean; durability: number; equipment: ItemEquipmentCapabilities | null; stackLimit?: number };
 
 /** Editor state for one equipment piece; every field present. quality 4 (最上级) is the default tier. */
 export type EquipState = { seal: 'default' | 'unsealed'; growth: 'none' | 'reinforcement' | 'amplification'; level: number; amplifyType: number;

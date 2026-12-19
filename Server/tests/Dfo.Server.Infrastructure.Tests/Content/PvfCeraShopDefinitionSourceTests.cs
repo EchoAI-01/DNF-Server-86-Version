@@ -8,6 +8,19 @@ namespace Dfo.Server.Infrastructure.Tests.Content;
 public sealed class PvfCeraShopDefinitionSourceTests
 {
     [SkippableFact]
+    public async Task The_archive_lists_every_cash_shop_item_for_the_self_service_exclusion()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateProvider();
+        var source = new PvfCeraShopDefinitionSource(provider);
+        var ids = await source.ItemIdsAsync(default);
+        Assert.NotEmpty(ids);
+        Assert.Contains(2683470, ids);
+        Assert.NotNull(await source.GetItemAsync(2683470, default));
+        Assert.DoesNotContain(999999999, ids);
+    }
+
+    [SkippableFact]
     public async Task Avatar_coupon_types_and_catalog_tiers_are_independent_of_delivery_count()
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);

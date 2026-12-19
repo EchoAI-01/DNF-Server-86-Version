@@ -11,20 +11,22 @@ internal sealed class ItemCatalogDomainService(IItemCatalogRuleService rules,
     private IItemCatalogSelectionRuleService? Selection(string? key) => key is null ? null
         : policies.TryGetValue(key, out var rule) ? rule : throw new ArgumentException("物品选择用途无效。");
 
-    public async ValueTask<ItemCatalogPage> SearchAsync(ItemCatalogFilter filter, string? selectionKey, CancellationToken ct)
+    public async ValueTask<ItemCatalogPage> SearchAsync(ItemCatalogFilter filter, string? selectionKey, CancellationToken ct,
+        Func<ItemCatalogDefinition, bool>? allow = null)
     {
         var policy = Selection(selectionKey); var candidates = await rules.CandidatesAsync(filter, ct);
         var rows = new List<ItemCatalogEntry>(); var skip = (filter.Page - 1) * filter.PageSize;
         foreach (var entry in candidates)
         {
             ct.ThrowIfCancellationRequested();
-            if (policy is not null || filter.StackableOnly)
+            if (policy is not null || filter.StackableOnly || allow is not null)
             {
                 ItemCatalogDefinition definition;
                 try { definition = await rules.DefinitionAsync(entry.ItemId, ct); }
                 catch (Exception error) when (error is ArgumentException or KeyNotFoundException) { continue; }
                 if (policy is not null && !policy.Allows(definition)
-                    || filter.StackableOnly && definition.Placement.WorldClass != ItemWorldClass.Interchangeable) continue;
+                    || filter.StackableOnly && definition.Placement.WorldClass != ItemWorldClass.Interchangeable
+                    || allow is not null && !allow(definition)) continue;
             }
             if (skip-- > 0) continue;
             if (rows.Count == filter.PageSize) return new(rows, filter.Page, filter.PageSize, true);

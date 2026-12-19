@@ -40,7 +40,7 @@ internal sealed class ItemCatalogRuleService(IItemCatalogSource source, IPackage
             _ => "stackable"
         };
         return new(definition.Entry, kind, item.Sealed, item.Durability,
-            p.WorldClass == ItemWorldClass.Equipment ? await equipment.CapabilitiesAsync(core, ct) : null);
+            p.WorldClass == ItemWorldClass.Equipment ? await equipment.CapabilitiesAsync(core, ct) : null, p.StackLimit);
     }
 
     public async ValueTask<string?> ItemNameAsync(int itemId, CancellationToken ct) => (await source.FindAsync(itemId, ct))?.Name;

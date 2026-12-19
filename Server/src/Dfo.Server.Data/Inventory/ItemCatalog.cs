@@ -11,7 +11,7 @@ public sealed record ItemEquipmentCapabilities(int MaxReinforcementLevel, int Ma
     bool CanAmplify, string? ReinforcementReason, string? AmplificationReason,
     IReadOnlyDictionary<byte, ushort> AmplifyValues, int MaxForgeLevel = 0, int SocketCount = 0, string? SocketClass = null);
 public sealed record ItemCatalogDetails(ItemCatalogEntry Item, string Kind, bool DefaultSealed, ushort Durability,
-    ItemEquipmentCapabilities? Equipment);
+    ItemEquipmentCapabilities? Equipment, int StackLimit = 0);
 
 /// <summary>Client equipment quality tiers: 0 最下级, 1 下级, 2 中级, 3 上级, 4 最上级.</summary>
 public static class EquipmentQualityTiers { public const int Lowest = 0; public const int Highest = 4; }

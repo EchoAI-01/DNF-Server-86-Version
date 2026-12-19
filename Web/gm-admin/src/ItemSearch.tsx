@@ -9,8 +9,8 @@ import { useGmRead } from './useGmRead';
    The query it sends is the GM one; only the source (prefix) differs, so the same selection rule applies everywhere. */
 type Filters = { q: string; category: string; rarity?: number; equipmentType?: string; minimumLevel?: number | null; maximumLevel?: number | null };
 
-export function ItemSearch({ purpose, noEquipment, autoFocus, requireQuery, countNote, emptyText, queued, tags, action, onExpired, onDenied }: {
-  purpose: ItemPurpose; noEquipment?: boolean; autoFocus?: boolean; requireQuery?: boolean; countNote?: ReactNode;
+export function ItemSearch({ purpose, noEquipment, allowedCategories, autoFocus, requireQuery, countNote, emptyText, queued, tags, action, onExpired, onDenied }: {
+  purpose: ItemPurpose; noEquipment?: boolean; allowedCategories?: string[]; autoFocus?: boolean; requireQuery?: boolean; countNote?: ReactNode;
   emptyText: (state: { busy: boolean; error: boolean }) => ReactNode;
   queued?: (entry: ItemCatalogEntry) => boolean; tags?: (entry: ItemCatalogEntry) => ReactNode; action: (entry: ItemCatalogEntry) => ReactNode;
   onExpired: () => void; onDenied: () => void }) {
@@ -34,7 +34,8 @@ export function ItemSearch({ purpose, noEquipment, autoFocus, requireQuery, coun
   const results = useGmRead<ItemCatalogPage>(idle ? null : `${purpose}/items?${params}`, onExpired, onDenied, source.read);
   useEffect(() => { const timer = window.setTimeout(() => { if (filters.q !== search.q) { setSearch(old => ({ ...old, q: filters.q })); setPage(1); } }, 300); return () => window.clearTimeout(timer); }, [filters.q]);
   function apply(next: Filters) { setFilters(next); setSearch(next); setPage(1); }
-  const categories = Object.entries(itemCategories).filter(([key]) => !noEquipment || key !== 'equipment');
+  const categories = Object.entries(itemCategories).filter(([key]) =>
+    (!noEquipment || key !== 'equipment') && (!allowedCategories || allowedCategories.includes(key)));
   const list = results.data?.items ?? [];
   return <>
     <div className="picker-filters">

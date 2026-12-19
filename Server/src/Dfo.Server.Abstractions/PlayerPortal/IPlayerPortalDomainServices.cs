@@ -66,6 +66,12 @@ public interface IPlayerPortalMailDomainService
     ValueTask RecordFailureAsync(PlayerIdentity identity, Guid requestId, int characterId, string outcome, string reason, CancellationToken token);
 }
 
+/// <summary>Rule input listing item templates sold by the cash shop for the self-service portal.</summary>
+public interface IPlayerPortalMallItemRuleService
+{
+    ValueTask<IReadOnlySet<int>> ItemIdsAsync(CancellationToken cancellationToken);
+}
+
 /// <summary>The administrator's controls of the player portal; each call authorizes a full-permission GM session.</summary>
 public interface IPlayerPortalAdministrationDomainService
 {

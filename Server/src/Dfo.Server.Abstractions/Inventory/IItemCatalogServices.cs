@@ -13,7 +13,8 @@ public interface IItemCatalogSelectionRuleService
 
 public interface IItemCatalogDomainService
 {
-    ValueTask<ItemCatalogPage> SearchAsync(ItemCatalogFilter filter, string? selectionKey, CancellationToken ct);
+    ValueTask<ItemCatalogPage> SearchAsync(ItemCatalogFilter filter, string? selectionKey, CancellationToken ct,
+        Func<ItemCatalogDefinition, bool>? allow = null);
     ValueTask<ItemCatalogDetails> ItemAsync(int itemId, string? selectionKey, CancellationToken ct);
     ValueTask<string?> ItemNameAsync(int itemId, CancellationToken ct);
 }

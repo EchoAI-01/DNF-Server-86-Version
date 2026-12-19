@@ -1,16 +1,27 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.PlayerPortal;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Data.PlayerPortal;
 
 namespace Dfo.Server.Application.PlayerPortal;
+
+internal sealed class PlayerPortalMallItemRuleService(ICeraShopDefinitionSource cashShop) : IPlayerPortalMallItemRuleService
+{
+    public ValueTask<IReadOnlySet<int>> ItemIdsAsync(CancellationToken cancellationToken) =>
+        cashShop.ItemIdsAsync(cancellationToken);
+}
 
 /// <summary>The player portal's rules: what settings an administrator may save, and what a player may add or mail.</summary>
 internal sealed class PlayerPortalRuleService
 {
     /// <summary>A limit never exceeds what a wallet balance can hold.</summary>
     internal const long MaximumLimit = int.MaxValue;
+
+    /// <summary>Keeps the settings save inside the GM route's 32 KiB request limit.</summary>
+    internal const int MaximumItemRules = 500;
 
     internal const string Cera = "Cera";
     internal const string TokenCera = "TokenCera";
@@ -19,10 +30,21 @@ internal sealed class PlayerPortalRuleService
     {
         ArgumentNullException.ThrowIfNull(change);
         if (change.Limits is not { } limits) throw new ArgumentException("限额字段缺失。");
+        if (change.GoldEnabled is not { } goldEnabled) throw new ArgumentException("发金币开关缺失。");
         if (change.Revision < 0) throw new ArgumentException("设置版本无效。");
         long[] values = [limits.CeraPerGrant, limits.CeraPerDay, limits.TokenCeraPerGrant, limits.TokenCeraPerDay, limits.MailGoldPerMail, limits.MailsPerDay];
         if (values.Any(value => value is < 0 or > MaximumLimit)) throw new ArgumentException($"限额须为 0..{MaximumLimit} 的整数，0 表示不限。");
-        return new(change.Enabled, change.CeraEnabled, change.MailEnabled, limits, change.Revision);
+        var policy = change.ItemPolicy ?? PlayerPortalItemPolicy.Default;
+        var overrides = policy.Overrides ?? [];
+        if (overrides.Count > MaximumItemRules) throw new ArgumentException($"单物品规则最多 {MaximumItemRules} 条。");
+        if (overrides.Any(rule => rule is null || rule.ItemId <= 0
+                || rule.MaxPerMail is < 1 or > PlayerPortalItemPolicy.DefaultMaxPerMail))
+            throw new ArgumentException($"单物品规则中的物品 ID 必须为正整数，单次上限须为 1..{PlayerPortalItemPolicy.DefaultMaxPerMail}。");
+        var ordered = overrides.OrderBy(rule => rule.ItemId).ToArray();
+        if (ordered.Select(rule => rule.ItemId).Distinct().Count() != ordered.Length)
+            throw new ArgumentException("单物品规则不能重复配置同一物品。");
+        var normalized = new PlayerPortalItemPolicy(policy.Equipment, policy.Material, policy.Consumable, policy.Quest, policy.Other, ordered);
+        return new(change.Enabled, goldEnabled, change.CeraEnabled, change.MailEnabled, limits, normalized, change.Revision);
     }
 
     /// <summary>A player may add only cera or token cera (the Spec's scope), a positive amount, under a request id.</summary>

@@ -34,14 +34,17 @@ public sealed class PlayerPortalException(PlayerPortalRefusal reason, string mes
 }
 
 /// <summary>An administrator's settings save; <see cref="Revision"/> is the revision it was read at (zero: never saved).</summary>
-public sealed record PlayerSettingsChange(bool Enabled, bool CeraEnabled, bool MailEnabled, PlayerPortalLimits? Limits, long Revision);
+public sealed record PlayerSettingsChange(bool Enabled, bool CeraEnabled, bool MailEnabled, PlayerPortalLimits? Limits, long Revision,
+    PlayerPortalItemPolicy? ItemPolicy = null, bool? GoldEnabled = null);
 
 /// <summary>What a player may read about the own account (RQ-003), with the portal rules that apply to it.</summary>
 public sealed record PlayerAccountView(int AccountId, string LoginName, PlayerBalancesView Balances,
     IReadOnlyList<PlayerCharacterView> Characters, PlayerPortalView Portal);
 public sealed record PlayerBalancesView(long Cera, long TokenCera);
 public sealed record PlayerCharacterView(int CharacterId, string Name, int Job, int Level, bool IsOnline);
-public sealed record PlayerPortalView(bool CeraEnabled, bool MailEnabled, PlayerPortalLimits Limits, PlayerUsageView Today);
+public sealed record PlayerPortalView(bool CeraEnabled, bool GoldEnabled, bool MailEnabled, PlayerPortalLimits Limits,
+    PlayerPortalItemCategories ItemCategories, IReadOnlyList<PlayerPortalItemLimit> ItemLimits, PlayerUsageView Today);
+public sealed record PlayerPortalItemLimit(int ItemId, int MaxPerMail);
 /// <summary>Succeeded use of the current game day: currency amounts and the number of mails.</summary>
 public sealed record PlayerUsageView(long Cera, long TokenCera, long Mails);
 public sealed record PlayerSessionsKicked(int Kicked);

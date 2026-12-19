@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.PlayerPortal;
+using Dfo.Server.Abstractions.Content;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -10,6 +11,7 @@ internal static class PlayerPortalRegistration
     internal static IServiceCollection AddPlayerPortal(this IServiceCollection services)
     {
         services.TryAddSingleton<PlayerPortalRuleService>();
+        services.TryAddSingleton<IPlayerPortalMallItemRuleService, PlayerPortalMallItemRuleService>();
         services.TryAddSingleton<IPlayerPortalAccessDomainService, PlayerPortalAccessDomainService>();
         services.TryAddSingleton<IPlayerPortalAccountDomainService, PlayerPortalAccountDomainService>();
         services.TryAddSingleton<IPlayerPortalCeraDomainService, PlayerPortalCeraDomainService>();
