@@ -173,7 +173,7 @@ evidence:
   - eacd6d279731:Document/tasks/server-broadcast/implementation.md
   - Document/tasks/pvp-duel/PK系统总览.md
   - protocol/patterns/flow-marriage-proposal.md
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 # 公会、结婚婚房与社交
@@ -218,7 +218,7 @@ updated: 2026-12-13
 ### 3.2 成长、GM 账户、设施与扩展玩法
 
 - **统一 GM 账户（`SqliteGuildPointAccount`）**：公会入账上限、可用 GM 余额与历史已花费统一由单一账户维护。金币捐赠（`0x015A`）在同一事务内扣个人随身金币、入账公会 GM 并记录个人贡献流水（`guild_gold_donations`）。
-- **签到与日/月度贡献**：进城参与者（`GuildAttendanceEntryParticipant` / `GuildContributionEntryParticipant`）用同一时刻依次记录签到与月度贡献；日常贡献币另行结算（普通奖励失败仅回滚该笔奖励）。普通疲劳副本在通关成立时冻结参与者会籍，月度与会友组队收益在个人结算时复核。
+- **签到与日/月度贡献**：`GuildAttendanceEntryParticipant` 用同一时刻依次记录签到名单与月度签到贡献，分别按[公会账期](#公会账期)判定是否已记。`GuildContributionEntryParticipant` 另行结算日常贡献币（普通奖励失败仅回滚该笔奖励）。普通疲劳副本在通关成立时冻结参与者会籍，月度与会友组队收益在个人结算时复核。
 - **公会商品与权益（`GuildContentPurchaseDomainService` / `GuildBenefitDomainService`）**：先校验商品与职权，再验证可激活或扩容，成功后同事务扣 GM 并落库；权益到期清理、组队传送次数（`0x01B3`）与角色属性加成统一收口至权益服务。
 - **基地实例与仓库显式托管**：`GuildHallAccessDomainService` 对城镇基地、仓库、商店、合成核验同一基地实例。公会仓库通过显式托管端口 `IGuildWarehouseCustodySession` 绑定原物品事务（`SqliteGuildWarehouseStore`），保证存入（`0x00F7`）、提取（`0x00F8`）、移位（`0x00F9`）与操作审计（`guild_warehouse_history`）原子一致。
 - **公会地下城**：选图离城前记录各队员的精确会话、门区实例与会籍，正式进图复核（取消、重选、换角、退会再入均不可复用旧凭证）。支持净化率与解锁进度（`guild_dungeon_progress`）、反复通关礼盒（`guild_dungeon_repeat_bonus`）、地下城延长券（`guild_dungeon_extensions`）、莱茵勋章商店轮换与 2/3/4 人组队 Buff。
@@ -226,6 +226,18 @@ updated: 2026-12-13
 - **明确未开放**：公会基地战（已搁置，见 `a21-guild-hideout-war.md`）与旧版公会基地升档（已退出本期范围）。
 
 ---
+
+### 公会账期
+
+下列账本按各自的规则换日，不读取 [`Game:DailyResetTime`](../../architecture/runtime-and-clock.md#四统一时间每日重置与调度原则)。服务器本地时区取自 `TimeProvider.LocalTimeZone`，可能与北京时间不同。
+
+| 账本 | 换日时刻 | 规则入口 |
+|---|---|---|
+| 签到名单、同盟礼物每日赠送限制 | 服务器本地 00:00 | `GuildAttendanceRuleService.AttendanceDay`、`GuildProductRuleService.GiftDay` |
+| 红包每日购买与领取限额、日常贡献及通关贡献的每日计数 | 服务器本地 06:00 | `GuildRedPacketRuleService.RewardDay`、`GuildContributionDomainService` |
+| 月度贡献中的签到计分 | 北京时间 06:00，每月 1 日 06:00 开始新一期 | `GuildMonthlyContributionRuleService.AttendanceDay`、`MonthStartAt` |
+
+例如，服务器使用北京时间时，凌晨 03:00 进城已按新日期记录签到名单，月度签到计分仍归上一奖励日。两项分别去重，不能用签到名单推断当天贡献是否已记。
 
 ## 4. 聊天通信与全区系统广播
 

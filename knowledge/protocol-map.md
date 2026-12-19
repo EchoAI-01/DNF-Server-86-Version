@@ -410,6 +410,7 @@
 | `0x024E` | [0x024E.md](../protocol/game/client-to-server/0x024E.md) | [装备合成、卡片升级与衍生道具玩法](domains/inventory/synthesis-and-cards.md) |
 | `0x024F` | [0x024F.md](../protocol/game/client-to-server/0x024F.md) | [装备合成、卡片升级与衍生道具玩法](domains/inventory/synthesis-and-cards.md) |
 | `0x0250` | [0x0250.md](../protocol/game/client-to-server/0x0250.md) | [装备合成、卡片升级与衍生道具玩法](domains/inventory/synthesis-and-cards.md) |
+| `0x0252` | [0x0252.md](../protocol/game/client-to-server/0x0252.md) | [传输帧、协议切片与失谐边界规范](architecture/networking-and-protocol-slices.md) |
 | `NOTI-0x0253` | [NOTI-0x0253.md](../protocol/game/server-to-client/NOTI-0x0253.md) | [特殊副本模式（深渊、塔、循环、异界与团本）](domains/dungeon/special-modes.md) |
 | `0x0257` | [0x0257.md](../protocol/game/client-to-server/0x0257.md) | [副职业、制作与跨栏位存取专题](domains/inventory/expert-jobs-and-crafting.md) |
 | `0x0258` | [0x0258.md](../protocol/game/client-to-server/0x0258.md) | [副职业、制作与跨栏位存取专题](domains/inventory/expert-jobs-and-crafting.md) |

@@ -25,16 +25,16 @@
 
 | ID | 标题 | 状态 | 代码入口 | 更新日期 |
 | --- | --- | --- | --- | --- |
-| `architecture.overview` | [服务端架构与工程规范总览](architecture/README.md) | `active` | `Server/src/`, `Tool/ProjectReferences`, `Tool/DbMigrate` | 2026-12-17 |
+| `architecture.overview` | [服务端架构与工程规范总览](architecture/README.md) | `active` | `Server/src/`, `Tool/ProjectReferences`, `Tool/DbMigrate` | 2026-12-19 |
 | `arch.client-reversing-and-vmp-guide` | [A21 客户端逆向、壳层与 VMP 流水线指南](architecture/client-reversing-and-vmp-guide.md) | `active` | `protocol/patterns/game-receive.md`, `protocol/patterns/data/probes/a21-census-anchors.md`, `protocol/game/server-to-client/NOTI-0x000D.md` 等 4 项 | 2026-12-14 |
 | `arch.executor-persistence` | [执行器数据库路径、读缓存与持久性规范](architecture/executor-persistence.md) | `active` | `Server/src/Dfo.Server.Persistence/Database/SqliteLedger.cs`, `Server/src/Dfo.Server.Persistence/Database/SqliteOwnerCache.cs`, `Server/src/Dfo.Server.Persistence/Database/SqliteResidentRows.cs` 等 8 项 | 2026-12-17 |
 | `arch.inventory-and-asset-core` | [新版背包底座、统一资产赋予与副职业架构](architecture/inventory-and-asset-core.md) | `active` | `Server/src/Dfo.Server.Application/Inventory`, `Server/src/Dfo.Server.Application/ExpertJobs`, `Server/src/Dfo.Server.Application/Sessions` 等 5 项 | 2026-12-13 |
-| `arch.layering-and-feature-guide` | [分层架构、领域建模与新功能接入规范](architecture/layering-and-feature-guide.md) | `active` | `Server/src/Dfo.Pvf`, `Server/src/Dfo.Server.Data`, `Server/src/Dfo.Server.Abstractions` 等 11 项 | 2026-12-18 |
-| `arch.networking-and-protocol-slices` | [传输帧、协议切片与失谐边界规范](architecture/networking-and-protocol-slices.md) | `active` | `Server/src/Dfo.Server.Networking`, `Server/src/Dfo.Server.Networking/Framing`, `Server/src/Dfo.Server.Networking/Runtime` 等 5 项 | 2026-12-13 |
+| `arch.layering-and-feature-guide` | [分层架构、领域建模与新功能接入规范](architecture/layering-and-feature-guide.md) | `active` | `Server/src/Dfo.Pvf`, `Server/src/Dfo.Server.Data`, `Server/src/Dfo.Server.Abstractions` 等 12 项 | 2026-12-19 |
+| `arch.networking-and-protocol-slices` | [传输帧、协议切片与失谐边界规范](architecture/networking-and-protocol-slices.md) | `active` | `Server/src/Dfo.Server.Networking`, `Server/src/Dfo.Server.Networking/Framing`, `Server/src/Dfo.Server.Networking/Runtime` 等 6 项 | 2026-12-19 |
 | `arch.ops-and-release-pointers` | [构建、测试、运维与工作区发布索引](architecture/ops-and-release-pointers.md) | `active` | `Server/src/Dfo.Server.Host`, `Server/src/Dfo.Server.HttpApi`, `Server/src/Dfo.Server.GmWeb` 等 6 项 | 2026-12-13 |
 | `arch.performance-measurement` | [性能测量规范与上游对照](architecture/performance-measurement.md) | `active` | `Tool/ThroughputLab` | 2026-12-17 |
-| `arch.pvf-and-gm-tooling` | [PVF 内容索引、定时任务与 GM/玩家工具链](architecture/pvf-and-gm-tooling.md) | `active` | `Server/src/Dfo.Pvf/PvfListIndex.cs`, `Server/src/Dfo.Server.Infrastructure/Content/PvfItemPathView.cs`, `Server/src/Dfo.Server.Infrastructure/Content/PvfEntryLifecycleContentSource.cs` 等 13 项 | 2026-12-13 |
-| `arch.runtime-and-clock` | [宿主运行时、执行器、时钟与周期规范](architecture/runtime-and-clock.md) | `active` | `Server/src/Dfo.Server.Host`, `Server/src/Dfo.Server.GameServer`, `Server/src/Dfo.Server.Application/Execution` 等 22 项 | 2026-12-18 |
+| `arch.pvf-and-gm-tooling` | [PVF 内容索引、定时任务与 GM/玩家工具链](architecture/pvf-and-gm-tooling.md) | `active` | `Server/src/Dfo.Pvf/PvfListIndex.cs`, `Server/src/Dfo.Server.Infrastructure/Content/PvfItemPathView.cs`, `Server/src/Dfo.Server.Infrastructure/Content/PvfEntryLifecycleContentSource.cs` 等 13 项 | 2026-12-18 |
+| `arch.runtime-and-clock` | [宿主运行时、执行器、时钟与周期规范](architecture/runtime-and-clock.md) | `active` | `Server/src/Dfo.Server.Host`, `Server/src/Dfo.Server.GameServer`, `Server/src/Dfo.Server.Telemetry` 等 23 项 | 2026-12-19 |
 
 ## 业务领域
 

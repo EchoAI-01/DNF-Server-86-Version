@@ -13,6 +13,7 @@ code_roots:
   - Server/src/Dfo.Server.Infrastructure
   - Server/src/Dfo.Server.Persistence
   - Server/src/Dfo.Server.Protocol
+  - Server/src/Dfo.Server.Telemetry
   - Server/src/Dfo.Server.Host
   - Server/src/Dfo.Server.Persistence/Schema
   - Tool/ProjectReferences
@@ -29,7 +30,7 @@ evidence:
   - eacd6d279731:Docs/Refactor/TableOwnershipRuling.md
   - eacd6d279731:Docs/Agent/ArchitecturePhilosophy.md
   - eacd6d279731:Docs/Agent/RefactorPreferences.md
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # 分层架构、领域建模与新功能接入规范
@@ -47,9 +48,10 @@ updated: 2026-12-18
 | `Dfo.Server.Abstractions` | 接缝层：`IServerModule`、各领域服务/仓储/内容源/网络/配置契约 | 仅引用 `Data` |
 | `Dfo.Server.Application` | **领域编排核心**：玩法执行器、发件箱、命令总线、显式工作单元、消息分发、领域与规则服务 | 仅引用 `Abstractions`、`Data`；**严禁引用 `Protocol`/`Infrastructure`/`Persistence`/`Networking`** |
 | `Dfo.Server.Infrastructure` | PVF 内容源实现、频道脚本解析、启动配置快照 | 引用 `Dfo.Pvf`、`Abstractions`、`Data`；**不引用 `Persistence`** |
-| `Dfo.Server.Persistence` | SQLite 仓储/存储、`Schema/` 唯一建表归属、`Database/` 事务参与者；执行器上的账本批提交、属主读缓存与常驻行及其接入条件见[执行器数据库路径规范](executor-persistence.md) | 仅经 `Abstractions` 消费应用契约；**不引用 `Infrastructure` 与 `Dfo.Pvf`** |
+| `Dfo.Server.Persistence` | 角色库 SQLite 仓储/存储、`Schema/` 唯一建表归属、`Database/` 事务参与者；执行器上的账本批提交、属主读缓存与常驻行及其接入条件见[执行器数据库路径规范](executor-persistence.md) | 仅经 `Abstractions` 消费应用契约；**不引用 `Infrastructure` 与 `Dfo.Pvf`** |
 | `Dfo.Server.Networking` | TouchSocket 传输、帧适配、发送队列、注册表（不含任何单协议知识） | 仅引用 `Abstractions`、`Data`；**不引用 `Application`/`Protocol`** |
 | `Dfo.Server.Protocol` | 协议纵向切片（消息、codec、decoder、encoder、薄 handler、协议 CMD 及注册） | 单向引用 `Abstractions`、`Application`、`Data`、`Networking` |
+| `Dfo.Server.Telemetry` | 客户端遥测采集、后台解析与小时汇总。独立 SQLite 库由 `TelemetryDatabaseSchema` 定义，入口见[遥测分流](networking-and-protocol-slices.md#game-遥测分流) | 仅引用 `Abstractions`、`Data` |
 | `Dfo.Server.HttpApi` | Kestrel、中间件、gate 接口（`/api/gate/v1/*`）、token 认证与限流 | 仅引用 `Abstractions`、`Application`、`Data` |
 | `Dfo.Server.GmWeb` | GM 与玩家自助 HTTP 模块（`/api/gm/v1/*`、`/api/player/v1/*`、`/gm` 静态资源） | 与 `HttpApi` 共享宿主容器 |
 | `Dfo.Server.GameServer` | 游戏组件：装配网络/协议模块、启动前内容预热、游戏就绪状态 | 组合 `Networking`/`Protocol` |
@@ -129,8 +131,8 @@ updated: 2026-12-18
 这三项是合表的必要条件。生命周期或写入者若来自推断，须注明对应的领域概念和能推翻推断的条件，不能单凭推断决定合表或否决合表。
 
 - **严禁判别列复用语义**：禁止用单个类型列决定同一载荷列代表两种不同业务含义（如历史 `character_item_values` 已拆为 `character_item_cooldowns` 与 `character_item_effects`）。
-- **唯一建表与离线迁移（`DatabaseSchemaMigration`）**：
-  - 唯一表结构声明位于 `Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs`，当前 **`Version = 108`**（写入 SQLite `PRAGMA user_version`）。
+- **角色库建表与离线迁移（`DatabaseSchemaMigration`）**
+  - [`CharacterDatabaseSchema`](../../Server/src/Dfo.Server.Persistence/Schema/CharacterDatabaseSchema.cs) 统一声明角色库表结构，`Version` 是目标版本，写入 SQLite `PRAGMA user_version`。[`Migrator.Steps`](../../Tool/DbMigrate/Migrator.cs) 按**升级前**的版本号查找步骤，执行成功后将版本号加一。
   - 服务端启动只接受空库（全量建表）或等于当前 `Version` 的库；**旧库一律拒绝启动**，服务端不执行运行时自动补列或迁移。
   - 修改 `CharacterDatabaseSchema` 必须在**同一改动**中完成三件事：① `Version` +1；② 在 `Tool/DbMigrate` 新增迁移步骤并登记到 `Migrator.Steps`；③ 补齐 `Tool/DbMigrate.Tests`（`SchemaVersionTests` 强制校验“从旧库迁移的结果”与“服务端新建库”结构完全一致）。
   - 运维升级顺序：停服 → 运行 `DbMigrate <db路径>`（自动 `VACUUM INTO` 备份后升级）→ 启动新版服务端。

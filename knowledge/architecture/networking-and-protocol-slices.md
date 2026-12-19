@@ -13,6 +13,7 @@ protocols:
   - 0x0010
   - 0x0084
   - 0x00AB
+  - 0x0252
   - NOTI-0x0001
   - NOTI-0x0002
 code_roots:
@@ -20,6 +21,7 @@ code_roots:
   - Server/src/Dfo.Server.Networking/Framing
   - Server/src/Dfo.Server.Networking/Runtime
   - Server/src/Dfo.Server.Protocol
+  - Server/src/Dfo.Server.Telemetry
   - Server/src/Dfo.Server.Data
 evidence:
   - eacd6d279731:Docs/NetworkingFrameProtocol.md
@@ -27,7 +29,7 @@ evidence:
   - Docs/ProtocolScaffoldDissonances.md
   - eacd6d279731:Document/ProtocolCommands.md
   - eacd6d279731:Document/Architecture.md
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 # 传输帧、协议切片与失谐边界规范
@@ -56,6 +58,18 @@ updated: 2026-12-13
   - **解码异常**：Game 解码异常会在 `NetworkPlugins` 记录后重抛，Channel 直接向上传播。
   - 未注册的线级键记录 Warning（搜索 `Unhandled Channel frame` 或 `Unhandled Game frame`）后返回空消息；连接关闭时未收完的半帧记为 truncated frame，不投递业务层。
 
+### Game 遥测分流
+
+新增上报时，先确认是否需要向客户端应答，以及是否需要进入遥测库。
+
+| 场景 | 登记与交付 |
+|---|---|
+| 单向采集，无需应答 | 在 [`TelemetryModule.RegisterDefaultRoutes`](../../Server/src/Dfo.Server.Telemetry/TelemetryModule.cs) 登记线级键。`NetworkPlugins` 在 Game 解码前调用 `IGameTelemetryIngress.TryAccept`，命中后由独立队列交给后台解析和存储，不进入玩法执行器。关闭采集时，已登记的键仍由该入口消费。 |
+| 需要应答且要采集 | 保留协议解码器、薄 handler 和 CMD。以 [`0x0252`](../../protocol/game/client-to-server/0x0252.md) 为例，[`GameSecurityStatusCommandHandler`](../../Server/src/Dfo.Server.Protocol/Game/MapEntryReports/GameSecurityStatusCommand.cs) 调用 `ITelemetryCollector.TryRecord` 采集，再通过命令发件箱登记应答。 |
+| 只记日志，无需应答 | 由协议切片解码后走 `RegisterTelemetryMessageHandler`，handler 仅注入日志，不发 CMD。参见 `HiddenCharacterInfoHandler`、`SecretShopWindowHandler`。 |
+
+同一个 `(Selector, Type)` 只能登记在独立遥测路由或 Game 解码器中的一处。[`GameMessageDecoderRegistry`](../../Server/src/Dfo.Server.Networking/Runtime/ClientMessageDecoderRegistries.cs) 在启动时拒绝重叠登记。对应守护见 `ClientMessageDecoderRegistryTests` 和 `TelemetryWireIsolationTests`。
+
 ## 三、协议纵向切片规范（`Dfo.Server.Protocol`）
 
 一个协议对应 `Dfo.Server.Protocol/<Endpoint>/<Protocol>/` 下一个独立目录，最多包含六类制品：
@@ -67,7 +81,7 @@ updated: 2026-12-13
 | 入站解包器 | `*MessageDecoder.cs` | 纯出站协议可省 |
 | 出站编码器 | `*ResponseEncoder.cs` / `*NoticeEncoder.cs` | 纯入站遥测可省；通过 `OnePayload(message, ...)` 读取消息类型 |
 | 薄消息 handler | `*Handler.cs` | 在执行器外仅原样传入消息与精确 `NetworkDispatchContext` 调用一次 `ICommandBus.SendAsync`；登记过的执行器外车道先尝试，车道不接手时再发 CMD |
-| 协议 CMD + Handler | `<Verb>Command.cs` | 实现 `IProtocolCommand<TResult>` 与 `ICommandHandler<TCommand,TResult>`；仅纯遥测无 CMD |
+| 协议 CMD + Handler | `<Verb>Command.cs` | 实现 `IProtocolCommand<TResult>` 与 `ICommandHandler<TCommand,TResult>`；仅记录日志的上报切片可省 CMD |
 
 ### 切片硬约束
 
@@ -77,7 +91,7 @@ updated: 2026-12-13
 4. **双向闭合与 Opcode 守护**：
    - `AddGameCmdMessageDecoder<T>(ClientMessageType.X)` 由目录成员推出线级 opcode（多 opcode 解到同成员用 `AddGameCmdFamilyDecoder`）；
    - `AddProtocolCommandHandler` 与 `RegisterProtocolMessageHandler` 精确配对绑定；启动时检查**所有已注册解码器可产出的成员都必须有对应 handler**（缺失即启动失败）；
-   - 纯遥测走 `RegisterTelemetryMessageHandler`，构造器仅允许注入日志；
+   - 遥测上报按[入口分流规则](#game-遥测分流)登记，需应答的消息保留完整的命令绑定；
    - 协议 handler 构造器只允许注入 `ICommandBus`、日志与继承 `IOffExecutorLane` 的具名车道接口（如 `ITownStepLane`）。每条车道都是单执行器的例外，须在[运行时规范](runtime-and-clock.md#执行器外车道)登记它触碰的状态与保持的顺序；
    - `OpcodeArchitectureTests` 校验解码键并扫描源码拒绝 `OnePayload` 首参写魔法数字。
 5. **扇出变长字段上限证明**：凡客户端可控且会向其他连接扇出的变长字段，必须在解码或领域规则中证明存在长度上限与编码字节上限，防止挤爆第三方连接的 1 MiB 发送队列导致误断线。

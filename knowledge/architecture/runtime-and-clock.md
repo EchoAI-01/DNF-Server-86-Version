@@ -11,6 +11,7 @@ protocols:
 code_roots:
   - Server/src/Dfo.Server.Host
   - Server/src/Dfo.Server.GameServer
+  - Server/src/Dfo.Server.Telemetry
   - Server/src/Dfo.Server.Application/Execution
   - Server/src/Dfo.Server.Application/Commands
   - Server/src/Dfo.Server.Application/Transactions
@@ -42,16 +43,16 @@ evidence:
   - eacd6d279731:Document/DailyRefillSettings.md
   - eacd6d279731:Document/InitializationSettings.md
   - Document/login-session-lifecycle.md
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # 宿主运行时、执行器、时钟与周期规范
 
-规范 `Dfo.Server.Host` 的单进程组件装配、启动与频道目录、`GameplayExecutor` 串行执行与显式工作单元、领域事件与通知投影、统一时间与 06:00 游戏日切、每日补给/初始化配置及登录会话生命周期。
+规范 `Dfo.Server.Host` 的单进程组件装配、启动与频道目录、`GameplayExecutor` 串行执行与显式工作单元、领域事件与通知投影、统一时间与可配置的游戏日切、每日补给/初始化配置及登录会话生命周期。
 
 ## 一、单进程组件组合与启动生命周期
 
-`Dfo.Server.Host` 是唯一可执行程序与组合根，一次构建 Generic Host（无第二个 `IServiceProvider`、无内部 RPC），共享同一套 `Application` + `Infrastructure` + `Persistence` 服务图：
+`Dfo.Server.Host` 是唯一可执行程序与组合根，一次构建 Generic Host（无第二个 `IServiceProvider`、无内部 RPC），共享同一套 `Application` + `Infrastructure` + `Persistence` + `Telemetry` 服务图：
 
 ```text
 Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录无关）
@@ -194,9 +195,10 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 ## 四、统一时间、每日重置与调度原则
 
 - **时间来源**：全仓严禁直接读系统墙钟做业务判断，统一注入 `TimeProvider`。
-- **唯一游戏日切（`Game:DailyResetTime`）**：默认 **`06:00:00`**，业务时区固定为北京时间 **UTC+8**（唯一定义于 `IDailyResetRuleService.BusinessOffset`），范围 `[00:00:00, 24:00:00)`，启动快照读取。所有每日业务统一按此日切，**无零点换日例外**：
+- **游戏日切（`Game:DailyResetTime`）**。启动时读取配置，默认 **`06:00:00`**，范围 `[00:00:00, 24:00:00)`。按游戏日结算的业务统一使用 `IDailyResetRuleService`，时区固定为北京时间 **UTC+8**（`BusinessOffset`）。
   - 时间戳计数（契约、权益、消耗品等）：调用 `IDailyResetRuleService.PeriodStart` / `IsCurrentPeriod`，`character_daily_counters.last_consumed_at` 存 UTC Unix 毫秒；无行、跨周期或未来时间视为 0 且读时不写库，写时带先前值/时间戳防并发覆盖。
-  - 日期键账本（镜像、异界、两塔、每日补给、NPC 每日限购等）：统一用 `IDailyResetRuleService.PeriodDay(now)` 取游戏日（06:00 前仍属前一天）。
+  - 日期键账本（镜像、异界、两塔、每日补给、NPC 每日限购等）：统一用 `IDailyResetRuleService.PeriodDay(now)` 取游戏日（配置的重置时刻之前仍属前一天）。
+- **公会独立账期**。签到名单、同盟赠礼、红包和贡献计数有各自的结算边界，详见[公会账期](../domains/guild-social/README.md#公会账期)。修改游戏日切配置不会改变这些账期。
 - **定时调度与“非权威时钟”铁律**：本仓后台定时任务位于 `Server/src/Dfo.Server.Application/Scheduling/`（`ScheduledTaskHostedService` 合并 hosted tick 并以 typed Internal CMD 入队；旧文档 `eacd6d279731:Docs/ClockService.md` 中的 `ClockService` 属于参照服 `ServerS4A21`，本仓无此类型）。但其核心设计原则在全仓严格生效：
   1. 定时任务只做在线提醒、巡检或短时会话推进，**绝不作为奖励、次数、货币、期限或每日重置的唯一真源**；
   2. 任何接入定时器的功能必须满足：**即使时钟一次都没响，玩家登录、进本、使用或查询时通过持久化时间戳/期号惰性结算仍完全正确**；
@@ -231,7 +233,7 @@ Dfo.Server.Host（Content Root = 可执行程序目录，与 shell 工作目录�
 | `Dispatching/` | `MessageHandlerRegistry`、`NetworkMessageDispatcher`、`NetworkConnectionLifecycleDispatcher` | 维护入站协议到 `ProtocolCommand` / `Telemetry` 的路由注册与启动校验，并将网络帧和连接生命周期事件派发至执行器。 |
 | `HttpOperations/` | `HttpOperationCommand`、`HttpRouteReply`、`FailedHttpInputCommand`、`HttpOperationWork` | HTTP/GM 路由接入 `GameplayExecutor` 的统一命令基座，保证所有 HTTP 业务操作（含入参解析失败）均以单条内部 CMD 走统一工作单元。 |
 | `Activities/` | `CharacterActivityStore`、`ActivityAdmissionTable`、`CharacterActivityReading`、`PartyAdmissionDomainService` | 维护在线角色/精确会话的活动占用位（副本、塔、决斗、个人商店、副职业摊位等），提供事务暂存（`Staged`）与即时（`Immediate`）写入及组队/玩法互斥冲突裁决。 |
-| `Configuration/` | `DailyResetRuleService` | 实现 `Game:DailyResetTime`（UTC+8，默认 `06:00:00`）的唯一游戏日切、周期起点与 `PeriodDay` 计算。 |
+| `Configuration/` | `DailyResetRuleService` | 实现 `Game:DailyResetTime`（UTC+8，默认 `06:00:00`）的游戏日切、周期起点与 `PeriodDay` 计算。 |
 | `UsageQuotas/` | `UsageQuotaDomainService`、`UsageQuotaSnapshotDomainService` | 全服唯一配额变更权威，订阅各玩法配额事件落库角色/账号周期计数并提供统一快照读取（资格、上限与周期解释由各业务域保留）。 |
 | `Benefits/` | `GameplayBenefitRegistry`、`GameplayBenefitsQuery<TContext>` | 按作用域（`GameplayBenefitScope`）与修订号管理多来源玩法增益声明，供各业务按上下文即时查询组合快照。 |
 | `GameplayParameters/` | `GameplayParametersDomainService`、`GameplayParameterRuleService`、`DropDrawMultiplierDomainService` | 直读式实时玩法参数聚合层（不存派生状态），动态汇总无限疲劳豁免与全局掉率倍率。 |
