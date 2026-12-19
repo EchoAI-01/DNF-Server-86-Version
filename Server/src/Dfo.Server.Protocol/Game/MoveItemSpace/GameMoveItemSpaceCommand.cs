@@ -69,7 +69,8 @@ public sealed partial class GameMoveItemSpaceCommandHandler(
         var changesMedal = result?.Status is ItemMoveStatus.Moved or ItemMoveStatus.MirrorRemoved
             && (response.SourceSlot == A21InventoryLayout.WornGuildMedal || response.DestinationSlot == A21InventoryLayout.WornGuildMedal);
         List<IGameServerMessage> frames = [response];
-        if (result is not null && (IsCargo(response.SourceSlot) || IsCargo(response.DestinationSlot)))
+        if (result is not null && (IsCargo(response.SourceSlot) || IsCargo(response.DestinationSlot)
+            || IsSharedMaterial(response.SourceSlot) || IsSharedMaterial(response.DestinationSlot)))
         {
             try
             {
@@ -127,8 +128,13 @@ public sealed partial class GameMoveItemSpaceCommandHandler(
         return result?.Status is ItemMoveStatus.Moved or ItemMoveStatus.Unchanged or ItemMoveStatus.MirrorRemoved;
     }
 
+    private static readonly GameSlot SharedMaterialAutoDestination = new(InventoryContainerType.Main, 0);
+
     private static bool IsCargo(GameSlot slot) =>
         slot.Space is InventoryContainerType.PersonalCargo or InventoryContainerType.AccountCargo;
+
+    private static bool IsSharedMaterial(GameSlot slot) =>
+        slot.Space == InventoryContainerType.Main && slot.Index is >= 354 and <= 364;
 
     private async ValueTask AppendCargoStateAsync(NetworkDispatchContext context, MoveItemSpaceResponse response,
         List<IGameServerMessage> frames, CancellationToken cancellationToken)
@@ -193,10 +199,44 @@ public sealed partial class GameMoveItemSpaceCommandHandler(
         MoveItemSpaceRequest message,
         CancellationToken cancellationToken)
     {
-        var source = A21InventoryLayout.ToBusinessSlot(message.SourceSlot);
-        var destination = A21InventoryLayout.ToBusinessSlot(message.DestinationSlot);
-        var responseSource = A21InventoryLayout.ToGameSlot(source);
-        var responseDestination = A21InventoryLayout.ToGameSlot(destination);
+        var autoSharedDestination = message.DestinationSlot == SharedMaterialAutoDestination;
+        BusinessSlot source;
+        BusinessSlot destination;
+        GameSlot responseSource;
+        GameSlot responseDestination;
+        try
+        {
+            source = A21InventoryLayout.ToBusinessSlot(message.SourceSlot);
+            responseSource = A21InventoryLayout.ToGameSlot(source);
+            if (autoSharedDestination)
+            {
+                // A21 crystal/soul warehouse drop (0x0127C5E1 / 0x009EDC7C) passes dstList=0x24, dstSlot=0;
+                // GetInvenByListType(0x24) resolves to Main (list 0), so Main/0 arrives on the wire.
+                destination = default;
+                responseDestination = message.DestinationSlot;
+            }
+            else
+            {
+                destination = A21InventoryLayout.ToBusinessSlot(message.DestinationSlot);
+                responseDestination = A21InventoryLayout.ToGameSlot(destination);
+            }
+        }
+        catch (InventorySlotMappingException)
+        {
+            logger.LogWarning(
+                "Move item space {ConnectionId}: rejected unmapped slot from list {FromList} slot {From} (iv={SourceInstanceValue}) "
+                    + "to list {ToList} slot {To} (iv={DestinationInstanceValue}) count={Count}",
+                context.Connection.ConnectionId,
+                (byte)message.SourceSlot.Space,
+                message.SourceSlot.Index,
+                message.SourceInstanceValue,
+                (byte)message.DestinationSlot.Space,
+                message.DestinationSlot.Index,
+                message.DestinationInstanceValue,
+                message.MoveCount);
+            return (MoveItemSpaceResponse.Failure(
+                message.SourceSlot, message.DestinationSlot, MoveItemSpaceResponse.NotMovable), null);
+        }
         if (!selectedSessions.TryGetInWorld(context.Connection.ConnectionId, out var session))
         {
             logger.LogWarning(
@@ -213,7 +253,11 @@ public sealed partial class GameMoveItemSpaceCommandHandler(
                 message.MoveCount,
                 destination,
                 message.SourceInstanceValue,
-                message.DestinationInstanceValue) { Session = session }, token),
+                message.DestinationInstanceValue)
+            {
+                Session = session,
+                AutoSelectSharedMaterialDestination = autoSharedDestination,
+            }, token),
             cancellationToken).ConfigureAwait(false);
 
         if (result.Status is ItemMoveStatus.Moved or ItemMoveStatus.Unchanged or ItemMoveStatus.MirrorRemoved)

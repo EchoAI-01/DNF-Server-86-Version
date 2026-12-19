@@ -127,6 +127,13 @@ public sealed record InventoryMoveRequest(
     int DestinationInstanceValue = 0)
 {
     public SelectedSessionIdentity? Session { get; init; }
+
+    /// <summary>
+    /// When true, ignores <see cref="DestinationSlot"/> and resolves the target to the moving item's
+    /// fixed <see cref="BusinessInventorySpace.SharedMaterial"/> slot inside the transaction.
+    /// Used for A21's crystal/soul warehouse drag protocol where the client nominates <c>Main/0</c>.
+    /// </summary>
+    public bool AutoSelectSharedMaterialDestination { get; init; }
 }
 
 /// <summary>Move one item between business inventory positions in the caller's transaction.</summary>
