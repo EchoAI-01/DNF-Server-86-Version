@@ -71,6 +71,7 @@ dotnet test Server/86JP.Server.slnx
 | [`Tool/`](Tool/) | PVF 探查与修补、数据库迁移、发布打包等工具 |
 | [`protocol/`](protocol/README.md) | 客户端协议的逆向结论与证据 |
 | [`knowledge/`](knowledge/INDEX.md) | 业务规则与架构规范 |
+| [`CodeWiki/`](CodeWiki/README.md) | 源码项目地图与请求路径导航 |
 
 ## 开源协议
 
