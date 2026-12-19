@@ -65,3 +65,41 @@ it('切换读取目标后旧请求失败不弹通知，当前失败只弹一次'
   expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
   expect(expired).not.toHaveBeenCalled(); expect(denied).not.toHaveBeenCalled();
 });
+
+it('未指定编号时相同错误重复触发仅保留一条且可关闭，不同物品或原因不会合并', async () => {
+  const sameItem = '物品 10147358 不属于支持的永久普通装备或堆叠物。';
+  const otherItem = '物品 10147359 不属于支持的永久普通装备或堆叠物。';
+  const otherReason = '物品 10147358 为成就称号，需通过称号簿成就解锁，不支持邮件发放。';
+  function Trigger() {
+    const noti = useNotiBar();
+    return <div>
+      <button onClick={() => noti.failure(new Error(sameItem))}>同物品错误</button>
+      <button onClick={() => noti.failure(new Error(otherItem))}>另一物品错误</button>
+      <button onClick={() => noti.failure(new Error(otherReason))}>同物品另一原因</button>
+      <button onClick={() => noti.warning(sameItem)}>同文案警告</button>
+    </div>;
+  }
+  render(<Host><Trigger /></Host>);
+  fireEvent.click(screen.getByText('同物品错误'));
+  await screen.findByText(sameItem);
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
+  fireEvent.click(screen.getByText('同物品错误'));
+  fireEvent.click(screen.getByText('同物品错误'));
+  await waitFor(() => expect(screen.getAllByText(sameItem)).toHaveLength(1));
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(document.querySelectorAll('.gm-notibar')).toHaveLength(0));
+  fireEvent.click(screen.getByText('同物品错误'));
+  await screen.findByText(sameItem);
+  fireEvent.click(screen.getByText('同文案警告'));
+  await waitFor(() => expect(screen.getAllByText(sameItem)).toHaveLength(2));
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(2);
+  fireEvent.click(screen.getByText('另一物品错误'));
+  await screen.findByText(otherItem);
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(3);
+  fireEvent.click(screen.getByText('同物品另一原因'));
+  await screen.findByText(otherReason);
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(3);
+  expect(screen.getByText(otherItem)).toBeTruthy();
+  expect(screen.getByText(otherReason)).toBeTruthy();
+});

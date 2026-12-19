@@ -55,6 +55,8 @@ internal static class PermanentOrdinaryItemRules
         return item.ItemId == definition.Entry.ItemId && item.Supported && !item.ExpandsWhenGranted && item.DefaultPeriodDays == 0
             && item.AbsoluteExpiration == 0 && item.PremiumType == 0 && p.ItemKind is not (0 or 5 or 6 or 7 or 8)
             && item.Placement.ItemKind == p.ItemKind && item.Placement.WorldClass == p.WorldClass
+            && item.Placement.Lifetime == p.Lifetime
+            && p.Lifetime.Days == 0 && p.Lifetime.AbsoluteExpiration == 0
             && item.Placement.Destination.Space != BusinessInventorySpace.VirtualResource
             && p.Destination.Space != BusinessInventorySpace.VirtualResource
             && p.WorldClass is ItemWorldClass.Equipment or ItemWorldClass.Interchangeable;

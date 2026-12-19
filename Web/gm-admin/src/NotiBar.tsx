@@ -18,11 +18,16 @@ export function failureMessage(failure: unknown): string {
   return '操作未完成，请稍后重试。';
 }
 
+// Identical unkeyed notices update in place instead of stacking, while distinct items or reasons keep separate keys.
+function defaultKey(type: Level, title: string, description?: string) {
+  return `noti:${JSON.stringify([type, title, description ?? ''])}`;
+}
+
 export function useNotiBar() {
   const { notification } = App.useApp();
   return useMemo(() => {
     function show(type: Level, title: string, options: NotiOptions = {}) {
-      notification.open({ type, title, description: options.description, key: options.key,
+      notification.open({ type, title, description: options.description, key: options.key ?? defaultKey(type, title, options.description),
         className: 'gm-notibar', placement: 'topRight',
         duration: options.persistent ? 0 : type === 'success' || type === 'info' ? 3 : 8,
         role: type === 'error' || type === 'warning' ? 'alert' : 'status',
