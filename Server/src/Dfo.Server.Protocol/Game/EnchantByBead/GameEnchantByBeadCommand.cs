@@ -31,19 +31,25 @@ public sealed class GameEnchantByBeadCommandHandler(
         var session = sessions.FindByConnection(command.Dispatch.Connection.ConnectionId);
         if (session is null || requestContext is CommandRequestContext.ProtocolEffectRejected)
         {
+            logger.LogInformation("ENCHANT_BY_BEAD refused connection={Connection} bead={BeadList}:{BeadSlot} target={TargetList}:{TargetSlot} reason={Reason}",
+                command.Dispatch.Connection.ConnectionId, request.BeadList, request.BeadSlot, request.TargetList, request.TargetSlot, EquipmentEnchantRejection.NoSession);
             await Reject(command.Dispatch, ct).ConfigureAwait(false);
             return new(EquipmentEnchantRejection.NoSession);
         }
         if (request.BeadList != InventoryContainerType.Main || request.BeadSlot < 0)
         {
+            logger.LogInformation("ENCHANT_BY_BEAD refused character={Character} bead={BeadList}:{BeadSlot} target={TargetList}:{TargetSlot} reason={Reason}",
+                session.CharacterId.Value, request.BeadList, request.BeadSlot, request.TargetList, request.TargetSlot, "InvalidBeadAddress");
             await Reject(command.Dispatch, ct, 0x11).ConfigureAwait(false);
             return new(EquipmentEnchantRejection.InvalidRequest);
         }
-        if (request.TargetList is not (InventoryContainerType.Main or InventoryContainerType.Equipment)
+        if (request.TargetList is not (InventoryContainerType.Main or InventoryContainerType.Equipment or InventoryContainerType.Pet)
             || request.TargetSlot < 0
             || !onlineUsers.TryGetByConnection(command.Dispatch.Connection.ConnectionId, out var online)
             || online is null)
         {
+            logger.LogInformation("ENCHANT_BY_BEAD refused character={Character} bead={BeadList}:{BeadSlot} target={TargetList}:{TargetSlot} reason={Reason}",
+                session.CharacterId.Value, request.BeadList, request.BeadSlot, request.TargetList, request.TargetSlot, "InvalidTargetAddress");
             await Reject(command.Dispatch, ct).ConfigureAwait(false);
             return new(EquipmentEnchantRejection.InvalidRequest);
         }
@@ -57,6 +63,8 @@ public sealed class GameEnchantByBeadCommandHandler(
         }
         catch (InventorySlotMappingException)
         {
+            logger.LogInformation("ENCHANT_BY_BEAD refused character={Character} bead={BeadList}:{BeadSlot} target={TargetList}:{TargetSlot} reason={Reason}",
+                session.CharacterId.Value, request.BeadList, request.BeadSlot, request.TargetList, request.TargetSlot, "InvalidSlotMapping");
             await Reject(command.Dispatch, ct, 0x13).ConfigureAwait(false);
             return new(EquipmentEnchantRejection.InvalidRequest);
         }

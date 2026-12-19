@@ -10,7 +10,7 @@ public interface IEquipmentEffectPlanRuleService
         IEquipmentReinforcementRule rule, MaterialCost? material, MaterialCost? protection,
         EquipmentReinforcementFailureContext failure, bool succeeded, CancellationToken ct, int? carriedGoldCost = null);
     ValueTask<EquipmentEffectPlan<int?>> EnchantAsync(ItemReference target, BusinessSlot source,
-        ItemSnapshot bead, CancellationToken ct);
+        ItemSnapshot bead, Func<int, int> draw, CancellationToken ct, bool isPetTarget = false);
     ValueTask<EquipmentEffectPlan<EquipmentOutworldDecision>> OutworldAsync(ItemReference target,
         EquipmentOutworldAction action, BusinessSlot source, int materialId, byte selectedOption, int seed, CancellationToken ct);
     ValueTask<EquipmentEffectPlan<EquipmentMagicSealRuleDecision>> MagicSealAsync(ItemReference target,

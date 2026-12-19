@@ -64,7 +64,7 @@ public interface IEquipmentReinforcementRule
 
 public interface IEquipmentEnchantRuleService
 {
-    ValueTask<EquipmentEnchantDecision?> ResolveAsync(ItemSnapshot bead, int equipmentItemId, CancellationToken ct);
+    ValueTask<EquipmentEnchantDecision?> ResolveAsync(ItemSnapshot bead, int equipmentItemId, Func<int, int> draw, CancellationToken ct);
     ValueTask<bool> AcceptsExpertCardAsync(ItemSnapshot card, int equipmentItemId, CancellationToken ct);
     ValueTask<bool> CanProduceExpertBeadAsync(ItemSnapshot card, int beadItemId, CancellationToken ct);
 }

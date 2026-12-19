@@ -86,6 +86,16 @@ internal sealed class PetInstance(ItemReference reference, CreatureInstanceConte
         return after;
     }
 
+    public async ValueTask<ItemReference?> SetEnchantmentAsync(int cardId, byte? upgradeCount, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(cardId);
+        context.EnsureActive();
+        var before = await ReadAsync(ct).ConfigureAwait(false);
+        var location = await context.LocateAsync(reference, ct).ConfigureAwait(false);
+        if (location is null || !context.IsLive(location, before)) return null;
+        return await context.StageEnchantmentAsync(reference, cardId, upgradeCount, ct).ConfigureAwait(false);
+    }
+
     public async ValueTask<CreatureTransformationReceipt?> EvolveAsync(CancellationToken ct)
     {
         var before = await ReadAsync(ct).ConfigureAwait(false);

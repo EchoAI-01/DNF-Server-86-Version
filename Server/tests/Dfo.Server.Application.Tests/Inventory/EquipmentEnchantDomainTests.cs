@@ -1,5 +1,6 @@
 using Dfo.Server.Application.Tests.Support;
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.Creatures;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Application.Inventory;
@@ -16,6 +17,8 @@ public sealed class EquipmentEnchantDomainTests
 {
     private static readonly BusinessSlot Carried = new(BusinessInventorySpace.CarriedEquipment, 0);
     private static readonly BusinessSlot Worn = new(BusinessInventorySpace.WornEquipment, 0);
+    private static readonly BusinessSlot PetBag = new(BusinessInventorySpace.CreatureInventory, 0);
+    private static readonly BusinessSlot WornPet = new(BusinessInventorySpace.WornCreature, 0);
     private static readonly BusinessSlot Bead = new(BusinessInventorySpace.Material, 0);
 
     [Theory]
@@ -88,17 +91,100 @@ public sealed class EquipmentEnchantDomainTests
         });
     }
 
-    [Fact]
-    public async Task Pet_target_is_rejected_without_spending()
+    [Theory]
+    [InlineData(0, 3701)]
+    [InlineData(1, 3701)]
+    [InlineData(2, 3702)]
+    public async Task Random_pool_bead_draws_from_weighted_candidates_and_consumes_one_bead(int roll, int expectedCard)
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            using var shop = Fixture(roll: roll);
+            var original = Piece();
+            await shop.SeedCore(9, original);
+            await shop.Seed(121, 1002, 2, 3);
+
+            var result = await Enchant(shop, Carried);
+
+            Assert.Equal(EquipmentEnchantRejection.None, result.Rejection);
+            Assert.Equal(expectedCard, result.Receipt!.CardItemId);
+            Assert.Equal(original with { EnchantCardId = expectedCard }, await Read(shop, Carried));
+            Assert.Equal(1, shop.Count(1002));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pet_target_in_pet_bag_or_worn_slot_commits_card_and_preserves_uid_and_creature_detail(bool worn)
     {
         await TestGameplay.RunAsync(async () =>
         {
             using var shop = Fixture();
+            RegisterPetContainer(shop);
+            var original = StackableItemCore.Create(5, 63000, 1);
+            await shop.SeedCore(worn ? 25 : 0, original,
+                worn ? InventoryContainerType.Equipment : InventoryContainerType.Pet);
+            await shop.Seed(121, 1003, 2, 3);
+            var listType = worn ? 3 : 7;
+            var slotIndex = worn ? 25 : 0;
+            var uid = shop.Scalar($"SELECT core_uid FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type={listType} AND slot_index={slotIndex}");
+
+            var target = worn ? WornPet : PetBag;
+            var result = await Enchant(shop, target);
+
+            Assert.Equal(EquipmentEnchantRejection.None, result.Rejection);
+            Assert.Equal(3800, result.Receipt!.CardItemId);
+            Assert.Equal(original with { EnchantCardId = 3800 }, await Read(shop, target));
+            Assert.Equal(1, shop.Count(1003));
+            Assert.Equal(uid, shop.Scalar($"SELECT core_uid FROM item_slots WHERE owner_scope='character' AND owner_id=1 AND list_type={listType} AND slot_index={slotIndex}"));
+            Assert.Equal(100, shop.Scalar($"SELECT creature_field04 FROM items WHERE item_uid={uid}"));
+
+            shop.Services.GetRequiredService<ICharacterContainerDomainService>().Clear(shop.Session.CharacterId);
+            shop.Select(1);
+            RegisterPetContainer(shop);
+            Assert.Equal(original with { EnchantCardId = 3800 }, await Read(shop, target));
+        });
+    }
+
+    [Fact]
+    public async Task Pet_egg_wrong_slot_and_incompatible_bead_are_rejected_without_spending()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            using var shop = Fixture();
+            RegisterPetContainer(shop);
+            await shop.SeedCore(0, StackableItemCore.Create(5, 63006, 1), InventoryContainerType.Pet); // egg
+            await shop.SeedCore(1, StackableItemCore.Create(5, 63000, 1), InventoryContainerType.Pet); // hatched pet
             await shop.SeedCore(9, Piece());
-            await shop.Seed(121, 1000, 2, 3);
-            var result = await Enchant(shop, new(BusinessInventorySpace.WornCreature, 0));
-            Assert.Equal(EquipmentEnchantRejection.InvalidRequest, result.Rejection);
+            await shop.Seed(121, 1003, 3, 3); // pet bead
+
+            Assert.Equal(EquipmentEnchantRejection.ItemUnavailable, (await Enchant(shop, PetBag)).Rejection);
+            Assert.Equal(EquipmentEnchantRejection.UnsupportedContent, (await Enchant(shop, Carried)).Rejection);
+            Assert.Equal(EquipmentEnchantRejection.InvalidRequest, (await Enchant(shop, new(BusinessInventorySpace.CreatureEquipment, 0))).Rejection);
+            Assert.Equal(3, shop.Count(1003));
+
+            await shop.Seed(121, 1000, 2, 3); // equipment bead on hatched pet
+            Assert.Equal(EquipmentEnchantRejection.UnsupportedContent, (await Enchant(shop, new(BusinessInventorySpace.CreatureInventory, 1))).Rejection);
             Assert.Equal(2, shop.Count(1000));
+        });
+    }
+
+    [Fact]
+    public async Task Failed_pet_commit_rolls_back_bead_debit()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            using var shop = Fixture();
+            RegisterPetContainer(shop);
+            var original = StackableItemCore.Create(5, 63000, 1);
+            await shop.SeedCore(0, original, InventoryContainerType.Pet);
+            await shop.Seed(121, 1003, 2, 3);
+            shop.Sql("CREATE TRIGGER refuse_pet_enchant BEFORE UPDATE ON items "
+                + "WHEN NEW.item_core <> OLD.item_core BEGIN SELECT RAISE(ABORT,'forced pet enchant failure'); END;");
+            await Assert.ThrowsAsync<SqliteException>(() => Enchant(shop, PetBag).AsTask());
+            Assert.Equal(original, await Read(shop, PetBag));
+            Assert.Equal(2, shop.Count(1003));
         });
     }
 
@@ -177,11 +263,23 @@ public sealed class EquipmentEnchantDomainTests
         });
     }
 
-    private static ShopFixture Fixture() => new(services =>
+    private static ShopFixture Fixture(int roll = 0) => new(services =>
     {
         services.AddSingleton<IEquipmentEnchantContentSource>(new Content());
+        services.AddSingleton<IEquipmentEnchantRollSource>(new FixedRoll(roll));
+        services.AddSingleton<IItemPlacementDefinitionSource>(new Placements());
+        services.AddSingleton<ICreatureRuleSource>(new CreatureRules());
         services.AddSingleton<IEquipmentEnchantDomainService, EquipmentEnchantDomainService>();
     });
+
+    private static void RegisterPetContainer(ShopFixture shop) =>
+        TestGameplay.Run(shop.Services, () => shop.Services.GetRequiredService<ICharacterContainerDomainService>().Register(
+            shop.Session.CharacterId,
+            new PersistentItemContainer(ContainerId.ForCharacter(shop.Session.CharacterId, InventoryContainerType.Pet),
+                new(InventoryContainerType.Pet, 0), shop.Services.GetRequiredService<IItemDomainStore>(),
+                shop.Services.GetRequiredService<IDomainTransactionAccessor>(),
+                shop.Services.GetRequiredService<IItemPlacementRuleService>(),
+                shop.Services.GetRequiredService<IItemSlotRuleService>())));
 
     private static InventoryItemCoreState Piece() => StackableItemCore.Create(1, 3000, 1234)
         with { Durability = 45 };
@@ -203,13 +301,45 @@ public sealed class EquipmentEnchantDomainTests
         return result;
     }
 
+    private sealed class FixedRoll(int index) : IEquipmentEnchantRollSource
+    {
+        public int Next(int exclusiveUpperBound) => index;
+    }
+
+    private sealed class Placements : IItemPlacementDefinitionSource
+    {
+        public ValueTask<ItemPlacement?> GetAsync(int id, CancellationToken ct) => ValueTask.FromResult<ItemPlacement?>(id switch
+        {
+            63000 or 63006 => new(5, 1, new(BusinessInventorySpace.CreatureInventory, 0, 139)) { WorldClass = ItemWorldClass.Creature },
+            3000 => new(1, 1, new(BusinessInventorySpace.CarriedEquipment, 0, 55)) { WorldClass = ItemWorldClass.Equipment },
+            _ => new(3, 1000, new(BusinessInventorySpace.Material, 0, 55))
+        });
+    }
+
+    private sealed class CreatureRules : ICreatureRuleSource
+    {
+        public ValueTask<CreatureRule?> GetAsync(int id, CancellationToken ct) => ValueTask.FromResult<CreatureRule?>(id switch
+        {
+            63000 => new(63000, 20, 50, true, [2, 5], [], null, false),
+            63006 => new(63006, 20, 50, true, [2, 5], [], 63000, true),
+            _ => null
+        });
+        public ValueTask<CreatureArtifactExperienceRule?> GetArtifactExperienceAsync(int id, CancellationToken ct) =>
+            ValueTask.FromResult<CreatureArtifactExperienceRule?>(null);
+    }
+
     private sealed class Content : IEquipmentEnchantContentSource
     {
         public ValueTask<EquipmentEnchantDefinition?> ResolveAsync(int beadItemId,
             int equipmentItemId, CancellationToken ct) =>
             ValueTask.FromResult<EquipmentEnchantDefinition?>(
-                beadItemId == 1000 && equipmentItemId == 3000
-                    ? new(beadItemId, 3600) : null);
+                (beadItemId, equipmentItemId) switch
+                {
+                    (1000, 3000) => new(beadItemId, 3600),
+                    (1002, 3000) => new(beadItemId, 3701) { CandidateCardItemIds = [3701, 3701, 3702] },
+                    (1003, 63000) => new(beadItemId, 3800),
+                    _ => null
+                });
 
         public ValueTask<EquipmentEnchantDefinition?> ResolveExpertBeadAsync(int beadItemId, byte upgradeCount,
             int? equipmentItemId, CancellationToken ct) =>

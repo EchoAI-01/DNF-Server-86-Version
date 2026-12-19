@@ -42,6 +42,12 @@ internal static class TestCreatureCollection
             write(state);
             return updated;
         }
+        public async ValueTask<ItemReference> SetEnchantmentAsync(ItemReference reference, int cardId, byte? upgradeCount, CancellationToken ct)
+        {
+            _ = await ReadItemAsync(reference, ct);
+            return await store.GetContainer(reference.BusinessSlot!.Value.Space).UpdateAsync(reference,
+                x => x with { EnchantCardId = cardId, EnchantUpgradeCount = upgradeCount ?? x.EnchantUpgradeCount }, ct);
+        }
         public void ReviveIfEmpty(CharacterId owner, int uid) => throw new NotSupportedException();
     }
 }

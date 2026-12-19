@@ -1,5 +1,6 @@
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.Creatures;
 using Dfo.Server.Abstractions.Effects;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Data.Inventory;
@@ -93,6 +94,44 @@ internal sealed class SetEquipmentEnchantmentEffectHandler(IEquipmentDomainServi
     protected override void ValidateValue(SetEquipmentEnchantmentEffect effect) => ArgumentOutOfRangeException.ThrowIfNegative(effect.CardId);
     protected override async ValueTask<ItemReference?> ChangeAsync(IEquipmentInstance instance, SetEquipmentEnchantmentEffect effect, CancellationToken ct) =>
         await instance.SetEnchantmentAsync(effect.CardId, effect.UpgradeCount, ct).ConfigureAwait(false);
+}
+internal sealed class SetPetEnchantmentEffectHandler(ICreatureInstanceDomainService creatures)
+    : EffectHandler<SetPetEnchantmentEffect>, IInventoryEffectPreviewHandler
+{
+    private async ValueTask<IPetInstance> ResolveAsync(EffectExecutionContext context, SetPetEnchantmentEffect effect, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(effect.CardId);
+        if (effect.Pet.BusinessSlot is null || effect.Pet.ItemUid is not { } uid)
+            throw new InventoryEffectException(InventoryEffectRejection.InvalidTarget);
+        var pet = await creatures.Of(context.CharacterId).FindPetAsync(uid.Value, ct).ConfigureAwait(false)
+            ?? throw new InventoryEffectException(InventoryEffectRejection.InvalidTarget);
+        if ((await pet.ReadAsync(ct).ConfigureAwait(false)).ItemTemplateId != effect.ExpectedTemplateId)
+            throw new InventoryEffectException(InventoryEffectRejection.InvalidTarget);
+        return pet;
+    }
+
+    public async ValueTask PreviewAsync(EffectExecutionContext context, DomainEffect effect,
+        IInventoryEffectPreviewState state, CancellationToken ct)
+    {
+        var change = (SetPetEnchantmentEffect)effect;
+        _ = await ResolveAsync(context, change, ct).ConfigureAwait(false);
+        var standing = await state.GetAsync(change.Pet.BusinessSlot!.Value, ct).ConfigureAwait(false);
+        if (standing is null || standing.ItemUid != change.Pet.ItemUid || standing.ItemId != change.ExpectedTemplateId)
+            throw new InventoryEffectException(InventoryEffectRejection.InvalidTarget);
+    }
+
+    public override async ValueTask ValidateAsync(EffectExecutionContext context, SetPetEnchantmentEffect effect, CancellationToken ct) =>
+        _ = await ResolveAsync(context, effect, ct).ConfigureAwait(false);
+
+    public override async ValueTask<EffectChange> ApplyAsync(EffectExecutionContext context, SetPetEnchantmentEffect effect, CancellationToken ct)
+    {
+        context.Footprint.DemandEffects(context.Owner);
+        var pet = await ResolveAsync(context, effect, ct).ConfigureAwait(false);
+        context.Footprint.DemandEffects(context.Owner);
+        var after = await pet.SetEnchantmentAsync(effect.CardId, effect.UpgradeCount, ct).ConfigureAwait(false)
+            ?? throw new InventoryEffectException(InventoryEffectRejection.InvalidTarget);
+        return new PetEnchantmentEffectChange(effect.Pet.BusinessSlot!.Value, effect.Pet.Snapshot, after.Snapshot);
+    }
 }
 internal sealed class SetEquipmentDimensionalEffectHandler(IEquipmentDomainService equipment) : EquipmentEffectHandler<SetEquipmentDimensionalEffect>(equipment)
 {

@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.Creatures;
 using Dfo.Server.Abstractions.Effects;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.OnlineUsers;
@@ -13,7 +14,9 @@ internal sealed class EquipmentEnchantDomainService(
     ISelectedSessionDomainService sessions,
     IBusinessInventorySlotDomainService slots,
     IEquipmentDomainService equipments,
+    ICreatureInstanceDomainService creatures,
     IEquipmentEffectPlanRuleService rules,
+    IEquipmentEnchantRollSource rolls,
     IApplyEffectsDomainService effects,
     IInventoryEffectPreflightDomainService preflight,
     TimeProvider clock) : IEquipmentEnchantDomainService
@@ -26,9 +29,11 @@ internal sealed class EquipmentEnchantDomainService(
         if (!sessions.IsInWorld(session))
             return new(EquipmentEnchantRejection.NoSession);
 
+        var isPetTarget = targetSlot.Space is BusinessInventorySpace.CreatureInventory or BusinessInventorySpace.WornCreature;
+        var isEquipmentTarget = targetSlot.Space == BusinessInventorySpace.CarriedEquipment
+            || targetSlot.Space.IsWornEquipmentSpace();
         if (!beadSlot.Space.IsCarriedItemSpace()
-            || !(targetSlot.Space == BusinessInventorySpace.CarriedEquipment
-                || targetSlot.Space.IsWornEquipmentSpace())
+            || !(isEquipmentTarget || isPetTarget)
             || beadSlot == targetSlot)
             return new(EquipmentEnchantRejection.InvalidRequest);
 
@@ -47,8 +52,25 @@ internal sealed class EquipmentEnchantDomainService(
             return new(EquipmentEnchantRejection.ItemUnavailable);
         var bead = await beadBound.Container.GetAsync(beadBound.Slot.Index, ct)
             .ConfigureAwait(false);
-        var instance = await equipments.Of(session.CharacterId).FindAtAsync(targetSlot, ct).ConfigureAwait(false);
-        var target = instance is null ? null : await instance.ReadAsync(ct).ConfigureAwait(false);
+        ItemReference? target = null;
+        if (isPetTarget)
+        {
+            var candidate = await targetBound.Container.GetAsync(targetBound.Slot.Index, ct).ConfigureAwait(false);
+            if (candidate is { IsPile: false, ItemUid: { } petUid } && candidate.Type.HasFlag(ItemTraits.Creature))
+            {
+                var pet = await creatures.Of(session.CharacterId).FindPetAsync(petUid.Value, ct).ConfigureAwait(false);
+                if (pet is not null)
+                {
+                    _ = await pet.ReadAsync(ct).ConfigureAwait(false);
+                    target = candidate;
+                }
+            }
+        }
+        else
+        {
+            var instance = await equipments.Of(session.CharacterId).FindAtAsync(targetSlot, ct).ConfigureAwait(false);
+            target = instance is null ? null : await instance.ReadAsync(ct).ConfigureAwait(false);
+        }
         if (target is null)
             return new(EquipmentEnchantRejection.ItemUnavailable);
         if (target.Snapshot.Lifetime.IsExpired(clock.GetUtcNow()))
@@ -60,7 +82,7 @@ internal sealed class EquipmentEnchantDomainService(
         if (bead.Snapshot.EquipmentLockId != 0 || bead.Snapshot.SortLockFlag != 0
             || bead.Snapshot.Lifetime.IsExpired(clock.GetUtcNow()))
             return new(EquipmentEnchantRejection.MaterialUnavailable);
-        var plan = await rules.EnchantAsync(target, beadSlot, bead.Snapshot, ct).ConfigureAwait(false);
+        var plan = await rules.EnchantAsync(target, beadSlot, bead.Snapshot, rolls.Next, ct, isPetTarget).ConfigureAwait(false);
         var cardId = plan.Decision;
         if (cardId is null) return new(EquipmentEnchantRejection.UnsupportedContent);
 
@@ -68,7 +90,9 @@ internal sealed class EquipmentEnchantDomainService(
         if ((await preflight.PreviewAsync(context, plan.Effects, ct).ConfigureAwait(false)).Rejection != InventoryEffectRejection.None)
             return new(EquipmentEnchantRejection.MaterialUnavailable);
         var applied = await effects.ApplyAsync(context, plan.Effects, ct).ConfigureAwait(false);
-        var changed = applied.Changes<EquipmentEffectChange>().Single().After!;
+        var changed = isPetTarget
+            ? applied.Changes<PetEnchantmentEffectChange>().Single().After
+            : applied.Changes<EquipmentEffectChange>().Single().After!;
         var remaining = (await beadBound.Container.GetAsync(beadSlot.Index, ct).ConfigureAwait(false))?.Snapshot;
         return new(EquipmentEnchantRejection.None,
             new(session, beadSlot, targetSlot, cardId.Value, changed,

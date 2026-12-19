@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Data.Characters;
 
 namespace Dfo.Server.Abstractions.Creatures;
@@ -19,6 +20,7 @@ public interface IPetInstance
     ValueTask<CreatureRuntimeChange> AddStomachAsync(int amount, CancellationToken cancellationToken);
     ValueTask<CreatureRuntimeChange?> AddExpAsync(int amount, CancellationToken cancellationToken);
     ValueTask<CreatureState?> RenameAsync(byte[] nameBytes, CancellationToken cancellationToken);
+    ValueTask<ItemReference?> SetEnchantmentAsync(int cardId, byte? upgradeCount, CancellationToken cancellationToken);
     ValueTask<CreatureTransformationReceipt?> GrowAsync(int expectedTemplate, int targetTemplate, CancellationToken ct);
     ValueTask<CreatureTransformationReceipt?> EvolveAsync(CancellationToken cancellationToken);
 }

@@ -48,6 +48,12 @@ internal sealed class CreatureInstanceContext(CharacterId owner, IDomainTransact
         else runtime?.SetStomach(state.ItemUid, state.ExactStomach);
         return updated;
     }
+    public async ValueTask<ItemReference> StageEnchantmentAsync(ItemReference reference, int cardId,
+        byte? upgradeCount, CancellationToken ct)
+    {
+        EnsureActive();
+        return await states.SetEnchantmentAsync(reference, cardId, upgradeCount, ct).ConfigureAwait(false);
+    }
     public void Notify(CreatureRuntimeChange change) => runtime?.Notify(change);
 
     public async ValueTask<ItemReference?> FindAsync(int uid, CancellationToken ct)
