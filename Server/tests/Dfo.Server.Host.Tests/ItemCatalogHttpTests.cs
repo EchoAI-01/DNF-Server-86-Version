@@ -4,6 +4,7 @@ using Dfo.Server.Abstractions.Administration;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Initialization;
 using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Data.Inventory;
 using Microsoft.Extensions.DependencyInjection;
@@ -95,6 +96,18 @@ public sealed class ItemCatalogHttpTests
             var page = (await host.Client.GetFromJsonAsync<ItemCatalogPage>($"/api/gm/v1/{purpose}/items?itemId={id}"))!;
             Assert.Empty(page.Items);
         }
+    }
+
+    [Dfo.Server.Testing.PvfFact]
+    public async Task Cash_shop_wrappers_pass_the_mall_relaxed_rule()
+    {
+        await using var host = await GmTestHost.StartAsync(realContent: true);
+        var rules = host.Services.GetRequiredService<IItemCatalogRuleService>();
+
+        var definition = await rules.DefinitionAsync(27, default);
+
+        Assert.False(PermanentOrdinaryItemRules.Allows(definition));
+        Assert.True(PermanentOrdinaryItemRules.Allows(definition, allowGrantWrapper: true));
     }
 
     [Dfo.Server.Testing.PvfFact]
