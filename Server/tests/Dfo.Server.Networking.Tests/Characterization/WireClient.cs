@@ -15,6 +15,29 @@ internal sealed record WireFrame(byte[] Bytes)
     public bool IsNoti => Selector == 0x00;
 
     public bool Is(byte selector, ushort type) => Selector == selector && Type == type;
+
+    public Dictionary<ushort, (byte Slot, byte Level, byte[] Keys)>[] ReadSkillPages()
+    {
+        Assert.True(Is(0, 0x0013));
+        var body = Body;
+        var pages = new Dictionary<ushort, (byte Slot, byte Level, byte[] Keys)>[2];
+        for (var pageIndex = 0; pageIndex < pages.Length; pageIndex++)
+        {
+            var count = body[2];
+            body = body[3..];
+            var page = new Dictionary<ushort, (byte, byte, byte[])>();
+            for (var index = 0; index < count; index++)
+            {
+                var skillId = BinaryPrimitives.ReadUInt16LittleEndian(body[1..]);
+                var keyCount = body[4];
+                page.Add(skillId, (body[0], body[3], body.Slice(5, keyCount).ToArray()));
+                body = body[(5 + keyCount)..];
+            }
+            pages[pageIndex] = page;
+        }
+        Assert.Equal(4, body.Length);
+        return pages;
+    }
 }
 
 /// <summary>A transcript entry: a frame the client read, or a step marker the test wrote.</summary>

@@ -26,7 +26,7 @@ public sealed record NewCharacterStartingState(
 /// </summary>
 /// <remarks>
 /// Three archive declarations and four bounds answer to one subject. The stats, the initial skills
-/// and the initial equipment say what a job starts with; the name bounds, the job ceiling and the
+/// and the initial equipment say what a job starts with; the name bounds, the declared jobs and the
 /// account's slot limit say what may be asked for. None of them is a fact about any character that
 /// exists, which is why they are here rather than beside the rows a creation writes.
 /// </remarks>
@@ -42,7 +42,7 @@ public interface ICharacterCreationRuleService
     bool CanExpandSlots(int extraSlots, int count);
 
     /// <summary>Whether the game has a job under this identifier.</summary>
-    bool IsKnownJob(byte job);
+    ValueTask<bool> IsKnownJobAsync(byte job, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whether a name is well formed for the name-check protocol, which accepts the longer bound.

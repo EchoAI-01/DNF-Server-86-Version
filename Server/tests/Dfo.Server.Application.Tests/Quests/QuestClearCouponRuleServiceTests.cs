@@ -43,6 +43,14 @@ public sealed class QuestClearCouponRuleServiceTests
     }
 
     [Fact]
+    public void Demonic_lancer_matches_its_own_job_restriction()
+    {
+        var lancer = Quest(1, 1) with { JobRestriction = new(false, [QuestJobRequirement.DemonicLancer]) };
+        var knight = Quest(2, 1) with { JobRestriction = new(false, [QuestJobRequirement.Knight]) };
+        Assert.Equal([1], QuestClearCouponRuleService.Select([lancer, knight], 80, 13, 0, []));
+    }
+
+    [Fact]
     public void Character_restrictions_invalid_levels_and_existing_completion_are_respected()
     {
         Assert.Equal([1], Select([

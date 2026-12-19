@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Dfo.Server.Testing;
 
 namespace Dfo.Server.Networking.Tests.Characterization;
@@ -58,6 +59,65 @@ public sealed class SelectCharacterSuccessCharacterizationTests
             .ToArray();
         Assert.Equal(ReviewedEntryIdentities, batch);
         await CharacterizationTranscript.AssertMatchesAsync("a-select-character", player, timeout.Token);
+    }
+
+    [PvfFact]
+    public async Task Demonic_lancer_appears_in_the_roster_with_starting_equipment_and_enters_town()
+    {
+        using var timeout = new CancellationTokenSource(CharacterizationCollection.Budget);
+        var ct = timeout.Token;
+        await using var server = await CharacterizationHost.StartAsync(null, ct);
+        var (member, ticket) = await server.RegisterAndIssueTicketAsync("lancer", ct);
+        using var player = await server.ConnectAsync("lancer", ct);
+        await player.LoginAsync(member, ticket, ct);
+
+        await player.SendAsync(5, [14, .. WireClient.DStrings("Lancer"), 0, 0, 0, 0], ct);
+        Assert.Equal([0, 0x17], (await player.ReadUntilAsync(f => f.Is(1, 5), ct)).Body.ToArray());
+
+        var start = player.Frames.Count();
+        await player.CreateCharacterAsync("Lancer", ct, job: 13);
+        var roster = Assert.Single(player.Frames.Skip(start), f => f.Is(0, 2) && f.Body[0] == 2);
+        using var reader = new BinaryReader(new MemoryStream(roster.Body.ToArray()));
+        reader.BaseStream.Position = 16;
+        Assert.Equal(1, reader.ReadUInt16());
+        Assert.Equal(0, reader.ReadUInt16());
+        Assert.Equal("Lancer"u8.ToArray(), reader.ReadBytes(reader.ReadInt32()));
+        reader.ReadUInt16(); // Rename flags.
+        Assert.Equal(13, reader.ReadByte());
+        Assert.Equal(0, reader.ReadByte());
+        Assert.Equal(1, reader.ReadByte());
+        reader.BaseStream.Position += 10;
+        // Only the weapon is drawn. The coat and pants are real equipment in non-display slots.
+        Assert.Equal(1, reader.ReadByte());
+        Assert.Equal(12, reader.ReadByte());
+        Assert.Equal(114000000, reader.ReadInt32());
+        var worn = await server.QueryAsync("""
+            SELECT slot_index, substr(item_core, 2, 4) FROM item_slots JOIN items ON core_uid=item_uid
+            WHERE owner_scope='character' AND owner_id=(SELECT character_id FROM characters WHERE name='Lancer')
+                AND list_type=3 ORDER BY slot_index
+            """, ct);
+        Assert.Equal([(12L, 114000000), (14L, 10400), (16L, 12400)],
+            worn.Select(row => ((long)row[0]!, BinaryPrimitives.ReadInt32LittleEndian((byte[])row[1]!))));
+
+        await player.SelectCharacterAsync(ct);
+        AssertLancerEntry(player);
+        await player.SendAsync(3, [], ct);
+        Assert.Equal([1], (await player.ReadUntilAsync(f => f.Is(1, 3), ct)).Body.ToArray());
+        player.Dispose();
+
+        var (reloginMember, reloginTicket) = await server.IssueTicketAsync("lancer", ct);
+        using var reconnect = await server.ConnectAsync("lancer-reconnect", ct);
+        await reconnect.LoginAsync(reloginMember, reloginTicket, ct);
+        await reconnect.SelectCharacterAsync(ct);
+        AssertLancerEntry(reconnect);
+
+        static void AssertLancerEntry(WireClient client)
+        {
+            var pages = Assert.Single(client.Frames, f => f.Is(0, 0x0013)).ReadSkillPages();
+            Assert.All(pages, skills => Assert.Equal([(2, 1), (3, 1), (169, 1), (174, 1), (179, 7), (511, 1)],
+                skills.OrderBy(s => s.Key).Select(s => ((int)s.Key, (int)s.Value.Level))));
+            Assert.Contains(client.Frames, f => f.Is(0, 0x0016)); // Town arrival.
+        }
     }
 
     [PvfFact]

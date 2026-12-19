@@ -13,6 +13,7 @@ namespace Dfo.Server.Application.Tests.Characters;
 /// <summary>
 /// The rules that decide whether a character may be created or deleted.
 /// </summary>
+[Trait("Category", "Unit")]
 public sealed class CharacterLifecycleServiceTests
 {
     /// <summary>What the creation rules stamp every worn piece with.</summary>
@@ -119,14 +120,33 @@ public sealed class CharacterLifecycleServiceTests
     }
 
     [Fact]
-    public async Task AJobBeyondTheKnownRangeIsRefused()
+    public async Task DeclaredDemonicLancerStartsWithItsOwnStatsSkillsAndEquipment()
     {
-        var (service, _) = Build();
+        var (service, repository) = Build();
 
-        var result = await service.CreateCharacterAsync(
-            Account, 13, "Valid"u8.ToArray(), CancellationToken.None);
+        var result = await service.CreateCharacterAsync(Account, 13, "Lancer"u8.ToArray(), default);
 
-        Assert.Equal(CharacterCreationStatus.MalformedRequest, result.Status);
+        Assert.Equal(CharacterCreationStatus.Created, result.Status);
+        var spec = Assert.IsType<NewCharacterSpec>(repository.LastSpec);
+        Assert.Equal(13, spec.Job);
+        Assert.Equal(FakeStatSource.For(13), spec.Stats);
+        Assert.Equal(FakeInitialSkillSource.For(13).Select(s => s.SkillId), spec.InitialSkills!.Select(s => s.SkillId));
+        Assert.Equal(FakeInitialEquipmentSource.For(13).Select(e => e.ItemId), spec.InitialEquipment!.Select(e => e.ItemId));
+    }
+
+    [Theory]
+    [InlineData(3)] // Gap between declared jobs.
+    [InlineData(14)]
+    [InlineData(255)]
+    public async Task UndeclaredJobIsRefusedWithoutCreatingACharacter(byte job)
+    {
+        var (service, repository) = Build();
+
+        var result = await service.CreateCharacterAsync(Account, job, "Valid"u8.ToArray(), default);
+
+        Assert.Equal(CharacterCreationStatus.UnknownJob, result.Status);
+        Assert.Null(repository.LastSpec);
+        Assert.Empty(repository.Initialized);
     }
 
     [Fact]
@@ -331,14 +351,12 @@ public sealed class CharacterLifecycleServiceTests
     }
 
     [Fact]
-    public async Task ARefusedCreationNeverReachesTheArchive()
+    public async Task ARefusedCreationDoesNotRequestStartingStats()
     {
-        // The stat lookup opens the archive, so it belongs after the cheap rejections rather than
-        // before them: a bad name or a full roster should not need static content to be present.
         var stats = new FakeStatSource();
         var (service, _) = BuildWith(stats);
 
-        await service.CreateCharacterAsync(Account, 13, "Valid"u8.ToArray(), CancellationToken.None);
+        await service.CreateCharacterAsync(Account, 14, "Valid"u8.ToArray(), CancellationToken.None);
         await service.CreateCharacterAsync(Account, 0, "x"u8.ToArray(), CancellationToken.None);
 
         Assert.Empty(stats.Requested);
@@ -378,7 +396,7 @@ public sealed class CharacterLifecycleServiceTests
     {
         public List<byte> Requested { get; } = [];
         public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public IReadOnlyList<CharacterCareer> SupportedCareers => [];
+        public IReadOnlyList<CharacterCareer> SupportedCareers => [new(0), new(2), new(4), new(12), new(13)];
 
         /// <summary>Distinct per job, so a lookup for the wrong one is visible.</summary>
         public static CharacterBaseStats For(byte job) =>
