@@ -18,7 +18,7 @@ beforeEach(() => {
   materialDetails.stackLimit = 1000;
   me = { accountId: 1, loginName: 'player01', balances: { cera: 1000, tokenCera: 50 },
     characters: [{ characterId: 11, name: '角色一', job: 0, level: 70, isOnline: true }, { characterId: 12, name: '角色二', job: 3, level: 62, isOnline: false }],
-    portal: { ceraEnabled: true, goldEnabled: true, mailEnabled: true, limits: { ...zero }, itemCategories: { equipment: false, material: true, consumable: true, quest: true, other: true },
+    portal: { ceraEnabled: true, goldEnabled: true, mailEnabled: true, limits: { ...zero }, itemCategories: { equipment: false, material: true, consumable: true, quest: true, other: true, mall: false },
       today: { cera: 0, tokenCera: 0, mails: 0 } } };
   handle = () => undefined;
   mocked.mockImplementation(async path => { if (path === 'auth/status') return { initialized: true }; if (path === 'auth/session') throw new ApiError(401, '请先登录'); return undefined; });

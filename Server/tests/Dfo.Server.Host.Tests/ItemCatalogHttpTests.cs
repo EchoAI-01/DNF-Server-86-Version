@@ -98,6 +98,19 @@ public sealed class ItemCatalogHttpTests
     }
 
     [Dfo.Server.Testing.PvfFact]
+    public async Task Grouped_search_returns_one_row_per_name_with_every_variant_id()
+    {
+        await using var host = await GmTestHost.StartAsync(realContent: true);
+        var catalog = host.Services.GetRequiredService<IItemCatalogDomainService>();
+
+        var page = await catalog.SearchAsync(new(Q: "辅助装备任务完成券", PageSize: 50, GroupByName: true), "mail", default);
+
+        var row = Assert.Single(page.Items);
+        Assert.True(row.GroupItemIds is { Count: > 1 });
+        Assert.Contains(row.ItemId, row.GroupItemIds!);
+    }
+
+    [Dfo.Server.Testing.PvfFact]
     public async Task Pvf_achievement_titles_are_excluded_from_gm_mail_and_initialization_while_free_titles_stay_allowed()
     {
         await using var host = await GmTestHost.StartAsync(realContent: true);

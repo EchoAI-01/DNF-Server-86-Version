@@ -12,17 +12,18 @@ public sealed record PlayerPortalItemRule(int ItemId, bool Allowed, int? MaxPerM
 
 /// <summary>
 /// Which item categories the player portal may grant, plus per-item exceptions. A missing override follows its
-/// category switch; an explicit rule always wins.
+/// category switch; an explicit rule always wins. <see cref="Mall"/> covers every item the cash shop sells,
+/// including avatar packages; it is checked before the ordinary category switch.
 /// </summary>
-public sealed record PlayerPortalItemPolicy(bool Equipment, bool Material, bool Consumable, bool Quest, bool Other,
+public sealed record PlayerPortalItemPolicy(bool Equipment, bool Material, bool Consumable, bool Quest, bool Other, bool Mall,
     IReadOnlyList<PlayerPortalItemRule> Overrides)
 {
     /// <summary>Hard cap the GM may lower but never raise for a player's single mail.</summary>
     public const int DefaultMaxPerMail = Dfo.Server.Data.Administration.GmMailLimits.MaximumSingleGrant;
 
-    public static PlayerPortalItemPolicy Default { get; } = new(false, true, true, true, true, []);
+    public static PlayerPortalItemPolicy Default { get; } = new(false, true, true, true, true, false, []);
 
-    public bool AllowsCategory(string category) => category switch
+    public bool AllowsCategory(string category, bool mall = false) => mall ? Mall : category switch
     {
         "equipment" => Equipment,
         "material" => Material,
@@ -39,7 +40,7 @@ public sealed record PlayerPortalItemPolicy(bool Equipment, bool Material, bool 
         return null;
     }
 
-    public bool Allows(string category, int itemId) => OverrideFor(itemId) ?? AllowsCategory(category);
+    public bool Allows(string category, int itemId, bool mall = false) => OverrideFor(itemId) ?? AllowsCategory(category, mall);
 
     public int? MaxPerMailFor(int itemId)
     {
@@ -50,12 +51,12 @@ public sealed record PlayerPortalItemPolicy(bool Equipment, bool Material, bool 
 }
 
 /// <summary>The category switches exposed to a player; per-item exceptions stay server-side.</summary>
-public sealed record PlayerPortalItemCategories(bool Equipment, bool Material, bool Consumable, bool Quest, bool Other);
+public sealed record PlayerPortalItemCategories(bool Equipment, bool Material, bool Consumable, bool Quest, bool Other, bool Mall);
 
 /// <summary>
 /// The server-wide player portal settings. <see cref="Revision"/> zero means nothing was ever saved, which reads as
-/// <see cref="Default"/>: the portal closed, both features open, no limits, equipment category closed and every other
-/// category open.
+/// <see cref="Default"/>: the portal closed, both features open, no limits, equipment and cash-shop categories closed
+/// and every other category open.
 /// </summary>
 public sealed record PlayerPortalSettings(bool Enabled, bool GoldEnabled, bool CeraEnabled, bool MailEnabled, PlayerPortalLimits Limits,
     PlayerPortalItemPolicy ItemPolicy, long Revision)

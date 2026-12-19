@@ -203,9 +203,9 @@ public sealed class PlayerPortalMailHttpTests
         Assert.Equal(["5"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments WHERE item_template_id=3;"));
     }
 
-    /// <summary>Cash-shop items and avatar packages never enter the self-service catalog or delivery path.</summary>
+    /// <summary>Cash-shop items and avatar packages follow the portal's own mall switch.</summary>
     [Fact]
-    public async Task Cash_shop_items_are_hidden_and_refused_by_the_self_service_portal()
+    public async Task Cash_shop_items_are_refused_until_the_mall_switch_is_on()
     {
         var (host, player, csrf) = await StartAsync(configureServices: services =>
         {
@@ -231,6 +231,19 @@ public sealed class PlayerPortalMailHttpTests
             Assert.Contains("商城", (await JsonAsync(send)).GetProperty("message").GetString());
         }
         Assert.Equal("0:0:0", await MailboxAsync(host));
+
+        await host.ExecuteAsync("UPDATE player_portal_settings SET mall_enabled=1,revision=revision+1;");
+        using (var search = await player.Client.GetAsync("/api/player/v1/mail/items?q=测试"))
+        {
+            Assert.Equal(HttpStatusCode.OK, search.StatusCode);
+            var items = (await JsonAsync(search)).GetProperty("items").EnumerateArray().Select(item => item.GetProperty("itemId").GetInt32());
+            Assert.Contains(3, items);
+        }
+        using (var details = await player.Client.GetAsync("/api/player/v1/mail/items/3"))
+            Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+        using (var send = await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 1 }]))
+            Assert.Equal(HttpStatusCode.OK, send.StatusCode);
+        Assert.Equal("1:1:0", await MailboxAsync(host));
     }
 
     private sealed class MallCatalog : ICeraShopDefinitionSource, IPlayerPortalMallItemRuleService

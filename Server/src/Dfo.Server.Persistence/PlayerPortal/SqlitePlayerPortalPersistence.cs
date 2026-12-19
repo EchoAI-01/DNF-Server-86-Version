@@ -21,23 +21,23 @@ internal sealed class SqlitePlayerPortalPersistence(SqliteDatabase database) : I
 
     public async ValueTask<PlayerPortalSettings> ReadSettingsAsync(CancellationToken token) =>
         await database.ReadFirstAsync(
-            "SELECT enabled,cera_enabled,mail_enabled,cera_per_grant,cera_per_day,token_cera_per_grant,token_cera_per_day,mail_gold_per_mail,mails_per_day,revision,equipment_enabled,material_enabled,consumable_enabled,quest_enabled,other_enabled,item_overrides,gold_enabled FROM player_portal_settings WHERE id=1;",
+            "SELECT enabled,cera_enabled,mail_enabled,cera_per_grant,cera_per_day,token_cera_per_grant,token_cera_per_day,mail_gold_per_mail,mails_per_day,revision,equipment_enabled,material_enabled,consumable_enabled,quest_enabled,other_enabled,item_overrides,gold_enabled,mall_enabled FROM player_portal_settings WHERE id=1;",
             _ => { },
             r => new PlayerPortalSettings(r.GetBoolean(0), r.GetBoolean(16), r.GetBoolean(1), r.GetBoolean(2),
                 new PlayerPortalLimits(r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetInt64(6), r.GetInt64(7), r.GetInt64(8)),
                 new PlayerPortalItemPolicy(r.GetBoolean(10), r.GetBoolean(11), r.GetBoolean(12), r.GetBoolean(13), r.GetBoolean(14),
-                    ParseOverrides(r.GetString(15))), r.GetInt64(9)),
+                    r.GetBoolean(17), ParseOverrides(r.GetString(15))), r.GetInt64(9)),
             token) ?? PlayerPortalSettings.Default;
 
     public async ValueTask<bool> SaveSettingsAsync(PlayerPortalSettings settings, long expectedRevision, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return await database.ExecuteAsync("""
-            INSERT INTO player_portal_settings(id,enabled,cera_enabled,mail_enabled,cera_per_grant,cera_per_day,token_cera_per_grant,token_cera_per_day,mail_gold_per_mail,mails_per_day,revision,equipment_enabled,material_enabled,consumable_enabled,quest_enabled,other_enabled,item_overrides,gold_enabled)
-            SELECT 1,@enabled,@cera,@mail,@ceraGrant,@ceraDay,@tokenGrant,@tokenDay,@mailGold,@mailDay,1,@equipment,@material,@consumable,@quest,@other,@overrides,@gold WHERE @revision=0 ON CONFLICT(id) DO NOTHING;
+            INSERT INTO player_portal_settings(id,enabled,cera_enabled,mail_enabled,cera_per_grant,cera_per_day,token_cera_per_grant,token_cera_per_day,mail_gold_per_mail,mails_per_day,revision,equipment_enabled,material_enabled,consumable_enabled,quest_enabled,other_enabled,item_overrides,gold_enabled,mall_enabled)
+            SELECT 1,@enabled,@cera,@mail,@ceraGrant,@ceraDay,@tokenGrant,@tokenDay,@mailGold,@mailDay,1,@equipment,@material,@consumable,@quest,@other,@overrides,@gold,@mall WHERE @revision=0 ON CONFLICT(id) DO NOTHING;
             UPDATE player_portal_settings SET enabled=@enabled,cera_enabled=@cera,mail_enabled=@mail,cera_per_grant=@ceraGrant,cera_per_day=@ceraDay,
                 token_cera_per_grant=@tokenGrant,token_cera_per_day=@tokenDay,mail_gold_per_mail=@mailGold,mails_per_day=@mailDay,revision=revision+1,
-                equipment_enabled=@equipment,material_enabled=@material,consumable_enabled=@consumable,quest_enabled=@quest,other_enabled=@other,item_overrides=@overrides,gold_enabled=@gold
+                equipment_enabled=@equipment,material_enabled=@material,consumable_enabled=@consumable,quest_enabled=@quest,other_enabled=@other,item_overrides=@overrides,gold_enabled=@gold,mall_enabled=@mall
             WHERE id=1 AND revision=@revision AND @revision>0;
             """, p =>
         {
@@ -50,6 +50,7 @@ internal sealed class SqlitePlayerPortalPersistence(SqliteDatabase database) : I
             p.AddWithValue("@quest", policy.Quest); p.AddWithValue("@other", policy.Other);
             p.AddWithValue("@overrides", JsonSerializer.Serialize(policy.Overrides, OverridesJson));
             p.AddWithValue("@gold", settings.GoldEnabled);
+            p.AddWithValue("@mall", policy.Mall);
             p.AddWithValue("@revision", expectedRevision);
         }, token) == 1;
     }

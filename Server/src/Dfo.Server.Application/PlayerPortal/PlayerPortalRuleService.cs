@@ -43,7 +43,8 @@ internal sealed class PlayerPortalRuleService
         var ordered = overrides.OrderBy(rule => rule.ItemId).ToArray();
         if (ordered.Select(rule => rule.ItemId).Distinct().Count() != ordered.Length)
             throw new ArgumentException("单物品规则不能重复配置同一物品。");
-        var normalized = new PlayerPortalItemPolicy(policy.Equipment, policy.Material, policy.Consumable, policy.Quest, policy.Other, ordered);
+        var normalized = new PlayerPortalItemPolicy(policy.Equipment, policy.Material, policy.Consumable, policy.Quest,
+            policy.Other, policy.Mall, ordered);
         return new(change.Enabled, goldEnabled, change.CeraEnabled, change.MailEnabled, limits, normalized, change.Revision);
     }
 

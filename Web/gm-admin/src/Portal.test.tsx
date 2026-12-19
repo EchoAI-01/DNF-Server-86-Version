@@ -10,7 +10,7 @@ const player = { accountId: 1, loginName: 'player01', expiresAt: '2030-01-01T00:
 const me: PlayerMe = { accountId: 1, loginName: 'player01', balances: { cera: 1000, tokenCera: 50 },
   characters: [{ characterId: 11, name: '角色一', job: 0, level: 70, isOnline: true }],
   portal: { ceraEnabled: true, goldEnabled: true, mailEnabled: true, limits: { ceraPerGrant: 0, ceraPerDay: 0, tokenCeraPerGrant: 0, tokenCeraPerDay: 0, mailGoldPerMail: 0, mailsPerDay: 0 },
-    itemCategories: { equipment: false, material: true, consumable: true, quest: true, other: true },
+    itemCategories: { equipment: false, material: true, consumable: true, quest: true, other: true, mall: false },
     today: { cera: 0, tokenCera: 0, mails: 0 } } };
 let enabled: boolean; let session: boolean; let gmSession: Identity | null;
 let extra: (call: PlayerCall) => PlayerReply | undefined;

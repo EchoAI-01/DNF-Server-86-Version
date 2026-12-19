@@ -44,17 +44,18 @@ internal sealed class PlayerPortalMailDomainService(IPlayerPortalPersistence por
     {
         var (_, settings) = await AuthorizeMailAsync(secret, token);
         var policy = settings.ItemPolicy; var mallItems = await cashShop.ItemIdsAsync(token);
-        return await catalog.SearchAsync(filter with { StackableOnly = false }, mailRules.SelectionKey, token,
-            definition => !mallItems.Contains(definition.Entry.ItemId)
-                && policy.Allows(definition.Entry.Category, definition.Entry.ItemId));
+        return await catalog.SearchAsync(filter with { StackableOnly = false, GroupByName = true }, mailRules.SelectionKey, token,
+            definition => policy.Allows(definition.Entry.Category, definition.Entry.ItemId,
+                mallItems.Contains(definition.Entry.ItemId)));
     }
 
     public async ValueTask<ItemCatalogDetails> ItemDetailsAsync(string? secret, int itemId, CancellationToken token)
     {
         var (_, settings) = await AuthorizeMailAsync(secret, token);
-        if ((await cashShop.ItemIdsAsync(token)).Contains(itemId)) throw MallRefused();
+        var mall = (await cashShop.ItemIdsAsync(token)).Contains(itemId);
         var details = await catalog.ItemAsync(itemId, mailRules.SelectionKey, token);
-        if (!settings.ItemPolicy.Allows(details.Item.Category, itemId)) throw ItemRefused(details.Item.Category);
+        if (!settings.ItemPolicy.Allows(details.Item.Category, itemId, mall))
+            throw ItemRefused(details.Item.Category, mall);
         return details;
     }
 
@@ -86,17 +87,15 @@ internal sealed class PlayerPortalMailDomainService(IPlayerPortalPersistence por
         rules.CheckMailLimits(settings.Limits, input.Gold, await PlayerPortalDailyUsage.MailsAsync(portal, identity.AccountId, day, token));
 
         var mallItems = await cashShop.ItemIdsAsync(token);
-        foreach (var item in input.Items)
-            if (mallItems.Contains(item.ItemId)) throw MallRefused();
         IReadOnlyList<GmMailPreparedItem> grants;
         try { grants = await mailRules.PrepareItemsAsync(input, now, token); }
         catch (GmMailException refusal) { throw new PlayerPortalException(PlayerPortalRefusal.Invalid, refusal.Message); }
         foreach (var grant in grants)
         {
             var details = await catalog.ItemAsync(grant.Requested.ItemId, mailRules.SelectionKey, token);
-            if (mallItems.Contains(grant.Requested.ItemId)) throw MallRefused();
-            if (!settings.ItemPolicy.Allows(details.Item.Category, grant.Requested.ItemId))
-                throw ItemRefused(details.Item.Category);
+            if (!settings.ItemPolicy.Allows(details.Item.Category, grant.Requested.ItemId,
+                    mallItems.Contains(grant.Requested.ItemId)))
+                throw ItemRefused(details.Item.Category, mallItems.Contains(grant.Requested.ItemId));
             if (settings.ItemPolicy.MaxPerMailFor(grant.Requested.ItemId) is { } max
                 && grant.Requested.Count > max)
                 throw new PlayerPortalException(PlayerPortalRefusal.LimitExceeded,
@@ -165,11 +164,10 @@ internal sealed class PlayerPortalMailDomainService(IPlayerPortalPersistence por
 
     private static PlayerPortalException GoldDisabled() => new(PlayerPortalRefusal.FeatureDisabled, "发金币已关闭。");
 
-    private static PlayerPortalException ItemRefused(string category) =>
-        new(PlayerPortalRefusal.Invalid, $"玩家后台当前不允许发放该物品（分类：{CategoryLabel(category)}）。");
-
-    private static PlayerPortalException MallRefused() =>
-        new(PlayerPortalRefusal.Invalid, "商城道具和时装礼包只能在商城购买，不能通过自助后台发放。");
+    private static PlayerPortalException ItemRefused(string category, bool mall) =>
+        new(PlayerPortalRefusal.Invalid, mall
+            ? "玩家后台当前不允许发放该物品（分类：商城道具 / 时装礼包）。"
+            : $"玩家后台当前不允许发放该物品（分类：{CategoryLabel(category)}）。");
 
     private static string CategoryLabel(string category) => category switch
     {

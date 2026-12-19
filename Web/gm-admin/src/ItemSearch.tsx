@@ -9,8 +9,8 @@ import { useGmRead } from './useGmRead';
    The query it sends is the GM one; only the source (prefix) differs, so the same selection rule applies everywhere. */
 type Filters = { q: string; category: string; rarity?: number; equipmentType?: string; minimumLevel?: number | null; maximumLevel?: number | null };
 
-export function ItemSearch({ purpose, noEquipment, allowedCategories, autoFocus, requireQuery, countNote, emptyText, queued, tags, action, onExpired, onDenied }: {
-  purpose: ItemPurpose; noEquipment?: boolean; allowedCategories?: string[]; autoFocus?: boolean; requireQuery?: boolean; countNote?: ReactNode;
+export function ItemSearch({ purpose, noEquipment, allowedCategories, autoFocus, requireQuery, groupByName, countNote, emptyText, queued, tags, action, onExpired, onDenied }: {
+  purpose: ItemPurpose; noEquipment?: boolean; allowedCategories?: string[]; autoFocus?: boolean; requireQuery?: boolean; groupByName?: boolean; countNote?: ReactNode;
   emptyText: (state: { busy: boolean; error: boolean }) => ReactNode;
   queued?: (entry: ItemCatalogEntry) => boolean; tags?: (entry: ItemCatalogEntry) => ReactNode; action: (entry: ItemCatalogEntry) => ReactNode;
   onExpired: () => void; onDenied: () => void }) {
@@ -19,6 +19,7 @@ export function ItemSearch({ purpose, noEquipment, allowedCategories, autoFocus,
   const [search, setSearch] = useState<Filters>({ q: '', category: 'all' });
   const [page, setPage] = useState(1);
   const params = new URLSearchParams({ page: String(page), pageSize: '30' });
+  if (groupByName) params.set('groupByName', 'true');
   const text = search.q.trim();
   if (/^\d{1,10}$/.test(text) && +text > 0 && +text <= 2147483647) params.set('itemId', text); else if (text) params.set('q', text.slice(0, 128));
   if (search.category !== 'all') params.set('category', search.category);

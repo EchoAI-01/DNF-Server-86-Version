@@ -6,7 +6,7 @@ import { bjTime, numberFormat } from './format';
 import { ItemSearch } from './ItemSearch';
 import { ItemIcon, ItemName, briefOf, useItemDetails } from './itemInfo';
 import { useNotiBar } from './NotiBar';
-import type { PlayerItemCategoryPolicy, PlayerItemPolicy, PlayerLimits, PlayerPortalSessionEntry, PlayerPortalSettings } from './playerApi';
+import type { PlayerItemCategoryPolicy, PlayerItemPolicy, PlayerItemRule, PlayerLimits, PlayerPortalSessionEntry, PlayerPortalSettings } from './playerApi';
 import { Banner, Field, PageHead, Panel, Pill } from './ui';
 
 /* 玩家后台：开关/道具类型/单物品例外切换即提交（限额取已保存的值），限额点"保存"才提交；两者都带读到的 revision。
@@ -15,7 +15,7 @@ type Access = { onExpired: () => void; onDenied: () => void };
 const limitFields: [keyof PlayerLimits, string][] = [['ceraPerGrant', '点券单次'], ['ceraPerDay', '点券每日'], ['tokenCeraPerGrant', '代币券单次'],
   ['tokenCeraPerDay', '代币券每日'], ['mailGoldPerMail', '邮件金币单封'], ['mailsPerDay', '邮件每日封数']];
 const categoryFields: [keyof PlayerItemCategoryPolicy, string][] = [['equipment', '装备'], ['material', '材料'], ['consumable', '消耗品'],
-  ['quest', '任务物品'], ['other', '其他']];
+  ['quest', '任务物品'], ['other', '其他'], ['mall', '商城道具 / 时装礼包']];
 type Draft = Record<keyof PlayerLimits, number | null>;
 type Switches = Pick<PlayerPortalSettings, 'enabled' | 'goldEnabled' | 'ceraEnabled' | 'mailEnabled'>;
 
@@ -85,27 +85,43 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
     const itemPolicy: PlayerItemPolicy = { ...settings.itemPolicy, [key]: on };
     void save(switchesOf(settings), settings.limits, itemPolicy, false);
   };
-  const setRule = (itemId: number, allowed: boolean) => {
+  const setRules = (itemIds: number[], allowed: boolean) => {
     if (!settings || locked) return;
-    const maxPerMail = ruleOf(itemId)?.maxPerMail ?? null;
-    const overrides = [...settings.itemPolicy.overrides.filter(rule => rule.itemId !== itemId), { itemId, allowed, maxPerMail }]
-      .sort((left, right) => left.itemId - right.itemId);
+    const ids = new Set(itemIds);
+    const overrides = [
+      ...settings.itemPolicy.overrides.filter(rule => !ids.has(rule.itemId)),
+      ...itemIds.map(itemId => ({ itemId, allowed, maxPerMail: ruleOf(itemId)?.maxPerMail ?? null })),
+    ].sort((left, right) => left.itemId - right.itemId);
     void save(switchesOf(settings), settings.limits, { ...settings.itemPolicy, overrides }, false);
   };
-  const setLimit = (itemId: number, maxPerMail: number) => {
+  const setLimits = (itemIds: number[], maxPerMail: number) => {
     if (!settings || locked) return;
-    const rule = ruleOf(itemId);
-    if (!rule) return;
-    const overrides = [...settings.itemPolicy.overrides.filter(value => value.itemId !== itemId), { ...rule, maxPerMail }]
-      .sort((left, right) => left.itemId - right.itemId);
+    const ids = new Set(itemIds);
+    const overrides = settings.itemPolicy.overrides.map(rule => ids.has(rule.itemId) ? { ...rule, maxPerMail } : rule);
     void save(switchesOf(settings), settings.limits, { ...settings.itemPolicy, overrides }, false);
   };
-  const removeRule = (itemId: number) => {
+  const removeRules = (itemIds: number[]) => {
     if (!settings || locked) return;
-    const overrides = settings.itemPolicy.overrides.filter(rule => rule.itemId !== itemId);
+    const ids = new Set(itemIds);
+    const overrides = settings.itemPolicy.overrides.filter(rule => !ids.has(rule.itemId));
     void save(switchesOf(settings), settings.limits, { ...settings.itemPolicy, overrides }, false);
   };
   const ruleOf = (itemId: number) => settings?.itemPolicy.overrides.find(rule => rule.itemId === itemId);
+  // The archive ships many equivalent variants under one display name (e.g. quest-clear coupons). The rule
+  // editor shows them as one row so a disable or a cap applies to every variant in a single action.
+  const ruleGroups = (() => {
+    if (!settings) return [];
+    const groups = new Map<string, PlayerItemRule[]>();
+    for (const rule of settings.itemPolicy.overrides) {
+      const name = itemDetails.details[rule.itemId]?.item.name ?? `#${rule.itemId}`;
+      groups.set(name, [...(groups.get(name) ?? []), rule]);
+    }
+    return [...groups.entries()].map(([name, rules]) => ({
+      name, rules, ids: rules.map(rule => rule.itemId),
+      allowed: rules.every(rule => rule.allowed) ? true : rules.every(rule => !rule.allowed) ? false : null,
+      maxPerMail: rules.every(rule => (rule.maxPerMail ?? null) === (rules[0].maxPerMail ?? null)) ? rules[0].maxPerMail : undefined,
+    }));
+  })();
   const switchRow = (name: string, value: boolean | undefined, onChange: (on: boolean) => void, kind: 'master' | 'sub') =>
     <div key={name} className={`sw-row ${kind} ${kind === 'sub' && settings && !settings.enabled ? 'muted' : ''}`}><span className="name">{name}</span>
       <Switch aria-label={name} checked={!!value} disabled={locked} loading={busy && !!settings} onChange={onChange} /></div>;
@@ -122,9 +138,8 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
           {switchRow('发邮件', settings?.mailEnabled, on => toggle({ mailEnabled: on }), 'sub')}
         </section>
         <Panel title="可发放道具类型" label="可发放道具类型" flush>
-          <div style={{ padding: '10px 14px 0' }}><span className="faint small">商城道具和时装礼包按商城目录单独识别，不进入自助发放目录；这里的“消耗品”只控制普通消耗品。</span></div>
+          <div style={{ padding: '10px 14px 0' }}><span className="faint small">“商城道具 / 时装礼包”按商城目录单独识别，开启后玩家可以自助领取；这里的“消耗品”只控制普通消耗品。</span></div>
           {categoryFields.map(([key, label]) => switchRow(label, settings?.itemPolicy[key], on => toggleCategory(key, on), 'sub'))}
-          <div className="sw-row sub"><span className="name">商城道具 / 时装礼包</span><Pill kind="idle">仅商城购买</Pill></div>
         </Panel>
         <Panel title="限额" count="0 = 不限" foot={<><span className="grow" />
           <Button type="primary" disabled={locked || !dirty || !valid} loading={busy} onClick={() => settings && draft && void save(switchesOf(settings), draft as PlayerLimits, settings.itemPolicy, true)}>保存</Button></>}>
@@ -132,37 +147,41 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
             <InputNumber<number> id={`limit-${key}`} min={0} max={2147483647} precision={0} style={{ width: '100%' }} disabled={locked} {...numberFormat}
               value={draft?.[key] ?? null} onChange={value => setDraft(old => old && { ...old, [key]: value })} /></Field>)}</div>
         </Panel>
-        <Panel title="单物品规则" count={settings ? settings.itemPolicy.overrides.length : ''}>
+        <Panel title="单物品规则" count={settings ? ruleGroups.length : ''}>
           <div className="grid">
             <span className="faint small">默认跟随上方分类开关；单独设置“允许”或“禁止”时覆盖分类开关，优先级更高。每次最多发放 1000 个，且不能超过物品自身堆叠上限；可在单物品规则里调低。</span>
             {settings && settings.itemPolicy.overrides.length > 0 && <div className="att-list" aria-label="单物品规则列表">
-              {settings.itemPolicy.overrides.map(rule => {
-                const details = itemDetails.details[rule.itemId]; const brief = briefOf(details);
-                return <div className="p-att rule-row" key={rule.itemId}>
-                  <ItemIcon itemId={rule.itemId} brief={brief} size="sm" />
-                  <div className="nm"><ItemName itemId={rule.itemId} brief={brief} />
-                    <Pill kind={rule.allowed ? 'ok' : 'crit'}>{rule.allowed ? '单独允许' : '单独禁止'}</Pill></div>
+              {ruleGroups.map(group => {
+                const first = group.rules[0]; const details = itemDetails.details[first.itemId]; const brief = briefOf(details);
+                return <div className="p-att rule-row" key={group.name}>
+                  <ItemIcon itemId={first.itemId} brief={brief} size="sm" />
+                  <div className="nm"><ItemName itemId={first.itemId} brief={brief} showId={group.ids.length === 1} />
+                    {group.ids.length > 1 && <span className="faint small">（同名 {group.ids.length} 件）</span>}
+                    <Pill kind={group.allowed === null ? 'idle' : group.allowed ? 'ok' : 'crit'}>{group.allowed === null ? '混合' : group.allowed ? '单独允许' : '单独禁止'}</Pill></div>
                   <span className="inline-fields" style={{ justifyContent: 'flex-end' }}>
                     <span className="faint small">单次上限</span>
-                    <InputNumber<number> aria-label={`单次上限 ${rule.itemId}`} min={1} max={1000} precision={0} style={{ width: 92 }} disabled={locked}
-                      value={rule.maxPerMail ?? 1000} onChange={value => setLimit(rule.itemId, value ?? 1000)} />
+                    <InputNumber<number> aria-label={`单次上限 ${first.itemId}`} min={1} max={1000} precision={0} style={{ width: 92 }} disabled={locked}
+                      value={group.maxPerMail ?? 1000} onChange={value => setLimits(group.ids, value ?? 1000)} />
                   </span>
-                  <Button size="small" type="text" danger aria-label={`移除物品规则 ${rule.itemId}`} icon={<CloseOutlined />} disabled={locked}
-                    onClick={() => removeRule(rule.itemId)} />
+                  <Button size="small" type="text" danger aria-label={`移除物品规则 ${first.itemId}`} icon={<CloseOutlined />} disabled={locked}
+                    onClick={() => removeRules(group.ids)} />
                 </div>;
               })}
             </div>}
             {settings && <div className="item-search" aria-label="添加单物品规则">
-              <ItemSearch purpose="mail" requireQuery onExpired={onExpired} onDenied={onDenied}
+              <ItemSearch purpose="mail" requireQuery groupByName onExpired={onExpired} onDenied={onDenied}
                 emptyText={({ busy: reading, error }) => reading ? '' : error ? '目录读取失败' : '没有符合条件的物品'}
-                tags={entry => { const rule = ruleOf(entry.itemId);
-                  return rule ? <Pill kind={rule.allowed ? 'ok' : 'crit'}>{rule.allowed ? '单独允许' : '单独禁止'}</Pill> : null; }}
-                action={entry => { const rule = ruleOf(entry.itemId);
+                tags={entry => { const rules = (entry.groupItemIds ?? [entry.itemId]).map(ruleOf);
+                  const all = rules.every(rule => rule?.allowed === true); const none = rules.every(rule => rule?.allowed === false);
+                  return rules.some(Boolean) ? <Pill kind={all ? 'ok' : none ? 'crit' : 'idle'}>{all ? '单独允许' : none ? '单独禁止' : '部分覆盖'}</Pill> : null; }}
+                action={entry => { const ids = entry.groupItemIds?.length ? entry.groupItemIds : [entry.itemId];
+                  const rules = ids.map(ruleOf); const allAllowed = rules.every(rule => rule?.allowed === true); const allDenied = rules.every(rule => rule?.allowed === false);
+                  const label = ids.length > 1 ? `（${ids.length} 件同名）` : '';
                   return <span style={{ display: 'inline-flex', gap: 4 }}>
-                    <Button size="small" type={rule?.allowed === true ? 'primary' : 'default'} disabled={locked} aria-label={`允许物品 ${entry.itemId}`}
-                      onClick={() => setRule(entry.itemId, true)}>允许</Button>
-                    <Button size="small" danger type={rule?.allowed === false ? 'primary' : 'default'} disabled={locked} aria-label={`禁止物品 ${entry.itemId}`}
-                      onClick={() => setRule(entry.itemId, false)}>禁止</Button>
+                    <Button size="small" type={allAllowed ? 'primary' : 'default'} disabled={locked} aria-label={`允许物品 ${entry.itemId}`}
+                      onClick={() => setRules(ids, true)}>{ids.length > 1 ? '全部允许' : '允许'}{label}</Button>
+                    <Button size="small" danger type={allDenied ? 'primary' : 'default'} disabled={locked} aria-label={`禁止物品 ${entry.itemId}`}
+                      onClick={() => setRules(ids, false)}>{ids.length > 1 ? '全部禁止' : '禁止'}{label}</Button>
                   </span>; }} />
             </div>}
           </div>

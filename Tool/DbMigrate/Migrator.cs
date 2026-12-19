@@ -135,6 +135,7 @@ public static class Migrator
             [108] = ItemSlotForeignKeyUpgrade.Apply,
             [109] = PlayerPortalItemPolicyUpgrade.Apply,
             [110] = PlayerPortalGoldSwitchUpgrade.Apply,
+            [111] = PlayerPortalMallSwitchUpgrade.Apply,
         };
 
     private static void UpgradeCharacterPurchaseRestrictions(SqliteConnection connection)

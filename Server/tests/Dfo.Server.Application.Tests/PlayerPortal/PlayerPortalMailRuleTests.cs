@@ -92,6 +92,16 @@ public sealed class PlayerPortalMailRuleTests
     }
 
     [Fact]
+    public void Mall_switch_covers_cash_shop_items_before_the_category_switch()
+    {
+        var policy = PlayerPortalItemPolicy.Default with { Consumable = false, Mall = true };
+        Assert.False(policy.Allows("consumable", 3));
+        Assert.True(policy.Allows("consumable", 3, mall: true));
+        Assert.False((policy with { Mall = false }).Allows("consumable", 3, mall: true));
+        Assert.True((policy with { Mall = false, Overrides = [new(3, true)] }).Allows("consumable", 3, mall: true));
+    }
+
+    [Fact]
     public void Zero_limits_never_refuse()
     {
         rules.CheckMailLimits(PlayerPortalLimits.None, int.MaxValue, long.MaxValue - 1);

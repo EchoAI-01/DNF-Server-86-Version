@@ -8,7 +8,7 @@ export const RATE_LIMITED = '请求过于频繁，请稍后重试。';
 
 export type PlayerIdentity = { accountId: number; loginName: string; expiresAt: string };
 export type PlayerLimits = { ceraPerGrant: number; ceraPerDay: number; tokenCeraPerGrant: number; tokenCeraPerDay: number; mailGoldPerMail: number; mailsPerDay: number };
-export type PlayerItemCategoryPolicy = { equipment: boolean; material: boolean; consumable: boolean; quest: boolean; other: boolean };
+export type PlayerItemCategoryPolicy = { equipment: boolean; material: boolean; consumable: boolean; quest: boolean; other: boolean; mall: boolean };
 export type PlayerItemRule = { itemId: number; allowed: boolean; maxPerMail?: number | null };
 export type PlayerItemPolicy = PlayerItemCategoryPolicy & { overrides: PlayerItemRule[] };
 export type PlayerCharacter = { characterId: number; name: string; job: number; level: number; isOnline: boolean };

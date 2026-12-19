@@ -21,7 +21,7 @@ public sealed class SqlitePlayerPortalPersistenceTests
             Assert.False(PlayerPortalSettings.Default.Enabled);
             Assert.True(PlayerPortalSettings.Default.CeraEnabled && PlayerPortalSettings.Default.MailEnabled);
 
-            var policy = new PlayerPortalItemPolicy(true, false, true, false, true,
+            var policy = new PlayerPortalItemPolicy(true, false, true, false, true, true,
                 [new(27312, false), new(3037, true, 25)]);
             var first = new PlayerPortalSettings(true, false, false, true, new PlayerPortalLimits(1000, 1500, 200, 300, 5000, 3), policy, 99);
             await using (var transaction = scope.Begin())
@@ -32,6 +32,7 @@ public sealed class SqlitePlayerPortalPersistenceTests
             }
             var readFirst = await store.ReadSettingsAsync(default);
             Assert.Equal(first with { Revision = 1, ItemPolicy = first.ItemPolicy with { Overrides = readFirst.ItemPolicy.Overrides } }, readFirst);
+            Assert.True(readFirst.ItemPolicy.Mall);
 
             var second = first with { MailEnabled = false, Limits = PlayerPortalLimits.None };
             await using (var transaction = scope.Begin())
