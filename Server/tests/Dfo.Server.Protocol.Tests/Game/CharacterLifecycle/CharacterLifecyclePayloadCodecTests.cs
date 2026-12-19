@@ -133,9 +133,10 @@ public sealed class CharacterLifecyclePayloadCodecTests
     [InlineData(CharacterCreationStatus.Created, new byte[] { 0x01 })]
     [InlineData(CharacterCreationStatus.NameTaken, new byte[] { 0x00, 0x18 })]
     [InlineData(CharacterCreationStatus.InvalidName, new byte[] { 0x00, 0x9F })]
+    [InlineData(CharacterCreationStatus.UnknownJob, new byte[] { 0x00, 0x17 })]
     [InlineData(CharacterCreationStatus.NoFreeSlot, new byte[] { 0x00, 0x04 })]
     [InlineData(CharacterCreationStatus.MalformedRequest, new byte[] { 0x00, 0x04 })]
-    public void CreateRepliesCarryTheEnvelopeThenTheLegacyCode(
+    public void CreateRepliesCarryTheEnvelopeThenTheReason(
         CharacterCreationStatus status,
         byte[] expected) =>
         // 0x04 used to be sent bare, on the reading that any non-success status could lead. The

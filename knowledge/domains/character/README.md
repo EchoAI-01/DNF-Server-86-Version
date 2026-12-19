@@ -94,7 +94,7 @@ evidence:
   - Document/BlackDragonAndSecondAwakening-20261013.md
   - protocol/patterns/character-lifecycle.md
   - protocol/patterns/game-settings.md
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 # 角色、经验、技能与外观总览
@@ -176,7 +176,7 @@ updated: 2026-12-13
 
 ### 5. 职业与基础属性规则
 
-- **职业表示（`CharacterCareer`）**：保存 `Job`（0–255，创角现行允许 0–12，属性表支持 PVF 声明的 0–13）、`GrowType`（0–15）与 `Awakening`（0–15）。`PackedGrowType` 低 4 位为转职、高 4 位为觉醒。PVF 的 `[growtype N]` 对应 `GrowType = N - 1`；可编码不代表支持，规则服务仅接受 PVF 明确声明的职业组合（当前基准 PVF 共 174 组）。
+- **职业表示（`CharacterCareer`）**：保存 `Job`（0–255，创角要求属性表中存在对应的未转职、未觉醒组合，基准 PVF 的 `character/character.lst` 声明 0–13，含魔枪士 13）、`GrowType`（0–15）与 `Awakening`（0–15）。`PackedGrowType` 低 4 位为转职、高 4 位为觉醒。PVF 的 `[growtype N]` 对应 `GrowType = N - 1`；可编码不代表支持，规则服务仅接受 PVF 明确声明的职业组合（当前基准 PVF 共 174 组）。
 - **三段线性成长公式**（来源：`CharacterBaseStatRules.md`，基于 PVF 数据与上游 `CharacterStatComputer` 核对）：
   $$\text{RawStat}(L) = \text{Base} + \min(L - 1, 14) \times G_{\text{base}} + \operatorname{clamp}(L - 15, 0, 35) \times G_{\text{grow}} + \max(L - 50, 0) \times G_{\text{awake}}$$
   - `Awakening = 0` 时第三段沿用所选转职成长；`Awakening = 1 / 2` 分别使用对应觉醒段声明，不叠加两段觉醒。

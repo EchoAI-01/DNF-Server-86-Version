@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Networking.Tests.Characterization;
 using Dfo.Server.Testing;
@@ -32,7 +31,7 @@ public sealed class SkillCommandCustomizationWireTests
                     ON CONFLICT(character_id,mode,page_index,skill_id) DO NOTHING;
                 """, ct));
 
-        var initial = ReadSkillPages(player.Frames.Last(frame => frame.Is(0, 0x0013)));
+        var initial = player.Frames.Last(frame => frame.Is(0, 0x0013)).ReadSkillPages();
         var skillState = server.Services.GetRequiredService<ICharacterSkillStateDomainService>();
         var builds = await skillState.BuildsAsync(new(player.WireUserId), ct);
         Assert.True(builds.IsUnlocked(builds.Active), "The wire fixture must have its active build unlocked.");
@@ -52,7 +51,7 @@ public sealed class SkillCommandCustomizationWireTests
         Assert.Equal(new byte[] { 0, 0xfd }, await SendAsync(relogged, 0x014b, [1, 1, 0, 1, 4], ct));
         Assert.Equal(new byte[] { 0, 0xfd }, await SendAsync(relogged, 0x014c, [], ct));
         await relogged.SelectCharacterAsync(ct);
-        var after = ReadSkillPages(relogged.Frames.Last(frame => frame.Is(0, 0x0013)));
+        var after = relogged.Frames.Last(frame => frame.Is(0, 0x0013)).ReadSkillPages();
 
         Assert.Equal(new byte[] { 0, 8 }, after[0][1].Keys);
         Assert.Empty(after[1][1].Keys);
@@ -66,27 +65,5 @@ public sealed class SkillCommandCustomizationWireTests
     {
         await client.SendAsync(type, body, ct);
         return (await client.ReadUntilAsync(frame => frame.Is(1, type), ct)).Body.ToArray();
-    }
-
-    private static Dictionary<ushort, (byte Slot, byte Level, byte[] Keys)>[] ReadSkillPages(WireFrame frame)
-    {
-        var body = frame.Body;
-        var pages = new Dictionary<ushort, (byte Slot, byte Level, byte[] Keys)>[2];
-        for (var pageIndex = 0; pageIndex < pages.Length; pageIndex++)
-        {
-            var count = body[2];
-            body = body[3..];
-            var page = new Dictionary<ushort, (byte, byte, byte[])>();
-            for (var index = 0; index < count; index++)
-            {
-                var skillId = BinaryPrimitives.ReadUInt16LittleEndian(body[1..]);
-                var keyCount = body[4];
-                page.Add(skillId, (body[0], body[3], body.Slice(5, keyCount).ToArray()));
-                body = body[(5 + keyCount)..];
-            }
-            pages[pageIndex] = page;
-        }
-        Assert.Equal(4, body.Length);
-        return pages;
     }
 }

@@ -64,6 +64,7 @@ public enum CharacterCreationStatus
     InvalidName,
     NameTaken,
     NoFreeSlot,
+    UnknownJob,
 }
 
 public enum CharacterDeletionStatus

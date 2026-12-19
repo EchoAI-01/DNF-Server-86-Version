@@ -40,23 +40,17 @@ internal static class CreateCharacterPayloadCodec
     /// which is why the roster has to follow a success.
     /// </summary>
     /// <remarks>
-    /// The legacy server answered a full account or a malformed request with the bare byte
-    /// <c>0x04</c>, and this server reproduced it on the reading that a leading non-zero byte was
-    /// simply a non-success status. That reading was wrong. <c>0x04</c> is a reason code -- the
-    /// handler at <c>RVA 0x008CB460</c> compares it against <c>0x02</c>, <c>0x04</c>, <c>0x12</c>,
-    /// <c>0x13</c>, <c>0x16</c>, <c>0x17</c>, <c>0x18</c>, <c>0x9F</c> on its refusal path and
-    /// prints string <c>0x2AA</c> for it -- and the envelope byte in front of it is what says the
-    /// request failed. Sent bare, it was read as "succeeded", and the client ran the whole
-    /// post-creation path for a character that does not exist.
-    ///
-    /// The legacy inconsistency was therefore a legacy bug, not a second wire shape.
+    /// A21 distinguishes an unknown job (0x17) from a full roster (0x04). See the
+    /// refusal branches and localized strings in protocol/game/client-to-server/0x0005.md.
+    /// Keep the existing malformed-body fallback until a dedicated reason is verified.
     /// </remarks>
     public static byte[] Encode(CharacterCreationStatus status) => status switch
     {
         CharacterCreationStatus.Created => GameCmdEnvelope.Accept(),
         CharacterCreationStatus.NameTaken => GameCmdEnvelope.Refuse(0x18),
         CharacterCreationStatus.InvalidName => GameCmdEnvelope.Refuse(0x9F),
-        _ => GameCmdEnvelope.Refuse(0x04),
+        CharacterCreationStatus.UnknownJob => GameCmdEnvelope.Refuse(0x17),
+        CharacterCreationStatus.NoFreeSlot or CharacterCreationStatus.MalformedRequest => GameCmdEnvelope.Refuse(0x04),
     };
 }
 

@@ -18,7 +18,7 @@ namespace Dfo.Server.Application.Characters;
 /// </para>
 /// <para>
 /// Shared because the archive spells a job the same way wherever it names one -- a quest's target
-/// restriction and an item's <c>[usable job]</c> draw on the same fourteen families. A second copy
+/// restriction and an item's <c>[usable job]</c> draw on the same families. A second copy
 /// of this table would be a second thing to get right the next time a family is added, and the
 /// reference server's inventory module shows what that costs.
 /// </para>
@@ -38,6 +38,7 @@ internal static class CharacterJobFamilies
         8 or 10 => QuestJobRequirement.AwakenedMage,
         9 or 11 => QuestJobRequirement.AwakenedSwordman,
         12 => QuestJobRequirement.Knight,
+        13 => QuestJobRequirement.DemonicLancer,
         _ => QuestJobRequirement.Unrecognized,
     };
 }

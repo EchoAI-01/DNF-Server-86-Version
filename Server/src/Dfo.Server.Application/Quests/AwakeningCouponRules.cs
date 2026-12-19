@@ -12,7 +12,6 @@ internal static class AwakeningCouponRules
     {
         9 => QuestJobRequirement.DemonicSwordman,
         10 => QuestJobRequirement.CreatorMage,
-        13 => QuestJobRequirement.DemonicLancer,
         _ => CharacterJobFamilies.Resolve(job),
     };
 

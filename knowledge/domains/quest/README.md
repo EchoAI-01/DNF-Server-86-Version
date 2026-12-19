@@ -66,7 +66,7 @@ evidence:
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/CycleQuestBoardState-20261020.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/CycleQuestCompletionCrash-20261020.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/CycleQuestNativeSubmitDeployment-20261020.md
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 # 任务系统总览
@@ -186,7 +186,7 @@ PVF `[grade]` 映射为 `QuestGrade`（`QuestContent.cs`），服务端按分类
 
 ## 5. 转职与觉醒任务联动
 
-**觉醒任务完成券**　[一觉动作 118](../../../protocol/game/client-to-server/0x0204.md#一觉任务完成券动作-118) 和[二觉动作 120](../../../protocol/game/client-to-server/0x0204.md#二觉任务完成券动作-120) 通过 `AwakeningCouponRules` 选择本角色的任务链，复用 `QuestClearancePlanRuleService` 的清理和 `AwakeningEffects` 的技能合并。职业表只在此入口区分 9、10、13。普通任务奖励不随券发放。二觉券要求角色已一觉。阶段达标时可以补缺失的一觉标记，反向不一致时拒绝并记录警告。外传只处理自我觉醒任务。
+**觉醒任务完成券**　[一觉动作 118](../../../protocol/game/client-to-server/0x0204.md#一觉任务完成券动作-118) 和[二觉动作 120](../../../protocol/game/client-to-server/0x0204.md#二觉任务完成券动作-120) 通过 `AwakeningCouponRules` 选择本角色的任务链，复用 `QuestClearancePlanRuleService` 的清理和 `AwakeningEffects` 的技能合并。此入口单独区分职业 9、10。魔枪士（13）由共享的 `CharacterJobFamilies` 匹配 `[demonic lancer]`。普通任务奖励不随券发放。二觉券要求角色已一觉。阶段达标时可以补缺失的一觉标记，反向不一致时拒绝并记录警告。外传只处理自我觉醒任务。
 
 - **普通转职（`[grow type]`，`CareerChangeQuests.cs`）**：
   - 转职最终任务提交在单事务内完成职业写入、统一技能整理（保留通用技能与快捷栏、裁剪失效技能、赠送转职技能与可学技能树）、重算基础属性并刷新公共身份外观（同区/同副本仅广播公共身份，私有任务与技能不发给他人）。

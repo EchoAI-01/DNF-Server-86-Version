@@ -8,8 +8,7 @@ namespace Dfo.Server.Application.Characters;
 /// What a job starts with, and what a creation request may ask for.
 /// </summary>
 /// <remarks>
-/// Bounds and job ceiling carried over from the legacy server, which is the only evidence we have
-/// for them. The two byte bounds genuinely differ per protocol -- see <see cref="CharacterNameRules"/>.
+/// The two name byte bounds differ per protocol -- see <see cref="CharacterNameRules"/>.
 /// </remarks>
 internal sealed class CharacterCreationRuleService(
     ICharacterStatRuleService characterStats,
@@ -20,7 +19,6 @@ internal sealed class CharacterCreationRuleService(
     private const int NameCheckMaxBytes = 30;
     private const int CreateMinBytes = 2;
     private const int CreateMaxBytes = 18;
-    private const byte MaxJobId = 12;
 
     /// <summary>The first slot of the skill band the client's skill bar does not draw from.</summary>
     private const short FirstPassiveSlot = 102;
@@ -46,7 +44,11 @@ internal sealed class CharacterCreationRuleService(
     public bool CanExpandSlots(int extraSlots, int count) =>
         count > 0 && extraSlots >= 0 && count <= MaximumSlotLimit - AccountSlotLimit - extraSlots;
 
-    public bool IsKnownJob(byte job) => job <= MaxJobId;
+    public async ValueTask<bool> IsKnownJobAsync(byte job, CancellationToken cancellationToken)
+    {
+        await characterStats.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        return characterStats.SupportedCareers.Contains(new CharacterCareer(job));
+    }
 
     public CharacterNameShape InspectNameForCheck(byte[]? rawName) =>
         CharacterNameRules.Inspect(rawName, NameCheckMinBytes, NameCheckMaxBytes);

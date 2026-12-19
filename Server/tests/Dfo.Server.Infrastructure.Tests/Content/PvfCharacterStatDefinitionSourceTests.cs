@@ -75,9 +75,11 @@ public sealed class PvfCharacterStatDefinitionSourceTests
         using var provider = ContentArchive.CreateProvider();
         var source = new PvfCharacterStatDefinitionSource(provider);
 
-        // Character creation accepts job ids up to twelve, so every one of them has to answer.
-        for (byte job = 0; job <= 12; job++)
+        var definitions = await source.GetAllAsync(CancellationToken.None);
+        Assert.Contains(definitions, definition => definition.Job == 13);
+        foreach (var definition in definitions)
         {
+            var job = definition.Job;
             var stats = await source.GetInitialAsync(job, CancellationToken.None);
             Assert.True(stats.HpMax > 0, $"job {job} starts with no HP");
             Assert.True(stats.MpMax > 0, $"job {job} starts with no MP");

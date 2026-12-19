@@ -135,9 +135,9 @@ internal sealed class CharacterRosterDomainService(
         byte[] rawName,
         CancellationToken cancellationToken)
     {
-        if (!creationRules.IsKnownJob(job))
+        if (!await creationRules.IsKnownJobAsync(job, cancellationToken).ConfigureAwait(false))
         {
-            return new CharacterCreationResult(CharacterCreationStatus.MalformedRequest, null);
+            return new CharacterCreationResult(CharacterCreationStatus.UnknownJob, null);
         }
 
         if (creationRules.InspectNameForCreation(rawName) != CharacterNameShape.WellFormed)
