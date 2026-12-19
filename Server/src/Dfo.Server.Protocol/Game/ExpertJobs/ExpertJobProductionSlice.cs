@@ -187,7 +187,7 @@ internal sealed class GameExpertJobProductionCommandHandler(ISelectedSessionDoma
             return true;
         }
 
-        if (input.RecipeId <= 0 || input.Attempts == 0 || input.CardSlot < -1 || input.CardSlot >= 0 && input.Attempts != 1)
+        if (input.RecipeId <= 0 || input.Attempts == 0 || input.CardSlot < -1)
             return await RejectAsync(ExpertJobProductionRejection.InvalidState).ConfigureAwait(false);
         BusinessSlot? sourceCard = null;
         if (input.CardSlot >= 0)
@@ -209,7 +209,7 @@ internal sealed class GameExpertJobProductionCommandHandler(ISelectedSessionDoma
                 {
                     var enchanter = await role.GetEnchanterAsync(token).ConfigureAwait(false);
                     return enchanter is null ? new ExpertJobCraftResult(ExpertJobProductionRejection.InvalidState)
-                        : await enchanter.CraftBeadAsync(actor, input.RecipeId, card, unit.Footprint, token).ConfigureAwait(false);
+                        : await enchanter.CraftBeadAsync(actor, input.RecipeId, input.Attempts, card, unit.Footprint, token).ConfigureAwait(false);
                 }
                 var state = await role.GetStateAsync(token).ConfigureAwait(false);
                 var service = await FindProductionAsync(role, state.Type, token).ConfigureAwait(false);

@@ -51,6 +51,20 @@ internal sealed class ExpertEnchantmentRuleService(IEquipmentEnchantRuleService 
         return (success, success ? ExpertJobEquipmentRules.Between(random, rule.Experience.Minimum, rule.Experience.Maximum) : 0);
     }
 
+    internal (int Successes, int Failures, long ExperienceGain) RollBatch(ExpertEnchantmentRollRule rule, ushort attempts, int randomSeed)
+    {
+        var random = new Random(randomSeed);
+        var successes = 0;
+        var gain = 0L;
+        for (var attempt = 0; attempt < attempts; attempt++)
+        {
+            if (random.Next(100) >= rule.SuccessPercent) continue;
+            successes++;
+            gain += ExpertJobEquipmentRules.Between(random, rule.Experience.Minimum, rule.Experience.Maximum);
+        }
+        return (successes, attempts - successes, gain);
+    }
+
     internal (ExpertMachineMaintenanceRejection Rejection, (int Cost, int Endurance)? Quote) QuoteRepair(
         ExpertJobDefinition definition, EnchanterDefinition enchantment, uint experience, int endurance, int gold)
     {

@@ -18,8 +18,8 @@ public interface IAlchemistDomainService : IExpertJobProductionService;
 public interface IDollControllerDomainService : IExpertJobProductionService;
 public interface IEnchanterDomainService : IExpertJobProductionService
 {
-    ValueTask<ExpertJobCraftResult> CraftBeadAsync(SelectedSessionIdentity actor, int recipeId, BusinessSlot card,
-        IEffectFootprintRecorder footprint, CancellationToken ct);
+    ValueTask<ExpertJobCraftResult> CraftBeadAsync(SelectedSessionIdentity actor, int recipeId, ushort attempts,
+        BusinessSlot card, IEffectFootprintRecorder footprint, CancellationToken ct);
     ValueTask<EnchanterStoreUseResult> EnchantAsync(ExpertStoreVisit visit, int recipeId, BusinessSlot card, BusinessSlot target,
         IEffectFootprintRecorder footprint, CancellationToken ct);
     ValueTask<ExpertMachineMaintenanceResult> RepairAsync(SelectedSessionIdentity actor, IEffectFootprintRecorder footprint,
@@ -35,7 +35,10 @@ public sealed record EnchanterStoreUseReceipt(bool Succeeded, uint Experience, i
     bool LevelChanged, ExpertStoreClosure? ClosedStore);
 
 public sealed record EnchanterCardRecipe(byte Qualification, int RequiredLevel, int RequiredSkill,
-    IReadOnlyList<RecipeAmount> Materials, IReadOnlyDictionary<int, int> BeadsByCardId);
+    IReadOnlyList<RecipeAmount> Materials, IReadOnlyDictionary<int, int> BeadsByCardId)
+{
+    public IReadOnlyList<RecipeAmount> BeadMaterials { get; init; } = [];
+}
 
 public sealed record EnchanterCardRate(IReadOnlyList<int> SuccessByQualification, ExpertJobExperienceRange Experience);
 
