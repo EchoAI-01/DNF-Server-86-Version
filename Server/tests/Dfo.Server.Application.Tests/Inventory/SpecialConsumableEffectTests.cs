@@ -38,6 +38,8 @@ public sealed class SpecialConsumableEffectTests
     [Theory]
     [InlineData(8)]
     [InlineData(1085)]
+    [InlineData(2600018)]
+    [InlineData(2600021)]
     public async Task Legacy_client_recoveries_stay_ordinary_consumables_without_effect_tags(int itemId)
     {
         // Both templates recover locally on A21 and carry no recovery tag for the server to match.
