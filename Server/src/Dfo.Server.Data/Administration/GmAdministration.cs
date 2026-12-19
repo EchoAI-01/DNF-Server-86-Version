@@ -46,7 +46,8 @@ public sealed record GmAuditFilter(string? Action = null, string? Outcome = null
     public static GmAuditFilter All { get; } = new();
     public static IReadOnlySet<string> Actions { get; } = new HashSet<string>(StringComparer.Ordinal) { "ChangeDailyRefill", "ChangeEvent", "ChangeJoustParameters", "EditMailTemplate",
         "GrantCera", "Login", "Logout", "SaveInitialization", "SaveMailDraft", "SendOfficialMail", "SetJoustChampion",
-        "PlayerLogin", "PlayerLogout", "PlayerGrantCera", "PlayerSendMail", "ChangePlayerPortal", "KickPlayerSessions" };
+        "PlayerLogin", "PlayerLogout", "PlayerGrantCera", "PlayerSendMail", "ChangePlayerPortal", "KickPlayerSessions",
+        "ChangeAuctionRestock", "RestockAuction", "DelistAuction" };
     public static IReadOnlySet<string> Outcomes { get; } = new HashSet<string>(StringComparer.Ordinal) { Attention, "Succeeded", "Rejected", "RolledBack", "Unknown" };
     public static IReadOnlySet<string> Actors { get; } = new HashSet<string>(StringComparer.Ordinal) { GmAuditActors.Gm, GmAuditActors.Player };
     public bool IsValid => (Action is null || Actions.Contains(Action)) && (Outcome is null || Outcomes.Contains(Outcome))

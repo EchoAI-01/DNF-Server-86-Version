@@ -196,7 +196,8 @@ public sealed record AuctionItemDefinition(
     bool Timed,
     byte Rarity,
     byte MinimumLevel,
-    AuctionItemFamily Family);
+    AuctionItemFamily Family,
+    AuctionItemCategory Category = default);
 
 /// <summary>Coarse grouping that the client's category tree is matched against.</summary>
 public enum AuctionItemFamily : byte
@@ -210,6 +211,31 @@ public enum AuctionItemFamily : byte
     Avatar,
     Stackable,
 }
+
+[Flags]
+public enum AuctionJobGroup : ushort
+{
+    None = 0, Swordman = 1 << 0, Fighter = 1 << 1, Gunner = 1 << 2, Mage = 1 << 3,
+    Priest = 1 << 4, Thief = 1 << 5, Lancer = 1 << 6,
+    All = Swordman | Fighter | Gunner | Mage | Priest | Thief | Lancer,
+}
+
+public enum AuctionWeaponKind : byte
+{
+    None, ShortSword, Katana, Club, Greatsword, BeamSword, Knuckle, Gauntlet, Claw, BoxGlove, Tonfa,
+    Revolver, Automatic, Musket, Cannon, Bowgun, Spear, Pole, Rod, Staff, Broom, Cross, Rosary,
+    Totem, Scythe, Axe, Dagger, TwinSword, Wand, ChakraWeapon, Chakram, Vajra, Pike, Halberd, BeamSpear, Javelin,
+}
+
+public enum AuctionArmorMaterial : byte { None, Cloth, Leather, Light, Heavy, Plate }
+
+public enum AuctionEquipmentSlot : byte
+{
+    None, Weapon, Jacket, Shoulder, Pants, Shoes, Belt, Amulet, Ring, Wrist, Support, MagicStone, Earring, Title,
+}
+
+public readonly record struct AuctionItemCategory(
+    AuctionJobGroup Jobs, AuctionWeaponKind Weapon, AuctionArmorMaterial Material, AuctionEquipmentSlot Slot);
 
 /// <summary>PVF facts for listing and searching. Read only by <see cref="IAuctionRuleService"/>.</summary>
 public interface IAuctionItemDefinitionSource
@@ -271,7 +297,7 @@ public interface IAuctionRuleService
     ValueTask<AuctionItemDefinition?> DescribeAsync(int itemId, CancellationToken cancellationToken);
 
     /// <summary>Whether an item of <paramref name="family"/> belongs under the client's category node.</summary>
-    bool InCategory(ushort category, AuctionItemFamily family);
+    bool InCategory(ushort category, AuctionItemDefinition definition);
 
     /// <summary>The gold a consignment tier item stands for, or null when the item is not a tier.</summary>
     int? ConsignmentTierGold(int tierItemId);
@@ -284,6 +310,7 @@ public interface IAuctionRuleService
     /// <paramref name="average"/>, or null when the price is too far below it to be listed.
     /// </summary>
     int? ConsignmentFeeRate(long price, long average, AuctionEntitlement entitlement);
+    IReadOnlyList<AuctionConsignmentTier> ConsignmentTiers { get; }
 }
 
 /// <summary>Where listings and trades are kept. Data operations only; every rule is the house's.</summary>
@@ -294,6 +321,12 @@ public interface IAuctionDomainStore
     ValueTask<AuctionListing?> FindAsync(AuctionListingId listing, CancellationToken cancellationToken);
 
     ValueTask<int> CountActiveAsync(CharacterId seller, AuctionMarket market, CancellationToken cancellationToken);
+    ValueTask<IReadOnlyDictionary<int, int>> CountActiveByItemAsync(AuctionMarket market, DateTimeOffset now, CancellationToken cancellationToken);
+    ValueTask<IReadOnlyDictionary<int, int>> CountActiveByBotSellerAsync(DateTimeOffset now, CancellationToken cancellationToken);
+    ValueTask<int> DeleteExpiredBotsAsync(DateTimeOffset before, CancellationToken cancellationToken);
+    ValueTask<int> InsertRestockAsync(IReadOnlyList<AuctionListing> listings, CancellationToken cancellationToken);
+    ValueTask<AuctionRestockLiveSummary> ReadRestockSummaryAsync(DateTimeOffset now, CancellationToken cancellationToken);
+    ValueTask<int> DeleteActiveBotListingsAsync(IReadOnlyList<int>? itemIds, AuctionMarket? market, CancellationToken cancellationToken);
 
     /// <summary>Records a new top bid on an active listing; false when it is no longer active.</summary>
     ValueTask<bool> SetBidAsync(AuctionListingId listing, long amount, CharacterId bidder, AccountId bidderAccount, CancellationToken cancellationToken);

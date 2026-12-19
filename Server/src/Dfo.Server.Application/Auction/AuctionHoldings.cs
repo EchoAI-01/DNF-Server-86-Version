@@ -98,7 +98,9 @@ internal sealed class AuctionLotHandling(
         var prepared = new List<PreparedMailAttachment>();
         if (listing.Market == AuctionMarket.Items)
         {
-            var record = await Custody().TakeAuctionLotAsync(listing.Id, count, ct).ConfigureAwait(false);
+            var record = AuctionBotSellers.IsBot(listing.Seller) && listing.Item is { IsPile: false }
+                ? await CreateHouseOwnedLotAsync(listing, ct).ConfigureAwait(false)
+                : await Custody().TakeAuctionLotAsync(listing.Id, count, ct).ConfigureAwait(false);
             if (consumeTransfer && record.IsPile)
             {
                 var decision = await transferRules.CanSendAsync(record.Snapshot, sameAccount: false, ct).ConfigureAwait(false);
@@ -123,6 +125,13 @@ internal sealed class AuctionLotHandling(
             return;
         }
         await SendGoldAsync(recipient, checked(gold + listing.GoldAmount), letter.Body(listing), ct).ConfigureAwait(false);
+    }
+
+    private async ValueTask<ItemRecord> CreateHouseOwnedLotAsync(AuctionListing listing, CancellationToken ct)
+    {
+        if (listing.Item is not { IsPile: false } item || listing.QuantityInitial != 1)
+            throw new InvalidDataException("A house-owned equipment listing must contain one equipment snapshot.");
+        return await lifecycle.CreateAsync(item with { Count = 1, ItemUid = null }, ct).ConfigureAwait(false);
     }
 
     private async ValueTask SendGoldAsync(CharacterId recipient, int gold, string body, CancellationToken ct)
@@ -177,6 +186,7 @@ internal sealed class AuctionPurse(
 
     public async ValueTask PaySellerAsync(AuctionListing listing, long price, long fee, int deposit, int quantity, CancellationToken ct)
     {
+        if (AuctionBotSellers.IsBot(listing.Seller)) return;
         var net = checked((int)(price - fee));
         if (listing.Market == AuctionMarket.GoldConsignment)
         {

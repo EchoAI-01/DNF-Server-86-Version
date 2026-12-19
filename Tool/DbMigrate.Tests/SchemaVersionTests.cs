@@ -1484,7 +1484,7 @@ public sealed class SchemaVersionTests
             var migrated = Migrator.Migrate(path, backup: false);
 
             Assert.Equal((6L, (long)CharacterDatabaseSchema.Version), (migrated.From, migrated.To));
-            Assert.Equal(3, Scalar(path, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'auction_%'"));
+            Assert.Equal(4, Scalar(path, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'auction_%'"));
             Assert.Equal(86, Scalar(path, "SELECT level FROM characters WHERE character_id=71"));
             Assert.Equal(ShapeOf(fresh), ShapeOf(path));
             _ = Unversioned.Open(path);
@@ -1725,6 +1725,31 @@ public sealed class SchemaVersionTests
             Assert.Equal(0L, Scalar(path, "SELECT COUNT(*) FROM character_lethe_snapshot_skills"));
             Assert.Equal(0L, Scalar(path, "SELECT COUNT(*) FROM character_lethe_notices"));
             Assert.Null(Migrator.Migrate(path).Backup);
+        }
+        finally { SqliteConnection.ClearAllPools(); File.Delete(path); }
+    }
+
+    [Fact]
+    public void Version_one_hundred_eleven_adds_the_auction_restock_settings_row_and_keeps_existing_data()
+    {
+        var path = Unversioned.NewPath("auction-restock-settings-v111");
+        try
+        {
+            _ = Unversioned.Open(path);
+            var freshShape = ShapeOf(path);
+            Execute(path, """
+                DROP TABLE auction_restock_settings;
+                PRAGMA user_version=111;
+                INSERT INTO accounts(account_id,m_id) VALUES(7,'kept');
+                INSERT INTO characters(character_id,account_id,name,level) VALUES(71,7,'member',85);
+                """);
+            var migrated = Migrator.Migrate(path, backup: false);
+            Assert.Equal((111L, (long)CharacterDatabaseSchema.Version), (migrated.From, migrated.To));
+            Assert.Equal(freshShape, ShapeOf(path));
+            Assert.Equal(1L, Scalar(path, "SELECT COUNT(*) FROM accounts WHERE account_id=7 AND m_id='kept'"));
+            Assert.Equal(85L, Scalar(path, "SELECT level FROM characters WHERE character_id=71"));
+            Assert.Equal(0L, Scalar(path, "SELECT COUNT(*) FROM auction_restock_settings"));
+            _ = Unversioned.Open(path);
         }
         finally { SqliteConnection.ClearAllPools(); File.Delete(path); }
     }

@@ -49,7 +49,7 @@ public sealed class GmRouteFailureTests
                     await Expect(route, new PlayerPortalException(PlayerPortalRefusal.SettingsConflict, "stale"), 409);
                     await Expect(route, new PlayerPortalException(PlayerPortalRefusal.Invalid, "invalid"), 400);
                     break;
-                case "initialization" or "daily-refill" or "events":
+                case "initialization" or "daily-refill" or "events" or "auction":
                     await Expect(route, new InitializationConflictException(), 409);
                     break;
                 case "cera":

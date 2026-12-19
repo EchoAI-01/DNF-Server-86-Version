@@ -40,6 +40,7 @@ internal static class ContentWarmupExpectations
         Direct<Abstractions.Raids.IAntonRaidContentSource>("anton-raid", Infra("PvfAntonRaidContentSource")),
         Direct<Abstractions.Raids.IAntonRaidRewardContentSource>("anton-raid-rewards", Infra("PvfAntonRaidRewardContentSource")),
         Direct<Abstractions.Auction.IAuctionItemDefinitionSource>("auction-item-index", Infra("PvfAuctionItemDefinitionSource")),
+        Direct<Abstractions.Auction.IAuctionRestockItemSource>("auction-restock-items", Infra("PvfAuctionRestockItemSource")),
         Direct<IAvatarCompoundDefinitionSource>("avatar-compound", Infra("PvfAvatarCompoundDefinitionSource")),
         Direct<IAvatarConversionDefinitionSource>("avatar-conversion", Infra("PvfAvatarConversionDefinitionSource")),
         Direct<IAvatarDisjointDefinitionSource>("avatar-disjoint", Infra("PvfAvatarDisjointDefinitionSource")),
