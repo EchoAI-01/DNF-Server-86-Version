@@ -74,7 +74,7 @@ evidence:
   - eacd6d279731:Document/Verification/2026-09-20-portable-disjoint.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/A21-disjoint-contextValue-client-investigation.md
   - E:/Project/DNF/Document/tasks/expert-jobs/DomainDesign.md
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 # 装备穿戴、分解与养成操作
@@ -126,6 +126,7 @@ updated: 2026-12-13
 - **A21 增幅概率与失败惩罚**：
   - 目标等级 1–4 为 100%，5–10 为 80%/70%/60%/70%/60%/50%，11 为 40%，12 为 30%，13+ 为 20%。
   - 当前 4–6 失败减 1；当前 7–9 失败归 0；当前 10+ 失败损毁。
+  - **[增幅活动](../activities/README.md#普通-npc-增幅活动)** 只适用于普通 NPC 增幅。同类秘药取最高值，另加活动配置的百分点，最终封顶 100%。失败时按同一权益快照独立判定保护，先于保护券和掉级、损毁处罚。命中返回 `Retained`，扣金币与材料，原装备保级，不扣券、无损毁产物。未命中沿用原处罚与保护券选择。强化、勋章、便携工具、固定券和幸运类器具均不享受这两项权益。
   - **保护券优先级**：超级增幅保护券 `10007841`（当前 8+ 失败退至 7）优先于普通增幅保护券 `10004511`（保毁归 0）；成功不扣券，强化保护券不参与增幅。
   - **字段与产物**：仅修改 `Attribute` 低 5 位升级等级，保留 UID、红字类型/初始基值（`AmplifyValue`）、附魔、品级与锻造；损毁时追加产物 `3244`（浓缩的纯洁之骸）。
   - **零晶体过滤**：`AccountMaterialNotifications` 统一过滤 0 余额，避免耗尽晶体时弹出“获得×0”。

@@ -55,3 +55,7 @@ BodyLength = 未知（字段集合已知不完整）
 并在此说明产生它的客户端动作。证据规则见 [evidence.md](../../evidence.md)。
 
 **CurrentImplementation / TCP 自动化。** [固定 Buff 1023](../client-to-server/0x0204.md#毁灭纪胶囊的独立-buff-映射) 在通关结算提交后移除，正文为单项计数 1 和小端 u32 编号。重复结算不重发。尚未取得 A21 实机样本。
+
+## 增幅活动 #138
+
+**CurrentImplementation / 集成测试**。GM 停用或定时结束时按当前会话移除 [1017](NOTI-0x01E8.md#增幅活动-138)，正文为 `01 F9 03 00 00`。[托管活动测试](../../../Server/tests/Dfo.Server.Host.Tests/Game/ManagedEventBaseline/AmplificationActivityTests.cs) 校验编码帧，A21 图标实际消失时机待实测。

@@ -157,6 +157,7 @@ internal sealed partial class EquipmentUpgradeRuleService
         public bool CanUseAutomaticProtection => !medal && (canDestroy
             || kind == EquipmentUpgradeKind.Amplification && row.PenaltyType == 2);
         public bool CanUseChanceBenefits => !medal && !portable && kind is EquipmentUpgradeKind.Reinforcement or EquipmentUpgradeKind.Amplification;
+        public bool CanUseFailureProtection => CanUseChanceBenefits && (canDestroy || row.PenaltyType == 2);
         public ValueTask<EquipmentReinforcementProtectionDefinition?> ProtectionAsync(int itemId, CancellationToken ct) =>
             medal ? ValueTask.FromResult<EquipmentReinforcementProtectionDefinition?>(null) : definitions.GetProtectionAsync(itemId, ct, kind);
 

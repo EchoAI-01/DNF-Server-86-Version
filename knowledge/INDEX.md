@@ -40,7 +40,7 @@
 
 | 域目录 | 标题 | 状态 | 文档数 | 关联协议 |
 | --- | --- | --- | ---: | --- |
-| `activities` | [活动系统总览](domains/activities/README.md) | `active` | 2 | `0x0010`, `NOTI-0x0015`, `0x001E`, `NOTI-0x0023`, `0x002C` 等 40 条 |
+| `activities` | [活动系统总览](domains/activities/README.md) | `active` | 2 | `0x0010`, `NOTI-0x0015`, `0x001E`, `NOTI-0x0023`, `0x002C` 等 42 条 |
 | `auction` | [拍卖行与金币寄售总览](domains/auction/README.md) | `active` | 1 | `NOTI-0x00A9`, `0x00B6`, `0x00B7`, `NOTI-0x00B7`, `0x00B8` 等 12 条 |
 | `character` | [角色、经验、技能与外观总览](domains/character/README.md) | `active` | 4 | `NOTI-0x0002`, `0x0003`, `0x0004`, `0x0005`, `0x0006` 等 56 条 |
 | `contracts` | [契约系统总览](domains/contracts/README.md) | `active` | 2 | `NOTI-0x000E`, `0x0012`, `NOTI-0x0023`, `NOTI-0x0024`, `NOTI-0x0025` 等 17 条 |

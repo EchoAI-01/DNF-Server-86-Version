@@ -4,6 +4,10 @@
 
 [CMD 0x0005](game/client-to-server/0x0005.md#a21-创角职业与失败提示)（ClientStatic / CurrentImplementation）。按 PVF 基础职业表接受魔枪士 13，未知职业返回 `00 17`，满槽返回 `00 04`。**ClientVerified**。A21 实机创建魔枪士和守护者通过，见[实测记录](../Document/tasks/lancer-144/user-test.md)。
 
+## 普通 NPC 增幅活动（#138）
+
+**CurrentImplementation / 自动验证**。活动日历与 [NOTI 0x01E8](game/server-to-client/NOTI-0x01E8.md#增幅活动-138) 的 1017 图标已通过选角 TCP 测试。在线启停按当前会话添加或[移除](game/server-to-client/NOTI-0x01E9.md#增幅活动-138)。[普通增幅](game/client-to-server/0x0050.md#增幅活动-138) 沿用原请求和响应。A21 原生显示与实机结算待验。
+
 ## 晶体/灵魂仓库直拖与金库存取（#124，2026-12-19）
 
 **ClientStatic / CurrentImplementation / ClientVerified**。[CMD 0x0013](game/client-to-server/0x0013.md#2026-12-18-晶体灵魂仓库直拖-00-与背包金库存取124) 静态确认 A21 晶体/灵魂仓库 UI 仅接收来自个人金库（`dragSource=8`）且数量 `>1` 的拖放，经拆分窗向服务端发送目标 `0/0`（`Main/0`）；背包直接拖入晶体仓库客户端不发包。已接入目标 `0/0` 自动归入对应共享材料槽（`Main/354..364`）、个人/账号金库取回共享材料至背包材料页时自动归入共享材料槽、`Main` 随身槽与共享材料槽显式互移，以及非法/未映射槽位返回 `NotMovable (23)` 拒绝（不再抛异常断线）。`Client-124`（2026-12-19）已实机验证个人/账号金库存入晶体仓库（含空槽、合堆、`srcSlot==0`、反向拆分）与背包晶块经金库归入，用户确认通过。

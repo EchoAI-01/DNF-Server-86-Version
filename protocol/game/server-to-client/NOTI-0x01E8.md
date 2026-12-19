@@ -91,3 +91,9 @@ TCP 测试覆盖 235 的 5 → 4、241 的 1 → 移除和重复结算。测试�
 
 **待实测**。客户端可更新同编号的提示数据，未证实有本地独立扣次或清零逻辑。
 是否还需 01EA 激活、实际图标、刷新时点、放弃副本与切换角色后的显示均待验。
+
+## 增幅活动 #138
+
+**ContentStatic / Confirmed**。开发内容 0.3.6-dev.1，PVF CEDE9FB0，`etc/variousbufflist.etc` 的 1017 属于 DailyBuff，图标 189，唯一效果为 `buff_icon_only`，参数 73134。该项没有增幅概率或失败保护字段。
+
+**CurrentImplementation / TCP 自动验证**。[选角测试](../../../Server/tests/Dfo.Server.Host.Tests/AmplificationEventTcpTests.cs) 收到含本服活动 61038 的日历后收到单条 1017，三个状态值均为零。在线开启、入图、本人回城沿用同一消息。关闭走 [0x01E9](NOTI-0x01E9.md#增幅活动-138)。图标仅用于提示，实际数值写在日历说明。A21 工具提示、跨图显示、日常 Buff 冲突和 NPC 面板概率均待实测。

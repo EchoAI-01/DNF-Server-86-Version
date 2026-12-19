@@ -75,7 +75,7 @@ internal abstract record ManagedEventClientContext(SelectedSessionIdentity Sessi
     internal sealed record CarriedItemsChanged(SelectedSessionIdentity Session, DateTimeOffset At, IReadOnlyList<int> ItemIds)
         : ManagedEventClientContext(Session, At, ManagedEventClientMoment.CarriedItemsChanged);
 
-    internal sealed record FatigueProjected(SelectedSessionIdentity Session, DateTimeOffset At)
+    internal sealed record FatigueProjected(SelectedSessionIdentity Session, DateTimeOffset At, bool DungeonEntry = false)
         : ManagedEventClientContext(Session, At, ManagedEventClientMoment.FatigueProjected);
 
     /// <param name="At">The selection's <c>PreparedAt</c>.</param>

@@ -20,6 +20,7 @@ using Dfo.Server.Protocol.Game.PcRoomTimePoint;
 using Dfo.Server.Protocol.Game.FatigueReward;
 using Dfo.Server.Protocol.Game.SeriaCommission;
 using Dfo.Server.Protocol.Game.ManagedEvents;
+using Dfo.Server.Protocol.Game.Amplification;
 using Dfo.Server.Protocol.Game.HotTime;
 using Dfo.Server.Protocol.Game.Altar;
 using Dfo.Server.Protocol.Game.GuardianAltar;
@@ -246,6 +247,7 @@ public sealed class ProtocolModule : IServerModule
         services.AddSeriaDecorationSlice();
         services.AddFarmSlice();
         services.AddHotTimeSlice();
+        services.AddAmplificationSlice();
         services.AddWeeklyAttendanceSlice();
         services.AddPairPuzzleSlice();
         Game.FourDayChallenge.FourDayChallengeRegistration.AddFourDayChallengeSlice(services);

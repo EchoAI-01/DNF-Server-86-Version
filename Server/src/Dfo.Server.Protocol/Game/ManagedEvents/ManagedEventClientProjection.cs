@@ -42,8 +42,8 @@ internal sealed class ManagedEventClientProjection(IEnumerable<RegisteredManaged
 
     /// <summary>Frames activities place right after a projected fatigue frame; all are notifications.</summary>
     public async ValueTask<IReadOnlyList<IGameNotiMessage>> AfterFatigueAsync(SelectedSessionIdentity session,
-        DateTimeOffset at, CancellationToken cancellationToken) =>
-        (await ComposeAsync(new ManagedEventClientContext.FatigueProjected(session, at), cancellationToken).ConfigureAwait(false))
+        DateTimeOffset at, CancellationToken cancellationToken, bool dungeonEntry = false) =>
+        (await ComposeAsync(new ManagedEventClientContext.FatigueProjected(session, at, dungeonEntry), cancellationToken).ConfigureAwait(false))
             .At(ManagedEventClientAnchor.AfterFatigue)
             .Select(frame => frame as IGameNotiMessage
                 ?? throw new InvalidOperationException($"{frame.GetType().Name} cannot follow the fatigue frame."))

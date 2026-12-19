@@ -152,6 +152,10 @@
     "hasParameters": false
   },
   {
+    "typeKey": "npc-amplification",
+    "hasParameters": true
+  },
+  {
     "typeKey": "pair-puzzle",
     "hasParameters": false
   },

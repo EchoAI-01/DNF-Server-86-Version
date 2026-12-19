@@ -20,6 +20,8 @@ protocols:
   - NOTI-0x006C
   - NOTI-0x0114
   - NOTI-0x0139
+  - NOTI-0x01E8
+  - NOTI-0x01E9
   - NOTI-0x01EB
   - NOTI-0x0266
   - NOTI-0x0267
@@ -45,23 +47,23 @@ evidence:
   - Document/JoustEvents.md
   - protocol/patterns/a21-hot-time.md
   - protocol/patterns/flow-circus.md
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # 活动系统总览
 
-本域覆盖由 GM 统一托管生命周期、按服务端查询时刻判定开放的全部运营活动框架与 57 个具体活动特性，包括活动配置与期次、城镇动态 NPC 显隐、受控内容门禁、在线刷新与客户端组帧，以及签到/在线/热时/小游戏/限时副本等玩法入口。
+本域覆盖由 GM 统一托管生命周期、按服务端查询时刻判定开放的全部运营活动框架与具体活动特性，包括活动配置与期次、城镇动态 NPC 显隐、受控内容门禁、在线刷新与客户端组帧，以及签到/在线/热时/小游戏/限时副本等玩法入口。
 
 > 重点专项活动（赫拉斯 3×3、幸运星武器租赁、骑士团马上比武、牛头怪王国、南部溪谷、幸运角色）详规见 [重点托管活动与限时玩法专题](featured-events.md)。
 
 ## 域边界与子系统划分
 
-当前 `Server/src/Dfo.Server.Application/Events/Features/` 共登记 **57 个活动目录**，按形态划分为四类：
+当前 `Server/src/Dfo.Server.Application/Events/Features/` 中的活动，按形态划分为四类：
 
 | 类别 | 职责边界 | 代表特性目录 |
 | --- | --- | --- |
 | **托管框架核心 (`ManagedEvents`)** | 声明注册、GM 配置与修订号校验、期次切换与重置、时间边界对账、`IContentGate` 受控内容门禁、统一客户端组帧与在线刷新 | `Application/Events/`、`Protocol/Game/ManagedEvents/`、`GmWeb/ManagedEvents/` |
-| **签到 / 在线 / 热时与成长福利** | 每日与累计周签到、疲劳累计领奖、网吧在线点数、热时与活动 Buff、无限疲劳、爆率提升、幸运角色、新手/回归与成长支援、四天一挑战、赛丽亚特殊委托、凤凰武器、幻影强化铁砧 | `DailyAttendance`、`WeeklyAttendance`、`FatigueReward`、`PcRoomTimePoint`、`HotTime`、`UnlimitedFatigue`、`DropRate`、`LuckyCharacterSchedule`、`GrowthSupport`、`GrowthEquipment`、`FourDayChallenge`、`SeriaCommission`、`PhoenixWeapon`、`PhantomAnvil`、`RecommendedClear`、`HotDeal` |
+| **签到 / 在线 / 热时与成长福利** | 每日与累计周签到、疲劳累计领奖、网吧在线点数、热时与活动 Buff、无限疲劳、爆率提升、增幅活动、幸运角色、新手/回归与成长支援、四天一挑战、赛丽亚特殊委托、凤凰武器、幻影强化铁砧 | `DailyAttendance`、`WeeklyAttendance`、`FatigueReward`、`PcRoomTimePoint`、`HotTime`、`UnlimitedFatigue`、`DropRate`、`Amplification`、`LuckyCharacterSchedule`、`GrowthSupport`、`GrowthEquipment`、`FourDayChallenge`、`SeriaCommission`、`PhoenixWeapon`、`PhantomAnvil`、`RecommendedClear`、`HotDeal` |
 | **活动小游戏与交互玩法** | 城镇/窗口原生交互小游戏、养成小屋、农场、赛丽亚房间装饰、骑士马战等 | `Bingo`、`DiceBoard`、`Fishing`、`Farm`、`Joust`、`CardGame`、`Mahjong`、`SlotMachine`、`GuessNumber`、`PairPuzzle`、`LuckyPick`、`LuckyBalloon`、`HugePumpkin`、`Beanstalk`、`AdventurerTraining`、`SeriaDecoration`、`JewelryBattle`、`Snorkeling` |
 | **定时活动副本与城镇入口 (`*Entrance`)** | 随活动启停开放的副本、任务与活动城镇门禁，复用主干副本/任务/城镇机制 | `SouthernDaleEntrance`、`HerasEntrance`、`SaoTowerEntrance`、`BossTowerEntrance`、`DailyBossTower`、`EpicRoadEntrance`、`RoundTableEntrance`、`TauKingdomEntrance`、`ThreeKingdomsEntrance`、`TreasureCityEntrance`、`MoroLaboratoryEntrance`、`BattleshipGraciaEntrance`、`GothicPartyEntrance`、`HalloweenTrainEntrance`、`GuardianAltarEntrance`、`CaptureAntonie`、`FriendshipHell`、`KronosEntrance`、`YundyRunEntrance`、`TerraRaceEntrance` |
 
@@ -93,6 +95,12 @@ updated: 2026-12-18
   7. **城镇切区**：`AfterTownAreaArrival`
 - **城镇活动 NPC 显隐**：同一个点位只允许单一来源（PVF 静态点位 + 原生条件，或 `NOTI 0x027F` 动态点位）。动态点位开放时按“先撤下再显示”、关闭时“只撤下”保证幂等；首次保存 GM 配置前不接管原有显示的点位声明 `TownNpcsAwaitConfiguration`；多活动共用 NPC 使用 `TownNpcsOpenWith`。
 
+### 普通 NPC 增幅活动
+
+`npc-amplification`（本服编号 61038）默认关闭。GM 设置起止时间、成功率加成 `successBonusPoints`（百分点）和失败保护概率 `failureProtectionPercent`（%），两项均需填写 0 至 100 的整数。活动日历随配置显示两项数值。[结算与保护券顺序](../inventory/equipment-and-disjoint.md#3-强化增幅与保护券0x0050)由装备规则维护。
+
+[增幅活动投影](../../../Server/src/Dfo.Server.Protocol/Game/Amplification/AmplificationRegistration.cs)在选角、入图和本人回城时补发有效图标。配置变更或时间边界对账触发在线添加或移除，换角色和重新连接时重新读取。图标可能延迟一个调度周期，权益按结算时刻生效。显示候选与验收边界见 [NOTI 0x01E8](../../../protocol/game/server-to-client/NOTI-0x01E8.md#增幅活动-138)。
+
 ## 关联协议表
 
 以下列出活动框架核心协议及代表性活动入口（各小游戏专属协议页归于对应特性子主题）：
@@ -119,7 +127,7 @@ updated: 2026-12-18
 
 - **框架核心**：
   - 契约：`Server/src/Dfo.Server.Abstractions/Events/`（含 `Features/` 下 31 个特性契约子目录）
-  - 领域与注册：`Server/src/Dfo.Server.Application/Events/`（含 `Features/` 下 57 个托管活动特性目录）
+  - 领域与注册：`Server/src/Dfo.Server.Application/Events/`（含 `Features/` 下各托管活动特性目录）
   - 数据模型：`Server/src/Dfo.Server.Data/Events/`
   - 持久化：`Server/src/Dfo.Server.Persistence/Events/`（`event_configuration`、`event_activation_state` 及各特性表）
 - **协议投影与公共切片**：

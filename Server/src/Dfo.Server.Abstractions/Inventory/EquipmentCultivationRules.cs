@@ -18,7 +18,10 @@ public sealed record EquipmentProtectionChoice(BusinessSlot Slot,
 
 public sealed record EquipmentReinforcementFailureContext(
     EquipmentReinforcementProtectionDefinition? Protection, int AdditionalItemDraw, int GreatDraw,
-    EquipmentUpgradeKind Kind = EquipmentUpgradeKind.Reinforcement);
+    EquipmentUpgradeKind Kind = EquipmentUpgradeKind.Reinforcement)
+{
+    public (int Percent, int Draw)? FailureProtection { get; init; }
+}
 
 public sealed record EquipmentReinforcementFailureReward(int ItemId, int Count);
 
@@ -56,6 +59,7 @@ public interface IEquipmentReinforcementRule
     bool CanDestroy { get; }
     bool CanUseAutomaticProtection { get; }
     bool CanUseChanceBenefits => false;
+    bool CanUseFailureProtection => false;
     ValueTask<EquipmentReinforcementProtectionDefinition?> ProtectionAsync(int itemId, CancellationToken ct);
     ValueTask<EquipmentProtectionChoice?> SelectAutomaticProtectionAsync(
         IReadOnlyList<EquipmentProtectionCandidate> candidates, CancellationToken ct);
