@@ -55,6 +55,18 @@ public sealed class SpecialConsumableEffectTests
         Assert.Null(await rules.OrdinaryUseRuleAsync(9999, default));
     }
 
+    [Fact]
+    public async Task Client_side_town_protection_potion_is_consumable()
+    {
+        var declaration = ItemUseRules.Potion() with { StackableType = "[expert town potion]", RootTags = [] };
+        var rules = new ItemUseEffectRuleService(
+            new ItemUseRuleService(new FakeItemUseRules((2600010, declaration))),
+            TestRequired.Absent<IStackableActionDefinitionSource>(),
+            TestRequired.Absent<Dfo.Server.Abstractions.Configuration.IDailyResetRuleService>());
+
+        Assert.Equal(declaration, await rules.OrdinaryUseRuleAsync(2600010, default));
+    }
+
     [Theory]
     [InlineData(3,3,true)]
     [InlineData(0,3,false)]

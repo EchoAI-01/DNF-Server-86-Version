@@ -114,6 +114,7 @@ public sealed class RealConsumableIntegrationTests
     [InlineData(1085)]
     [InlineData(2600018)]
     [InlineData(2600021)]
+    [InlineData(2600010)]
     [InlineData(2600027)]
     public async Task Legacy_client_recoveries_consume_one_item_with_the_real_content_rule(int itemId)
     {
@@ -398,7 +399,7 @@ public sealed class RealConsumableIntegrationTests
             ValueTask.FromResult<ItemPlacement?>(itemId switch
             {
                 24 or 25 => new(7, 1000, new(BusinessInventorySpace.CreatureConsumable, 0, 50)),
-                10008223 or 490003224 or 3 or 8 or 1085 or 2600018 or 2600020 or 2600021 or 2600027 or 490003164 or 490003405 or 490001881 or 490001882 or 490003159 or 490003277
+                10008223 or 490003224 or 3 or 8 or 1085 or 2600010 or 2600018 or 2600020 or 2600021 or 2600027 or 490003164 or 490003405 or 490001881 or 490001882 or 490003159 or 490003277
                     or 10002384 or 7432 or 7434 or 7457 or 490003400 or 10_006_007 => new(2, 1000, new(BusinessInventorySpace.Consumable, 0, 55)),
                 63001 => new(5, 1, new(BusinessInventorySpace.CreatureInventory, 0, 139))
                     { WorldClass = ItemWorldClass.Creature },
