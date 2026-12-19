@@ -48,11 +48,12 @@ internal sealed class ItemCatalogRuleService(IItemCatalogSource source, IPackage
 
 internal static class PermanentOrdinaryItemRules
 {
-    public static bool Allows(ItemCatalogDefinition definition)
+    public static bool Allows(ItemCatalogDefinition definition, bool allowGrantWrapper = false)
     {
         var item = definition.Item; var p = definition.Placement;
-        // A [cera package] / [cera booster] is granted as its contents; a configured grant of the wrapper is refused.
-        return item.ItemId == definition.Entry.ItemId && item.Supported && !item.ExpandsWhenGranted && item.DefaultPeriodDays == 0
+        // A [cera package] / [cera booster] is normally granted as its contents; the player portal may mail the
+        // closed wrapper when its mall switch is on, so the caller can relax only that one declaration.
+        return item.ItemId == definition.Entry.ItemId && item.Supported && (!item.ExpandsWhenGranted || allowGrantWrapper) && item.DefaultPeriodDays == 0
             && item.AbsoluteExpiration == 0 && item.PremiumType == 0 && p.ItemKind is not (0 or 5 or 6 or 7 or 8)
             && item.Placement.ItemKind == p.ItemKind && item.Placement.WorldClass == p.WorldClass
             && item.Placement.Lifetime == p.Lifetime

@@ -71,10 +71,12 @@ internal sealed class ItemCatalogDomainService(IItemCatalogRuleService rules,
             && (allow is null || allow(definition));
     }
 
-    public async ValueTask<ItemCatalogDetails> ItemAsync(int itemId, string? selectionKey, CancellationToken ct)
+    public async ValueTask<ItemCatalogDetails> ItemAsync(int itemId, string? selectionKey, CancellationToken ct,
+        Func<ItemCatalogDefinition, bool>? allow = null)
     {
         var policy = Selection(selectionKey); var definition = await rules.DefinitionAsync(itemId, ct);
-        if (policy is not null && !policy.Allows(definition)) throw new ArgumentException("此物品不支持当前用途。");
+        if (policy is not null && !policy.Allows(definition) || allow is not null && !allow(definition))
+            throw new ArgumentException("此物品不支持当前用途。");
         return await rules.DetailsAsync(definition, ct);
     }
 
