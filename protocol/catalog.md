@@ -1,8 +1,8 @@
 # 协议清单
 
-## 魔枪士创角（#144，2026-12-19）
+## 魔枪士创角（#144，2026-12-20）
 
-[CMD 0x0005](game/client-to-server/0x0005.md#a21-创角职业与失败提示)（ClientStatic / CurrentImplementation）。按 PVF 基础职业表接受魔枪士 13，未知职业返回 `00 17`，满槽返回 `00 04`。A21 实机验收待完成。
+[CMD 0x0005](game/client-to-server/0x0005.md#a21-创角职业与失败提示)（ClientStatic / CurrentImplementation）。按 PVF 基础职业表接受魔枪士 13，未知职业返回 `00 17`，满槽返回 `00 04`。**ClientVerified**。A21 实机创建魔枪士和守护者通过，见[实测记录](../Document/tasks/lancer-144/user-test.md)。
 
 ## 晶体/灵魂仓库直拖与金库存取（#124，2026-12-19）
 
