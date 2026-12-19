@@ -67,12 +67,12 @@ public sealed class AmplificationActivityTests
         Assert.DoesNotContain(await server.EntryAsync(), IsAdded);
 
         static bool IsAdded(string line) => line.Contains(" 0:01E8 ", StringComparison.Ordinal)
-            && line.EndsWith("01F9030000000000000000000000000000", StringComparison.Ordinal);
+            && line.EndsWith("0180710000000000000000000000000000", StringComparison.Ordinal);
 
         void AssertIcon(ushort opcode)
         {
             var frame = Assert.Single(server.SelectedFrames, frame => frame[0] == 0 && BitConverter.ToUInt16(frame, 1) == opcode);
-            Assert.Equal(opcode == 0x01E8 ? "01F9030000000000000000000000000000" : "01F9030000",
+            Assert.Equal(opcode == 0x01E8 ? "0180710000000000000000000000000000" : "0180710000",
                 Convert.ToHexString(frame.AsSpan(15)));
         }
 
@@ -90,5 +90,5 @@ internal sealed partial class ManagedEventBaselineHost
     internal Task<int> AmplificationIconsAfterFatigueAsync(bool dungeonEntry) =>
         TestGameplay.RunAsync(Services, async () =>
             (await Get<ManagedEventClientProjection>().AfterFatigueAsync(Session, Now, default, dungeonEntry))
-                .OfType<CharacterBuffAdded>().Count(buff => buff.BuffId == 1017));
+                .OfType<CharacterBuffAdded>().Count(buff => buff.BuffId == 29056));
 }

@@ -99,7 +99,7 @@ updated: 2026-12-19
 
 `npc-amplification`（本服编号 61038）默认关闭。GM 设置起止时间、成功率加成 `successBonusPoints`（百分点）和失败保护概率 `failureProtectionPercent`（%），两项均需填写 0 至 100 的整数。活动日历随配置显示两项数值。[结算与保护券顺序](../inventory/equipment-and-disjoint.md#3-强化增幅与保护券0x0050)由装备规则维护。
 
-[增幅活动投影](../../../Server/src/Dfo.Server.Protocol/Game/Amplification/AmplificationRegistration.cs)在选角、入图和本人回城时补发有效图标。配置变更或时间边界对账触发在线添加或移除，换角色和重新连接时重新读取。图标可能延迟一个调度周期，权益按结算时刻生效。显示候选与验收边界见 [NOTI 0x01E8](../../../protocol/game/server-to-client/NOTI-0x01E8.md#增幅活动-138)。
+[增幅活动投影](../../../Server/src/Dfo.Server.Protocol/Game/Amplification/AmplificationRegistration.cs)在选角、入图和本人回城时补发有效图标。配置变更或时间边界对账触发在线添加或移除，换角色和重新连接时重新读取。图标可能延迟一个调度周期，权益按结算时刻生效。「幸运增幅」图标需配套 [PVF 与 dstr.dat](../../../Document/tasks/amplification-event-138/user-test.md#专属图标)。显示与验收边界见 [NOTI 0x01E8](../../../protocol/game/server-to-client/NOTI-0x01E8.md#增幅活动-138)。
 
 ## 关联协议表
 

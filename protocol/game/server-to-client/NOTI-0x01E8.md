@@ -94,6 +94,14 @@ TCP 测试覆盖 235 的 5 → 4、241 的 1 → 移除和重复结算。测试�
 
 ## 增幅活动 #138
 
-**ContentStatic / Confirmed**。开发内容 0.3.6-dev.1，PVF CEDE9FB0，`etc/variousbufflist.etc` 的 1017 属于 DailyBuff，图标 189，唯一效果为 `buff_icon_only`，参数 73134。该项没有增幅概率或失败保护字段。
+**ContentStatic / Confirmed**。开发内容 0.3.6-dev.1，PVF CEDE9FB0，`etc/variousbufflist.etc` 的 1017 属于 DailyBuff，图标 189，唯一效果为 `buff_icon_only`，参数 73134。该项没有增幅概率或失败保护字段。A21 的 dstr.dat FILE/102 中 73134 为「天天Buff时间！」。
 
-**CurrentImplementation / TCP 自动验证**。[选角测试](../../../Server/tests/Dfo.Server.Host.Tests/AmplificationEventTcpTests.cs) 收到含本服活动 61038 的日历后收到单条 1017，三个状态值均为零。在线开启、入图、本人回城沿用同一消息。关闭走 [0x01E9](NOTI-0x01E9.md#增幅活动-138)。图标仅用于提示，实际数值写在日历说明。A21 工具提示、跨图显示、日常 Buff 冲突和 NPC 面板概率均待实测。
+**ClientVerified**。旧版实测日历与 1017 图标可见，悬浮提示与原生日常活动混淆。
+
+**ClientVerified / 29056 首轮**。用户截图显示 A21 将 `[tooltip text]` 中含换行的整段说明连续绘制为黄色标题，白色正文为「活动参与中」，与 `buff_icon_only` 参数 42551 在 dstr.dat 的 FILE/102 中对应的文案一致。
+
+**ContentStatic / Confirmed**。[专属 PVF 工具](../../../Tool/PvfAmplificationPatch/Program.cs) 追加 29056，复用 1097 的图标 3085。`[title str]` 和 `[tooltip text]` 均为「幸运增幅」。`buff_icon_only` 引用 79138，由[字符串工具](../../../Tool/ClientStringPatch/patch_sao_strings.py)的 `--amplification` 模式在 FILE/102 追加正文，保留 42551 和 73134。
+
+**ClientVerified**。用户已确认[配套内容](../../../Document/tasks/amplification-event-138/user-test.md#实测记录)的「幸运增幅」黄色标题与白色说明分开显示。
+
+**CurrentImplementation / TCP 自动验证**。[选角测试](../../../Server/tests/Dfo.Server.Host.Tests/AmplificationEventTcpTests.cs) 收到含本服活动 61038 的日历后收到单条 29056（正文以 `01 80 71 00 00` 开头），三个状态值均为零。在线开启、入图、本人回城沿用同一消息。关闭走 [0x01E9](NOTI-0x01E9.md#增幅活动-138)。图标仅用于提示，实际数值写在日历说明。跨图显示、日常 Buff 共存和 NPC 面板概率未逐项实测。

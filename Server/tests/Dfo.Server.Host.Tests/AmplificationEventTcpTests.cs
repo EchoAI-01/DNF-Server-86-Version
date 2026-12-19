@@ -43,6 +43,6 @@ internal sealed partial class EndToEndHostHarness
         Assert.Equal((byte)1, (await ReadUntilAsync(stream, 1, 4)).Body[0]);
         Assert.Contains(definition.EventId, ReadEventIds((await ReadUntilAsync(stream, 0, 0x006C, maximumFrames: 512)).Body));
         var buff = await ReadUntilAsync(stream, 0, 0x01E8);
-        Assert.Equal(Convert.FromHexString("01F9030000000000000000000000000000"), buff.Body);
+        Assert.Equal(Convert.FromHexString("0180710000000000000000000000000000"), buff.Body);
     }
 }

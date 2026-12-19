@@ -58,4 +58,4 @@ BodyLength = 未知（字段集合已知不完整）
 
 ## 增幅活动 #138
 
-**CurrentImplementation / 集成测试**。GM 停用或定时结束时按当前会话移除 [1017](NOTI-0x01E8.md#增幅活动-138)，正文为 `01 F9 03 00 00`。[托管活动测试](../../../Server/tests/Dfo.Server.Host.Tests/Game/ManagedEventBaseline/AmplificationActivityTests.cs) 校验编码帧，A21 图标实际消失时机待实测。
+**CurrentImplementation / 集成测试**。GM 停用或定时结束时按当前会话移除 [29056](NOTI-0x01E8.md#增幅活动-138)，正文为 `01 80 71 00 00`。[托管活动测试](../../../Server/tests/Dfo.Server.Host.Tests/Game/ManagedEventBaseline/AmplificationActivityTests.cs) 校验编码帧，A21 图标实际消失时机待实测。

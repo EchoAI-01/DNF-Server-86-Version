@@ -6,7 +6,7 @@
 
 ## 普通 NPC 增幅活动（#138）
 
-**CurrentImplementation / 自动验证**。活动日历与 [NOTI 0x01E8](game/server-to-client/NOTI-0x01E8.md#增幅活动-138) 的 1017 图标已通过选角 TCP 测试。在线启停按当前会话添加或[移除](game/server-to-client/NOTI-0x01E9.md#增幅活动-138)。[普通增幅](game/client-to-server/0x0050.md#增幅活动-138) 沿用原请求和响应。A21 原生显示与实机结算待验。
+**CurrentImplementation / 自动验证**。活动日历与 [NOTI 0x01E8](game/server-to-client/NOTI-0x01E8.md#增幅活动-138) 的 29056「幸运增幅」已通过选角 TCP 测试。在线启停按当前会话添加或[移除](game/server-to-client/NOTI-0x01E9.md#增幅活动-138)。[普通增幅](game/client-to-server/0x0050.md#增幅活动-138) 沿用原请求和响应。A21 已验证日历、失败保级和成功率封顶。专属图标与说明已由用户确认。
 
 ## 晶体/灵魂仓库直拖与金库存取（#124，2026-12-19）
 

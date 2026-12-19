@@ -21,8 +21,8 @@ internal static class AmplificationRegistration
 
 internal sealed class AmplificationClientProjection(IEventManagementDomainService events) : IManagedEventClientParticipant
 {
-    // DailyBuff 1017 is icon-only in the A21 archive. Its operands do not encode either percentage.
-    private const int BuffId = 1017;
+    // PvfAmplificationPatch defines the icon and static text. Live percentages belong to the calendar.
+    private const int BuffId = 29056;
 
     public async ValueTask<IReadOnlyList<ManagedEventClientContribution>> ComposeAsync(
         ManagedEventClientContext context, CancellationToken ct)
