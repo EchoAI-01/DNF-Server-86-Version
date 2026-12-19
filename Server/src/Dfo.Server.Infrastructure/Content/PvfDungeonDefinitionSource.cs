@@ -579,8 +579,8 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         Require(clearBlock is null && !inTeamClearBlock, archivePath, ClearConditionStart, "unterminated block");
 
         Close(mazes, draft, archivePath);
-        if (dungeonId is 2006 or 8002 && mazes.Count == 1)
-            mazes[0] = mazes[0] with { SeaChase = PvfSeaChaseDefinition.Read(archive, document, mazes[0]) };
+        if (dungeonId is 2006 or 8002 && mazes.Count == 1 && draft is not null)
+            mazes[0] = PvfSeaChaseDefinition.Apply(archive, document, mazes[0], draft.Maps);
         var supportedDifficulties = designatedDifficulties ?? difficultyLevels ?? (fixedDifficulty is >= 0 ? [(byte)fixedDifficulty.Value] : []);
         var linkedDungeon = PvfLinkedDungeonParser.Parse(document.Sections, archivePath);
         if (mazes.Count == 0)

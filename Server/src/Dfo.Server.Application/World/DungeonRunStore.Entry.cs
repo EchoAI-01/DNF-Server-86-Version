@@ -349,10 +349,18 @@ internal sealed partial class DungeonRunStore
             else if (seaChaseResult)
                 return Refused("OutsideSeaChaseOpening", aggregate);
 
+            var seaChaseHiddenWarp = aggregate.Layout.IsSeaChaseHiddenBossWarp(aggregate.CurrentCell, target);
+            if (seaChaseHiddenWarp
+                && (aggregate.Cells[aggregate.CurrentCell].IsCleared
+                    || aggregate.ClearedAt is not null
+                    || aggregate.VisitedCells.Contains(target)
+                    || !aggregate.ReadyParticipants.Contains(characterId)))
+                return Refused("SeaChaseHiddenBossWarp", aggregate);
+
             var warp = aggregate.Layout.IsWarp(aggregate.CurrentCell, target);
             if (warp && !aggregate.Cells[aggregate.CurrentCell].IsCleared)
                 return Refused("WarpRoomNotCleared", aggregate);
-            if (trialRun is null && chaseOutcome is null && !warp && aggregate.Layout.Mode is not DungeonRunMode.LostLand && Math.Abs(target.X - aggregate.CurrentCell.X)
+            if (trialRun is null && chaseOutcome is null && !seaChaseHiddenWarp && !warp && aggregate.Layout.Mode is not DungeonRunMode.LostLand && Math.Abs(target.X - aggregate.CurrentCell.X)
                     + Math.Abs(target.Y - aggregate.CurrentCell.Y) != 1)
                 return Refused("NotAdjacent", aggregate);
             if (lostLandItem && (aggregate.Layout.Mode is not DungeonRunMode.LostLand || !aggregate.Layout.Cells.TryGetValue(target, out var destination)

@@ -11,6 +11,8 @@ using Dfo.Server.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Dfo.Server.Application.Tests.World;
 
@@ -41,6 +43,15 @@ public sealed class WorldContentArchiveTests
         Assert.Equal(failureMap, Assert.Single(layout.Cells[new MazeCell(1, 0)].MapCandidates));
         Assert.Equal(successMap, Assert.Single(layout.Cells[new MazeCell(6, 0)].MapCandidates));
         Assert.Equal(bossMap, Assert.Single(layout.Cells[layout.BossCell].BossMapCandidates));
+        var plan = Assert.IsType<DungeonRunMode.SeaChase>(layout.Mode).Plan;
+        Assert.Equal(new MazeCell(0, 1), plan.HiddenBossCell);
+        Assert.Equal(hiddenMap, Assert.Single(layout.Cells[plan.HiddenBossCell].MapCandidates));
+        Assert.Equal(DungeonRoomKind.Boss, layout.KindOf(plan.HiddenBossCell));
+        Assert.True(layout.CanTraverse(layout.BossCell, plan.HiddenBossCell));
+        Assert.False(layout.CanTraverse(layout.BossCell, new MazeCell(6, 0)));
+        Assert.False(layout.CanTraverse(plan.HiddenBossCell, layout.BossCell));
+        Assert.False(layout.CanTraverse(layout.StartCell, plan.HiddenBossCell));
+        Assert.Equal(hiddenMap, (await structures.SelectMapAsync(layout, layout.BossCell, plan.HiddenBossCell, default)).MapId);
         Assert.Equal(new[] { bossMap, hiddenMap }, Assert.Single(layout.ClearConditions,
             condition => condition.Kind == DungeonClearConditionKind.ClearMap).Targets);
     }
@@ -452,6 +463,7 @@ internal static class ContentArchive
     public static ServiceProvider CreateContentProvider()
     {
         var services = new ServiceCollection();
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Pvf:ArchivePath"] = Path })
             .Build();

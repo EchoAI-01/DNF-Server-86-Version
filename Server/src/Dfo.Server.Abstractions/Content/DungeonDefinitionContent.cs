@@ -125,7 +125,7 @@ public sealed record MazeDefinition(
 }
 
 public sealed record SeaChasePlan(MazeCell FailureCell, MazeCell SuccessCell, ImmutableArray<int> SuccessBuffs,
-    bool ReviveOnLanding);
+    bool ReviveOnLanding, MazeCell HiddenBossCell);
 
 [Flags]
 public enum DungeonPathDirection : byte
