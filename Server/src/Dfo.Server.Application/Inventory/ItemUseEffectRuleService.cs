@@ -126,9 +126,10 @@ internal sealed class ItemUseEffectRuleService(IItemUseRuleService judgement, IS
         if (rule.RootTags.Contains("[monster summons]") || rule.RootTags.Contains("[event monster summons]"))
             return isConsumable && rule.RootTags.All(tag => OrdinaryItemTags.Contains(tag)
                 || tag is "[monster summons]" or "[event monster summons]" or "[hp recovery]" or "[mp recovery]") ? rule : null;
-        // A21 applies the original Remi's Touch recovery even though its PVF has no recovery tags.
-        var isLegacyRemi = itemId == 8 && isConsumable;
-        if (!hasExperienceEffect && rule.OneMatchBuff is null && !isLegacyRemi && !rule.RootTags.Any(ClientPotionEffectTags.Contains))
+        // A21 applies these legacy recoveries locally even though their PVF has no recovery tags. Item 1085
+        // (魔力果汁) restores MP with no cooldown; only the one-item debit belongs to the server.
+        var isLegacyClientPotion = itemId is (8 or 1085) && isConsumable;
+        if (!hasExperienceEffect && rule.OneMatchBuff is null && !isLegacyClientPotion && !rule.RootTags.Any(ClientPotionEffectTags.Contains))
             return null;
         // A21 applies recovery locally on foods carrying [medal].
         var isRecoveryFood = isConsumable

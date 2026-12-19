@@ -36,6 +36,22 @@ public sealed class SpecialConsumableEffectTests
     }
 
     [Theory]
+    [InlineData(8)]
+    [InlineData(1085)]
+    public async Task Legacy_client_recoveries_stay_ordinary_consumables_without_effect_tags(int itemId)
+    {
+        // Both templates recover locally on A21 and carry no recovery tag for the server to match.
+        var declaration = ItemUseRules.Potion() with { CooldownMilliseconds = 0, RootTags = [] };
+        var rules = new ItemUseEffectRuleService(
+            new ItemUseRuleService(new FakeItemUseRules((itemId, declaration), (9999, declaration))),
+            TestRequired.Absent<IStackableActionDefinitionSource>(),
+            TestRequired.Absent<Dfo.Server.Abstractions.Configuration.IDailyResetRuleService>());
+
+        Assert.Equal(declaration, await rules.OrdinaryUseRuleAsync(itemId, default));
+        Assert.Null(await rules.OrdinaryUseRuleAsync(9999, default));
+    }
+
+    [Theory]
     [InlineData(3,3,true)]
     [InlineData(0,3,false)]
     [InlineData(3,4,false)]
