@@ -35,6 +35,23 @@ internal sealed class CargoTransferDomainService(ISelectedSessionDomainService s
         {
             if (Cargo(into.Slot.Space) && !await rules.CanStoreAsync(into.Slot.Space, first!, time.GetUtcNow(), cancellationToken).ConfigureAwait(false))
                 return new ItemMoveOutcome.Refused(ItemMoveRefusal.ItemCannotOccupySlot);
+            // Withdrawing a shared material from personal/account cargo into the backpack material tab
+            // lands it directly in its fixed SharedMaterial slot (Main/354..364), matching A21's
+            // split-dialog redirect (0x025AFB63 -> list 0x24) so cubes/souls are not stranded in
+            // Main/121..176 where A21's crystal/soul UI rejects drags from the bag.
+            if (Cargo(from.Slot.Space) && into.Slot.Space == BusinessInventorySpace.Material
+                && AccountMaterialCatalog.TryGetSlotIndex(first!.ItemId, out var sharedIndex))
+            {
+                var sharedSlot = new BusinessSlot(BusinessInventorySpace.SharedMaterial, sharedIndex);
+                var sharedTarget = slots.Find(session.CharacterId, sharedSlot);
+                if (sharedTarget is null || !Owned(sharedTarget))
+                    return new ItemMoveOutcome.Refused(ItemMoveRefusal.ItemCannotOccupySlot);
+                var moved = await movement.MoveBetweenContainersAsync(from, sharedTarget, count, cancellationToken)
+                    .ConfigureAwait(false);
+                return moved is ItemMoveOutcome.Moved ok
+                    ? ok with { ActualDestinationSlot = sharedSlot }
+                    : moved;
+            }
             // Deposits and withdrawals never take the nominated slot at face value: the client
             // nominates an empty slot even when a pile of the same item is already there, and an
             // occupied one would otherwise turn into a swap that throws stored items back out.

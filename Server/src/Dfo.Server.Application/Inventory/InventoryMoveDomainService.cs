@@ -160,6 +160,8 @@ internal sealed class InventoryMoveDomainService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (command.AutoSelectSharedMaterialDestination)
+            return await MoveToAutoSharedMaterialAsync(command, cancellationToken).ConfigureAwait(false);
         var boundSource = inventory.Find(command.CharacterId, command.SourceSlot);
         var boundDestination = inventory.Find(command.CharacterId, command.DestinationSlot);
         if (boundSource is not null && boundDestination is not null
@@ -193,6 +195,10 @@ internal sealed class InventoryMoveDomainService(
 
         if (command.SourceSlot == command.DestinationSlot && boundSource is not null)
             return new(ItemMoveStatus.Unchanged, 0, 0);
+        if (command.SourceSlot.Space == BusinessInventorySpace.SharedMaterial
+            || command.DestinationSlot.Space == BusinessInventorySpace.SharedMaterial)
+            return await MoveSharedMaterialAsync(command, boundSource, boundDestination, cancellationToken)
+                .ConfigureAwait(false);
         var sourceIsCarried = IsCarried(command.SourceSlot.Space);
         var destinationIsCarried = IsCarried(command.DestinationSlot.Space);
         var sourceIsWorn = IsWorn(command.SourceSlot.Space);
@@ -609,6 +615,96 @@ internal sealed class InventoryMoveDomainService(
 
         await from.Container.FlushAsync(cancellationToken).ConfigureAwait(false);
         return new ItemMoveResult(ItemMoveStatus.Moved, OnePiece, moving.ItemId);
+    }
+
+    private async ValueTask<ItemMoveResult> MoveToAutoSharedMaterialAsync(
+        InventoryMoveRequest command,
+        CancellationToken cancellationToken)
+    {
+        var boundSource = inventory.Find(command.CharacterId, command.SourceSlot);
+        if (boundSource is null)
+            return ItemMoveResult.Refused(ItemMoveStatus.NoBoundContainer);
+
+        var atSource = await boundSource.Container.GetAsync(command.SourceSlot.Index, cancellationToken)
+            .ConfigureAwait(false);
+        if (atSource is null)
+        {
+            if (AccountMaterialCatalog.TryGetSlotIndex(command.SourceInstanceValue, out var replaySlot))
+            {
+                var replayTarget = new BusinessSlot(BusinessInventorySpace.SharedMaterial, replaySlot);
+                if (inventory.Find(command.CharacterId, replayTarget) is { } replayShared)
+                {
+                    var atShared = await replayShared.Container.GetAsync(replaySlot, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (RefusedIfAlreadyCarriedOut(command, null, atShared) is { } alreadyMade)
+                        return alreadyMade;
+                }
+            }
+
+            return ItemMoveResult.Refused(ItemMoveStatus.BothSlotsEmpty);
+        }
+
+        if (!AccountMaterialCatalog.TryGetSlotIndex(atSource.ItemId, out var sharedSlotIndex))
+            return ItemMoveResult.Refused(ItemMoveStatus.ItemCannotOccupySlot, atSource.ItemId);
+
+        var targetSlot = new BusinessSlot(BusinessInventorySpace.SharedMaterial, sharedSlotIndex);
+        var resolved = await MoveCoreAsync(
+            command with { DestinationSlot = targetSlot, AutoSelectSharedMaterialDestination = false },
+            cancellationToken).ConfigureAwait(false);
+        return resolved.Status is ItemMoveStatus.Moved or ItemMoveStatus.Unchanged && resolved.ActualDestinationSlot is null
+            ? resolved with { ActualDestinationSlot = targetSlot }
+            : resolved;
+    }
+
+    private async ValueTask<ItemMoveResult> MoveSharedMaterialAsync(
+        InventoryMoveRequest command,
+        BoundInventorySlot? source,
+        BoundInventorySlot? destination,
+        CancellationToken cancellationToken)
+    {
+        if (command.SourceSlot.Space == BusinessInventorySpace.SharedMaterial
+            && command.DestinationSlot.Space == BusinessInventorySpace.SharedMaterial)
+            return ItemMoveResult.Refused(ItemMoveStatus.ItemCannotOccupySlot);
+
+        var otherSpace = command.SourceSlot.Space == BusinessInventorySpace.SharedMaterial
+            ? command.DestinationSlot.Space
+            : command.SourceSlot.Space;
+        if (!otherSpace.IsCarriedItemSpace())
+            return ItemMoveResult.Refused(ItemMoveStatus.ListNotServed);
+
+        if (command.Session is not { } selected || selected.CharacterId != command.CharacterId
+            || source is null || destination is null)
+            return ItemMoveResult.Refused(ItemMoveStatus.NoBoundContainer);
+
+        if (!Owned(source, selected) || !Owned(destination, selected))
+            return ItemMoveResult.Refused(ItemMoveStatus.ItemCannotOccupySlot);
+
+        var atSource = await source.Container.GetAsync(source.Slot.Index, cancellationToken)
+            .ConfigureAwait(false);
+        var atDestination = await destination.Container.GetAsync(destination.Slot.Index, cancellationToken)
+            .ConfigureAwait(false);
+        if (RefusedIfAlreadyCarriedOut(command, atSource, atDestination) is { } alreadyMade)
+            return alreadyMade;
+
+        var outcome = await moves.MoveBetweenContainersAsync(
+            source, destination, command.MoveCount, cancellationToken).ConfigureAwait(false);
+        return outcome switch
+        {
+            ItemMoveOutcome.Moved moved => new ItemMoveResult(ItemMoveStatus.Moved, moved.MoveCount, moved.ItemId)
+                { ActualDestinationSlot = moved.ActualDestinationSlot },
+            ItemMoveOutcome.MirrorRemoved removed => new(ItemMoveStatus.MirrorRemoved, 1, removed.ItemId),
+            ItemMoveOutcome.Unchanged => new(ItemMoveStatus.Unchanged, 0, 0),
+            ItemMoveOutcome.Refused refused => ItemMoveResult.Refused(StatusFor(refused.Reason)),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(command), outcome, "No reading was decided for this outcome."),
+        };
+
+        static bool Owned(BoundInventorySlot slot, Dfo.Server.Data.World.SelectedSessionIdentity session) =>
+            slot.Slot.Space == BusinessInventorySpace.SharedMaterial
+                ? slot.Container.StorageId.TryGetAccountOwner(out var owner, out var type)
+                    && owner == session.AccountId && type == InventoryContainerType.SharedMaterial
+                : slot.Container.StorageId.TryGetCharacterOwner(out var character, out _)
+                    && character == session.CharacterId;
     }
 
     /// <summary>
