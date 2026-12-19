@@ -504,6 +504,34 @@ public sealed class CharacterSkillLearningTests
         Assert.Equal(1, fixture.Scalar("SELECT level FROM character_skills WHERE character_id=71 AND mode='pve' AND page_index=1 AND skill_id=1"));
     }
 
+    [Theory]
+    [InlineData(68)]
+    [InlineData(70)]
+    public async Task Free_duel_lobby_can_learn_without_reinitializing_its_active_page(int channelId)
+    {
+        await using var fixture = new LearningFixture(skillGroup: SkillGroup.Duel, configure: services =>
+            services.AddSingleton<IChannelEntryDomainService>(TestRequired.Absent<IChannelEntryDomainService>(
+                (method, _) => method.Name == nameof(IChannelEntryDomainService.ResolveAsync)
+                    ? ValueTask.FromResult(new ChannelEntryIdentity(
+                        channelId, 10011, ChannelEntryKind.FreeDuel, 13)) : null)));
+        await fixture.SeedAsync();
+        fixture.Sql("""
+            INSERT INTO character_pvp_skill_state(character_id,skills_initialized,active_skill_build) VALUES(71,1,0);
+            INSERT INTO character_skill_builds(character_id,build_id,unlocked) VALUES(71,0,1),(71,1,1);
+            INSERT INTO character_skills(character_id,mode,page_index,slot,skill_id,level)
+            VALUES(71,'pvp',0,2,1,1);
+            """);
+
+        var result = await fixture.LearnAsync([new(1, 0, 1)]);
+        Assert.Equal(CharacterSkillLearningRejection.None, result.Rejection);
+        Assert.Equal(2, Assert.Single(result.Receipt!.Skills).Level);
+        Assert.Equal(2, fixture.Scalar("""
+            SELECT level FROM character_skills
+            WHERE character_id=71 AND mode='pvp' AND page_index=0 AND skill_id=1 AND slot=2
+            """));
+        Assert.Equal(2, fixture.Scalar("SELECT level FROM character_skills WHERE character_id=71 AND mode='pve' AND page_index=0 AND skill_id=1"));
+    }
+
     [Fact]
     public async Task Duel_toggle_requires_an_unlocked_build_and_edits_only_the_new_active_duel_page()
     {

@@ -117,7 +117,7 @@ updated: 2026-12-13
 
 - **暗黑武士连招（`CMD-0x01FD`）**：城镇 PVE 连段编辑经 `DarkKnightComboEditDomainService` 写入 `IDarkKnightComboDomainStore`，选角入场从同一持久化行恢复。
 - **守护者盾牌栏**：由 `KnightShieldDeckDomainService` 与 `ChangeKnightShieldDeck` 维护；返回选人（`0x0007`）时对守护者先发五槽空盾牌栏。
-- **PVP 自由决斗技能**：决斗页在首次选角初始化后由领域服务独立管理，PVE 全重置不影响 PVP 技能投影。
+- **PVP 自由决斗技能**：决斗页在首次选角初始化后由领域服务独立管理，PVE 全重置不影响 PVP 技能投影；自由决斗候场可直接在决斗页加点。
 
 ---
 
