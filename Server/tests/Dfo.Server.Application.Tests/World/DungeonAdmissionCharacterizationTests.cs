@@ -162,6 +162,60 @@ public sealed partial class DungeonAdmissionCharacterizationTests
         });
     }
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task P1_scenario_in_progress_quest_allows_normal_against_designated_tier2_and_refuses_without_quest_or_wrong_tier()
+    {
+        var definitions = new Dictionary<int, DungeonAdmissionDefinition>
+        {
+            [1006] = new(1006, "dungeon/quest/investigate_the_Blacksmoke.dgn", 0, true, [2], false, [], [], false, null)
+                { InProgressQuestIds = [2494, 2495] },
+            [227] = new(227, "dungeon/Anton_Normal/Phase1/Fleet_Fire.dgn", 0, true, [2], false, [], [], true, null)
+                { InProgressQuestIds = [2498] },
+            [1500] = new(1500, "dungeon/Ancient/N_Vilmark.dgn", 0, true, [2], false, [], [], false, null),
+        };
+        var admissionSource = new DictionaryAdmissionSource(definitions);
+        using var f = await Fixture(s =>
+        {
+            s.AddSingleton<IDungeonAdmissionRuleService>(new LinkedAdmission(definitions));
+            s.AddSingleton<IDungeonDifficultyRuleService>(new Dfo.Server.Application.World.DungeonDifficultyRuleService(admissionSource));
+        });
+        await TestGameplay.RunAsync(f.Services, async () =>
+        {
+            DungeonEntryContext ContextFor(int dungeonId, DungeonDifficulty difficulty, int[] activeQuests, DungeonEntryIntent intent) =>
+                new(dungeonId, new(difficulty, activeQuests, [], intent), 0, 0,
+                    [new(f.Session.AccountId, f.Session.CharacterId, 0, true)]);
+
+            var directedOptions = new DungeonAdmissionOptions { EnforceOrdinaryOpening = false };
+            var interactiveOptions = new DungeonAdmissionOptions { EnforceOrdinaryOpening = true };
+
+            // 1006 & 227 with active WDM [in progress] quest allow Normal(0) via both Directed and Interactive.
+            Assert.Null((await Admit(f, ContextFor(1006, DungeonDifficulty.Normal, [2494], DungeonEntryIntent.Directed(1006)), directedOptions)).Refusal);
+            Assert.Null((await Admit(f, ContextFor(1006, DungeonDifficulty.Normal, [2495], DungeonEntryIntent.Interactive), interactiveOptions)).Refusal);
+            Assert.Null((await Admit(f, ContextFor(227, DungeonDifficulty.Normal, [2498], DungeonEntryIntent.Directed(227)), directedOptions)).Refusal);
+            Assert.Null((await Admit(f, ContextFor(227, DungeonDifficulty.Normal, [2498], DungeonEntryIntent.Interactive), interactiveOptions)).Refusal);
+
+            // Missing the matching [in progress] quest or requesting an unsupported non-Normal tier still refuses.
+            Assert.Equal(DungeonEntryFailure.DifficultyNotUnlocked,
+                (await Admit(f, ContextFor(1006, DungeonDifficulty.Normal, [], DungeonEntryIntent.Directed(1006)), directedOptions)).Refusal?.Failure);
+            Assert.Equal(DungeonEntryFailure.DifficultyNotUnlocked,
+                (await Admit(f, ContextFor(1006, DungeonDifficulty.Adventure, [2494], DungeonEntryIntent.Directed(1006)), directedOptions)).Refusal?.Failure);
+            Assert.Equal(DungeonEntryFailure.DifficultyNotUnlocked,
+                (await Admit(f, ContextFor(1006, DungeonDifficulty.Tier3, [2494], DungeonEntryIntent.Directed(1006)), directedOptions)).Refusal?.Failure);
+            Assert.Equal(DungeonEntryFailure.DifficultyNotUnlocked,
+                (await Admit(f, ContextFor(227, DungeonDifficulty.Normal, [2494], DungeonEntryIntent.Directed(227)), directedOptions)).Refusal?.Failure);
+
+            // Ancient dungeon without WDM [in progress] still refuses Normal(0).
+            Assert.Equal(DungeonEntryFailure.DifficultyNotUnlocked,
+                (await Admit(f, ContextFor(1500, DungeonDifficulty.Normal, [2494], DungeonEntryIntent.Directed(1500)), directedOptions)).Refusal?.Failure);
+        });
+    }
+
+    private sealed class DictionaryAdmissionSource(IReadOnlyDictionary<int, DungeonAdmissionDefinition> definitions) : IDungeonAdmissionDefinitionSource
+    {
+        public ValueTask<DungeonAdmissionDefinition?> GetAdmissionAsync(int dungeonId, CancellationToken ct) =>
+            ValueTask.FromResult(definitions.TryGetValue(dungeonId, out var definition) ? definition : null);
+    }
+
     private sealed class LinkedAdmission(IReadOnlyDictionary<int, DungeonAdmissionDefinition> definitions) : IDungeonAdmissionRuleService
     {
         public ValueTask<DungeonAdmissionDefinition?> GetAsync(int dungeonId, CancellationToken ct) =>

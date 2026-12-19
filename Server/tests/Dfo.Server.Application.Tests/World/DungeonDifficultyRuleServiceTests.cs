@@ -67,10 +67,50 @@ public sealed class DungeonDifficultyRuleServiceTests
         Assert.Equal(expected, await rules.AllowsAsync(70, (DungeonDifficulty)requested, (DungeonDifficulty)maximum, default));
     }
 
+    [Theory]
+    [InlineData(1006, 0, new[] { 2494 }, true)]
+    [InlineData(1006, 0, new[] { 2495 }, true)]
+    [InlineData(1006, 0, new int[0], false)]
+    [InlineData(1006, 0, new[] { 9999 }, false)]
+    [InlineData(1006, 1, new[] { 2494 }, false)]
+    [InlineData(1006, 3, new[] { 2494 }, false)]
+    [InlineData(227, 0, new[] { 2498 }, true)]
+    [InlineData(227, 0, new[] { 2494 }, false)]
+    [InlineData(1500, 0, new[] { 2494 }, false)]
+    public async Task Scenario_normal_override_requires_normal_and_active_wdm_in_progress_quest(
+        int dungeonId, byte requested, int[] activeQuests, bool expected)
+    {
+        var rules = new DungeonDifficultyRuleService(TestRequired.Admissions(new ScenarioFixedDefinitions()));
+        Assert.Equal(expected, await rules.AllowsScenarioNormalAsync(dungeonId, (DungeonDifficulty)requested, activeQuests, default));
+    }
+
+    [Theory]
+    [InlineData(1006)]
+    [InlineData(227)]
+    public async Task Clearing_scenario_normal_on_tier2_designated_dungeon_does_not_advance_difficulty(int dungeonId)
+    {
+        var rules = new DungeonDifficultyRuleService(TestRequired.Admissions(new ScenarioFixedDefinitions()));
+        Assert.Null(await rules.NextAfterClearAsync(dungeonId, DungeonDifficulty.Normal, default));
+    }
+
     private sealed class FixedDefinitions : IDungeonDefinitionSource
     {
         public ValueTask<DungeonDefinition?> GetAsync(int id, CancellationToken token) =>
             ValueTask.FromResult<DungeonDefinition?>(new(id, "dungeon/Ancient/N_Vilmark.dgn", 85, true, [], SupportedDifficulties: [2]));
+    }
+
+    private sealed class ScenarioFixedDefinitions : IDungeonDefinitionSource
+    {
+        public ValueTask<DungeonDefinition?> GetAsync(int id, CancellationToken token) =>
+            ValueTask.FromResult<DungeonDefinition?>(id switch
+            {
+                1006 => new(id, "dungeon/quest/investigate_the_Blacksmoke.dgn", 85, true, [], SupportedDifficulties: [2])
+                    { InProgressQuestIds = [2494, 2495] },
+                227 => new(id, "dungeon/Anton_Normal/Phase1/Fleet_Fire.dgn", 85, true, [], SupportedDifficulties: [2])
+                    { InProgressQuestIds = [2498] },
+                1500 => new(id, "dungeon/Ancient/N_Vilmark.dgn", 85, true, [], SupportedDifficulties: [2]),
+                _ => null,
+            });
     }
 
     private sealed class Definitions(string path, bool story = false) : IDungeonDefinitionSource

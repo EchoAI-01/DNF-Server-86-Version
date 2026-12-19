@@ -112,9 +112,15 @@ internal sealed class DungeonAdmissionDomainService(ICharacterDungeonDifficultyD
                     if (cycle && context.Facts.Intent.DirectedDungeonId != context.DungeonId)
                         return Refuse(DungeonEntryFailure.DifficultyNotUnlocked, member.Slot);
                     bool allowed;
-                    try { allowed = cycle || options.EnforceOrdinaryOpening
-                        ? await difficultyRules.IsUnlockedAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false)
-                        : await difficultyRules.AllowsAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false); }
+                    try
+                    {
+                        allowed = cycle || options.EnforceOrdinaryOpening
+                            ? await difficultyRules.IsUnlockedAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false)
+                            : await difficultyRules.AllowsAsync(context.DungeonId, context.Facts.Difficulty, maximum, ct).ConfigureAwait(false);
+                        if (!allowed && !cycle)
+                            allowed = await difficultyRules.AllowsScenarioNormalAsync(
+                                context.DungeonId, context.Facts.Difficulty, context.Facts.ActiveQuestIds, ct).ConfigureAwait(false);
+                    }
                     catch (InvalidDataException error) { return new(null, new(null, DungeonEntryFailure.ConfigurationInvalid, member.Slot, error.Message)); }
                     if (!allowed) return Refuse(DungeonEntryFailure.DifficultyNotUnlocked, member.Slot);
                 }

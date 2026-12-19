@@ -222,6 +222,8 @@ public sealed record DungeonDefinition(
     public bool HasStoryMode { get; init; }
     /// <summary>Quest identifiers declared under <c>[story mode] / [quest list]</c>.</summary>
     public IReadOnlyList<int> StoryModeQuestIds { get; init; } = [];
+    /// <summary>Quest identifiers that expose this dungeon via <c>worldmap/*.wdm</c> <c>[in progress]</c>.</summary>
+    public IReadOnlyList<int> InProgressQuestIds { get; init; } = [];
     public bool NoGiveupPenalty { get; init; }
     public ImmutableHashSet<int> NamedMonsterCodes { get; init; } = [];
     public IReadOnlyList<DungeonRequiredItem> RequiredItems { get; init; } = [];
