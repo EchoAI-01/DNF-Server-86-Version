@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Inventory;
+using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Data.Inventory;
 
 namespace Dfo.Server.Application.Inventory;
@@ -6,7 +7,8 @@ namespace Dfo.Server.Application.Inventory;
 /// <summary>Moving a piece between the bag and what the character is wearing.</summary>
 internal sealed class ItemMovementDomainService(
     IItemPlacementRuleService placementRules,
-    IItemSlotRuleService slotRules, IEquipmentWearDomainService wearing, IItemMirrorDomainService mirrors) : IItemMovementDomainService
+    IItemSlotRuleService slotRules, IEquipmentWearDomainService wearing, IItemMirrorDomainService mirrors,
+    ICharacterEntryTable? entries = null) : IItemMovementDomainService
 {
     public ValueTask<ItemMoveOutcome> MoveWithinBackingAsync(BoundInventorySlot source,
         BoundInventorySlot destination, int requestedCount, CancellationToken cancellationToken)
@@ -107,9 +109,20 @@ internal sealed class ItemMovementDomainService(
         placementRules.WornSlotForAsync(itemId, cancellationToken);
 
     public async ValueTask<bool> MayWearAtAsync(Dfo.Server.Data.Characters.CharacterId characterId, int itemId,
-        BusinessSlot slot, CancellationToken cancellationToken) =>
-        await placementRules.WornSlotForAsync(itemId, cancellationToken).ConfigureAwait(false) == slot
-        || await wearing.MayWearAsSupportWeaponAsync(characterId, itemId, slot, cancellationToken).ConfigureAwait(false);
+        BusinessSlot slot, CancellationToken cancellationToken)
+    {
+        var normal = await placementRules.WornSlotForAsync(itemId, cancellationToken).ConfigureAwait(false);
+        if (normal == slot
+            || await wearing.MayWearAsSupportWeaponAsync(characterId, itemId, slot, cancellationToken).ConfigureAwait(false))
+            return true;
+        // Slot 11 is the aura transmog slot. The archive gives every aura the ordinary slot 9, so the
+        // same piece may also occupy 11 once the character has opened that slot with the ticket.
+        if (entries is not null && slot == new BusinessSlot(BusinessInventorySpace.WornAvatar, 11)
+            && normal == new BusinessSlot(BusinessInventorySpace.WornAvatar, 9))
+            return await entries.FindEntryAsync(characterId, cancellationToken).ConfigureAwait(false)
+                is { AuraSkinSlot: not 0 };
+        return false;
+    }
 
     public async ValueTask<SlotAdmission> MayOccupySlotAsync(
         BusinessSlot slot,

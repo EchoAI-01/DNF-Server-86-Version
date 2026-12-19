@@ -51,9 +51,17 @@ internal sealed class ItemPlacementRuleService(
     public ValueTask<BusinessSlot?> WornSlotForAsync(int itemId, CancellationToken cancellationToken) =>
         equipmentSlots.GetAsync(itemId, cancellationToken);
 
-    public async ValueTask<bool> MayOccupyWornSlotAsync(int itemId, BusinessSlot slot, CancellationToken cancellationToken) =>
-        await equipmentSlots.GetAsync(itemId, cancellationToken).ConfigureAwait(false) == slot
-        || (await equipmentSlots.GetSupportWeaponAsync(itemId, cancellationToken).ConfigureAwait(false))?.Slot == slot;
+    public async ValueTask<bool> MayOccupyWornSlotAsync(int itemId, BusinessSlot slot, CancellationToken cancellationToken)
+    {
+        var normal = await equipmentSlots.GetAsync(itemId, cancellationToken).ConfigureAwait(false);
+        if (normal == slot
+            || (await equipmentSlots.GetSupportWeaponAsync(itemId, cancellationToken).ConfigureAwait(false))?.Slot == slot)
+            return true;
+        // The archive gives every aura the ordinary avatar slot 9. Slot 11 is the aura transmog slot;
+        // the move path separately requires the character to have opened it.
+        return slot == new BusinessSlot(BusinessInventorySpace.WornAvatar, 11)
+            && normal == new BusinessSlot(BusinessInventorySpace.WornAvatar, 9);
+    }
 
     /// <summary>
     /// The single place a thing is classified.
