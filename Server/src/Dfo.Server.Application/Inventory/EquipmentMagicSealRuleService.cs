@@ -1,10 +1,12 @@
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Data.Inventory;
+using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Application.Inventory;
 
-internal sealed class EquipmentMagicSealRuleService(IEquipmentMagicSealContentSource content)
+internal sealed class EquipmentMagicSealRuleService(
+    IEquipmentMagicSealContentSource content, ILogger<EquipmentMagicSealRuleService> logger)
     : IEquipmentMagicSealRuleService
 {
     public async ValueTask<EquipmentMagicSealRuleDecision> DecideAsync(int equipmentItemId,
@@ -13,8 +15,20 @@ internal sealed class EquipmentMagicSealRuleService(IEquipmentMagicSealContentSo
     {
         if (existingOptions.Count != 3)
             return new(EquipmentMagicSealRejection.InvalidRequest);
-        var definition = await content.GetEquipmentAsync(equipmentItemId, ct)
-            .ConfigureAwait(false);
+        EquipmentMagicSealDefinition? definition;
+        try
+        {
+            definition = await content.GetEquipmentAsync(equipmentItemId, ct).ConfigureAwait(false);
+        }
+        catch (InvalidDataException error)
+        {
+            // A malformed or unknown option declaration is content this operation cannot use.
+            // Letting it escape would make the executor treat the request as a job failure and
+            // close the session, so refuse the operation instead.
+            logger.LogWarning(error,
+                "Magic-seal content for item {ItemId} is unusable; refusing the request.", equipmentItemId);
+            return new(EquipmentMagicSealRejection.UnsupportedContent);
+        }
         if (definition is null || definition.ItemId != equipmentItemId
             || definition.UnsealGoldCost < 0 || definition.ChangeGoldCost < 0)
             return new(EquipmentMagicSealRejection.UnsupportedContent);

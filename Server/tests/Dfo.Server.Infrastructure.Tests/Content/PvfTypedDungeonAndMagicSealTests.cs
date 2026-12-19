@@ -419,6 +419,19 @@ public sealed class PvfTypedDungeonAndMagicSealTests
     }
 
     [Theory]
+    [InlineData("four", 6, 8)]
+    [InlineData("reversed", 13, 98)]
+    public async Task Magic_seal_reads_four_value_rows_and_normalizes_the_trailing_pair(
+        string defect, int minimum, int maximum)
+    {
+        using var file = new BuiltArchive(MagicSealBuilder(defect));
+        var definition = await new PvfEquipmentMagicSealContentSource(file.Provider).GetEquipmentAsync(7, default);
+        Assert.NotNull(definition);
+        Assert.Equal(new Dfo.Server.Abstractions.Content.MagicSealCandidate(15, minimum, maximum, 10),
+            Assert.Single(definition.InitialGroups[0]));
+    }
+
+    [Theory]
     [InlineData("type")]
     [InlineData("extra")]
     [InlineData("empty")]
@@ -542,6 +555,8 @@ public sealed class PvfTypedDungeonAndMagicSealTests
         if (defect == "single") option.Single(13.5f).Single(98.5f);
         else if (defect == "nonfinite") option.Single(float.NaN).Int(98);
         else if (defect == "clamp") option.Int(300).Int(500);
+        else if (defect == "four") option.Int(4).Int(2).Int(8).Int(6);
+        else if (defect == "reversed") option.Int(98).Int(13);
         else option.Int(13).Int(98);
         if (defect == "range") option.Quoted("bad");
         if (defect == "duplicaterange") option.Tag("[physical attack]").Int(13).Int(98);
