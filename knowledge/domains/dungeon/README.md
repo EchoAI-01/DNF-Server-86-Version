@@ -81,7 +81,7 @@ evidence:
   - eacd6d279731:Document/下一个地下城按钮待实现-20260922.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/OrdinaryDungeonRechallenge-Deployment-20261020.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/NextRoundDeployment-20261020.md
-updated: 2026-12-17
+updated: 2026-12-20
 ---
 
 # 地下城与副本域总览
@@ -130,6 +130,8 @@ PVF 档案中不存在统一的 `[dungeon type]` 枚举（仅少数特例家族�
 - **窄接口隔离**：`DungeonRunStore` 对外暴露 9 个窄接口（`Query` / `Entry` / `Combat` / `Participant` / `GroundDrop` / `Settlement` / `Card` / `Timer` / `Departure`），调用方按需注入，聚合本身对外部不可见。
 
 ### 2.3 迷宫结构与切房规则（`IDungeonStructureRuleService`）
+
+交互选图保留普通准入检查。非练习入场时，若队伍持有进行中的外传会面任务（`[side]`、`[meet npc]`），且当前地下城有匹配状态和难度的 `[quest connection]`，优先选择关联迷宫并冻结 `QuestLinked`。例如时空裂隙 2007 的任务 2510 进入迷宫 2，终点 35802。其他任务、已完成记录、普通重挑和关联续关不会触发这条例外。循环入口单独匹配绑定任务。副本通关条件与会面进度分别判定。此处描述服务端选路规则，A21 验收见[测试步骤](../../../Document/tasks/timebreak-112/user-test.md)。
 
 1. DGN `[greed]` 决定占用格及门连接（`AA` 为空格）；无显式地图绑定的非空格仍必须保留并从 MAP 池解析。
 2. 切房要求相邻且双方门位均连通（方向位：右 `1`、上 `2`、左 `4`、下 `8`；向右进房时目标地图必须允许左入口 `4`）。
