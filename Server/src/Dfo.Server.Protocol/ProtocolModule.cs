@@ -132,6 +132,7 @@ using Dfo.Server.Protocol.Game.NpcFavor;
 using Dfo.Server.Protocol.Game.DisjointItem;
 using Dfo.Server.Protocol.Game.ReinforceItem;
 using Dfo.Server.Protocol.Game.EnchantByBead;
+using Dfo.Server.Protocol.Game.LimitedCube;
 using Dfo.Server.Protocol.Game.MonsterCardCompound;
 using Dfo.Server.Protocol.Game.CardGame;
 using Dfo.Server.Protocol.Game.MonsterCardUpgrade;
@@ -365,6 +366,7 @@ public sealed class ProtocolModule : IServerModule
         services.AddEnchanterStoreSlice();
         services.AddReinforceItemSlice();
         services.AddEnchantByBeadSlice();
+        services.AddLimitedCubeSlice();
         services.AddMonsterCardUpgradeSlice();
         services.AddMonsterCardCompoundSlice();
         services.AddCardGameSlice();

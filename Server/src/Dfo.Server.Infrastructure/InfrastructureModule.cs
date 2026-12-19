@@ -123,6 +123,7 @@ public sealed class InfrastructureModule : IServerModule
         services.TryAddSingleton<Dfo.Server.Abstractions.World.IMirrorDungeonDefinitionSource, PvfMirrorDungeonDefinitionSource>();
         services.TryAddSingleton<IMailItemDefinitionSource, PvfMailItemDefinitionSource>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Auction.IAuctionItemDefinitionSource, PvfAuctionItemDefinitionSource>();
+        services.TryAddSingleton<Dfo.Server.Abstractions.Content.ILimitedCubeDefinitionSource, PvfLimitedCubeDefinitionSource>();
         services.TryAddSingleton<IInventoryExpansionDefinitionSource, PvfInventoryExpansionDefinitionSource>();
         services.TryAddSingleton<ICargoItemDefinitionSource, PvfCargoItemDefinitionSource>();
         services.TryAddSingleton<ICargoTransportStoneDefinitionSource, PvfCargoTransportStoneDefinitionSource>();

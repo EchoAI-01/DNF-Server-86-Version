@@ -144,6 +144,7 @@ internal static class InventoryRegistration
         services.TryAddSingleton<IEquipmentReinforcementDomainService, EquipmentReinforcementDomainService>();
         services.AddDomainEvent<EquipmentReinforced>("inventory.equipment-reinforced", 1);
         services.TryAddSingleton<IEquipmentEnchantDomainService, EquipmentEnchantDomainService>();
+        services.TryAddSingleton<ILimitedCubeDomainService, LimitedCubeDomainService>();
         services.TryAddSingleton<GuardianGemRuleService>();
         services.TryAddSingleton<GuildItemCompoundRuleService>();
         services.TryAddSingleton<GuildMedalRuleService>();

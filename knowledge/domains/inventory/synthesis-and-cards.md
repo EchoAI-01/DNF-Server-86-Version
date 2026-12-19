@@ -187,3 +187,8 @@ updated: 2026-12-13
 - 赛丽亚装备合成：`eacd6d279731:Document/tasks/seria-equipment-compound/spec.md`、`Document/tasks/seria-equipment-compound/evidence.md`
 - 镇魂武器开光与释魂设计图：`Document/tasks/requiem-weapon/design.md`、`Document/tasks/requiem-weapon/client-re-emancipate.md`、`Document/tasks/requiem-weapon/client-re.md`
 - 普通设计图制作：`Document/tasks/recipe-crafting/Human-Test-List.md`
+
+### 5.5 限制型变更箱（`CMD 0x0152`）
+
+- `[upgrade limit cube]` / `[limited cube]` 变更券（宝珠、称号等）由 `ILimitedCubeDefinitionSource` 读取 PVF 的 `[upgrade limit cube info]`：A 表限定可变更目标，B 表是消耗材料，result 表按权重给出替换模板。
+- `LimitedCubeDomainService` 校验目标、变更券与材料后原子扣除，按权重替换目标并返回绝对槽刷新；客户端回包为同号 `0x0152`（8 字节成功体：`01 + resultItemId i32 + resultValue i16 + isEquipment u8`），并在回包前发送主背包全量 `NOTI 0x000D` 刷新共享材料。
