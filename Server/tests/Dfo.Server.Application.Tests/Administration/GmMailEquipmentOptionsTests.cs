@@ -102,4 +102,88 @@ public sealed class GmMailEquipmentOptionsTests
             new(4, 100, [new(4, 10, 1, -1, [-1])]),
         ];
     }
+
+    [Trait("Category", "Unit")]
+    [Fact]
+    public async Task Daily_delete_only_items_are_allowed_with_computed_expiration_while_period_and_absolute_expiration_stay_rejected()
+    {
+        var now = new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.FromHours(8));
+        var nextReset = checked((int)new DateTimeOffset(2026, 12, 20, 6, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeSeconds());
+        var dailyPlacement = new ItemPlacement(2, 10, new(BusinessInventorySpace.Consumable, 0, 47))
+            { Lifetime = new(0, 0, DailyDelete: true) };
+        var periodPlacement = new ItemPlacement(2, 10, new(BusinessInventorySpace.Consumable, 0, 47))
+            { Lifetime = new(0, 7, DailyDelete: true) };
+        var absolutePlacement = new ItemPlacement(2, 10, new(BusinessInventorySpace.Consumable, 0, 47))
+            { Lifetime = new(nextReset + 86400, 0, DailyDelete: true) };
+
+        var dailyReward = new OpeningRewardItemDefinition(10147358, dailyPlacement, 0, false, [], null, true);
+        var periodReward = new OpeningRewardItemDefinition(10147359, periodPlacement, 0, false, [], null, true, DefaultPeriodDays: 7);
+        var absoluteReward = new OpeningRewardItemDefinition(10147360, absolutePlacement, 0, false, [], null, true, AbsoluteExpiration: nextReset + 86400);
+
+        var placements = new FixedPlacements(new()
+        {
+            [10147358] = dailyPlacement,
+            [10147359] = periodPlacement,
+            [10147360] = absolutePlacement,
+        });
+        var openings = new FixedOpenings(new()
+        {
+            [10147358] = (dailyReward, nextReset),
+            [10147359] = (periodReward, nextReset),
+            [10147360] = (absoluteReward, nextReset),
+        });
+        var catalog = new FixedCatalog(new() { [10147358] = "乔安发行的船票" });
+        var titleBooks = new TitleBookRuleService(new FixedTitleBooks(), TestRequired.Absent<IPackageOpeningDefinitionSource>());
+        var mailRules = new GmMailRuleService(openings, placements, TestRequired.Absent<IItemEquipmentRuleService>(), catalog, titleBooks);
+
+        ItemCatalogDefinition CatalogDef(OpeningRewardItemDefinition reward) => new(
+            new(reward.ItemId, "测试道具", "consumable", null, 25, 2), reward, reward.Placement);
+
+        Assert.True(mailRules.Allows(CatalogDef(dailyReward)));
+        Assert.False(mailRules.Allows(CatalogDef(periodReward)));
+        Assert.False(mailRules.Allows(CatalogDef(absoluteReward)));
+
+        var prepared = Assert.Single(await mailRules.PrepareItemsAsync(Input(new GmMailItem(10147358, 3)), now, default));
+        Assert.Equal(10147358, prepared.Snapshot.ItemId);
+        Assert.Equal(3, prepared.Snapshot.Count);
+        Assert.Equal(nextReset, prepared.Snapshot.ExpireTime);
+        Assert.Equal("乔安发行的船票", prepared.Preview.Name);
+
+        foreach (var rejectedId in new[] { 10147359, 10147360 })
+        {
+            var refusal = await Assert.ThrowsAsync<GmMailException>(async () =>
+                await mailRules.PrepareItemsAsync(Input(new GmMailItem(rejectedId, 1)), now, default));
+            Assert.Equal(GmMailRefusal.Invalid, refusal.Reason);
+        }
+    }
+
+    private sealed class FixedPlacements(Dictionary<int, ItemPlacement> map) : IItemPlacementRuleService
+    {
+        public ValueTask<ItemPlacement?> PlacementForAsync(int itemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(map.GetValueOrDefault(itemId));
+        public ValueTask<BusinessSlot?> WornSlotForAsync(int itemId, CancellationToken cancellationToken) => ValueTask.FromResult<BusinessSlot?>(null);
+        public ValueTask<ItemWorldClass> ClassifyAsync(int itemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(map.TryGetValue(itemId, out var p) ? p.WorldClass : ItemWorldClass.Interchangeable);
+        public ValueTask<bool> IsEquipmentAsync(int itemId, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+    }
+
+    private sealed class FixedOpenings(Dictionary<int, (OpeningRewardItemDefinition Item, int Expiration)> map) : IPackageOpeningRuleService
+    {
+        public ValueTask<OpeningPackageDefinition> DefinitionAsync(int itemId, OpeningPackageKind kind, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ImmutableArray<OpeningReward> Roll(OpeningPackageDefinition definition, OpeningDraw draw, int seed) => throw new NotSupportedException();
+        public ValueTask<ImmutableArray<OpeningReward>> ExpandAsync(IReadOnlyList<OpeningReward> rewards, int job, int seed, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<ImmutableArray<OpeningPreparedGrant>> PrepareAsync(IReadOnlyList<OpeningReward> rewards, DateTimeOffset now, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(rewards.Select(r => new OpeningPreparedGrant(r, map[r.ItemId].Item, map[r.ItemId].Expiration, null)).ToImmutableArray());
+        public int AdvanceLuck(int value) => throw new NotSupportedException();
+        public bool LuckBonus(int value) => throw new NotSupportedException();
+        public ImmutableArray<OpeningRoomRequirement> RoomBeforeDrawing(OpeningPackageDefinition definition) => throw new NotSupportedException();
+    }
+
+    private sealed class FixedCatalog(Dictionary<int, string> names) : IItemCatalogRuleService
+    {
+        public ValueTask<IReadOnlyList<ItemCatalogEntry>> CandidatesAsync(ItemCatalogFilter filter, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<ItemCatalogDefinition> DefinitionAsync(int itemId, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<ItemCatalogDetails> DetailsAsync(ItemCatalogDefinition definition, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<string?> ItemNameAsync(int itemId, CancellationToken ct) => ValueTask.FromResult(names.GetValueOrDefault(itemId));
+    }
 }

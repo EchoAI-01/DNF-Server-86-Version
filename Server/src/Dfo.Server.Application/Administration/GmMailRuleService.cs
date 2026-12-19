@@ -53,11 +53,18 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
         {
             var grant = prepared[index]; var declaration = grant.Item; var requested = input.Items[index];
             var placement = await placements.PlacementForAsync(requested.ItemId, token);
+            // Daily-reset items carry a computed next-reset deadline without [usable period] or [expiration date].
+            var dailyDeleteOnly = placement is not null
+                && declaration.Placement.Lifetime == placement.Lifetime
+                && placement.Lifetime is { DailyDelete: true, Days: 0, AbsoluteExpiration: 0 };
             if (grant.Reward.ItemId != requested.ItemId || grant.Reward.Count != requested.Count
                 || declaration.ItemId != requested.ItemId || !declaration.Supported || declaration.DefaultPeriodDays != 0
-                || declaration.AbsoluteExpiration != 0 || declaration.PremiumType != 0 || grant.Expiration != 0
+                || declaration.AbsoluteExpiration != 0 || declaration.PremiumType != 0
+                || (grant.Expiration != 0 && !dailyDeleteOnly)
                 || placement is null || placement.ItemKind is 0 or 5 or 6 or 7 or 8
+                || placement.Lifetime.Days != 0 || placement.Lifetime.AbsoluteExpiration != 0
                 || declaration.Placement.ItemKind != placement.ItemKind || declaration.Placement.WorldClass != placement.WorldClass
+                || declaration.Placement.Lifetime != placement.Lifetime
                 || declaration.Placement.Destination.Space == BusinessInventorySpace.VirtualResource
                 || placement.Destination.Space == BusinessInventorySpace.VirtualResource
                 || placement.WorldClass is not (ItemWorldClass.Equipment or ItemWorldClass.Interchangeable))
@@ -70,7 +77,8 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
                 ItemId = requested.ItemId, Count = equipment ? 1 : requested.Count, IsPile = !equipment,
                 Type = placement.Traits, LegacyKind = placement.ItemKind, Marker16 = -1,
                 RandomOptionChangedIndex = byte.MaxValue,
-                Durability = declaration.Durability, SealFlag = declaration.Sealed ? (byte)1 : (byte)0
+                Durability = declaration.Durability, SealFlag = declaration.Sealed ? (byte)1 : (byte)0,
+                ExpireTime = grant.Expiration
             };
             if (requested.Equipment is { } options)
             {

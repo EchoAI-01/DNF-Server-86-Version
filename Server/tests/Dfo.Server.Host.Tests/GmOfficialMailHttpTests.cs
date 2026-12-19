@@ -459,6 +459,50 @@ public sealed partial class GmOfficialMailHttpTests
         Assert.Equal(new[] { "0" }, await host.ReadAsync("SELECT COUNT(*) FROM mailbox_messages;"));
     }
 
+    [Fact]
+    public async Task DailyDeleteItemIsAllowedInMailPreviewSendAndClaimWithDailyResetExpiration()
+    {
+        var daily = new DailyDeleteDefinitions(10147358);
+        await using var host = await GmTestHost.StartAsync(configureServices: services =>
+        {
+            services.AddSingleton<IPackageOpeningDefinitionSource>(daily);
+            services.AddSingleton<IItemPlacementDefinitionSource>(daily);
+        });
+        await GmPlayerDirectoryHttpTests.SeedAsync(host); var login = await Login(host);
+        object[] items = [new { itemId = 10147358, count = 2 }];
+        using var preview = await host.PostAsync("/api/gm/v1/mail/preview", login.Csrf, Payload(Guid.NewGuid(), items: items));
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync());
+        using var sent = await host.PostAsync("/api/gm/v1/mail/send", login.Csrf, Payload(Guid.NewGuid(), items: items));
+        Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
+        var storedExpire = int.Parse(Assert.Single(await host.ReadAsync("SELECT expire_time FROM mailbox_attachments WHERE item_template_id=10147358;")), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(storedExpire > 0);
+        var user = await GmPlayerDirectoryHttpTests.ConnectAsync(host, 1, 21011);
+        var session = GmPlayerDirectoryHttpTests.Publish(host, user, 1, 1, 21011);
+        var mailbox = TestUseCase.Mailbox(host.Services);
+        var attachment = Assert.Single(Assert.Single(await mailbox.InboxAsync(new CharacterId(1))).Attachments, a => a.Asset is MailAsset.Stackable);
+        var claimed = await MailboxWhole(host, user.Connection, new MailboxClaimRequest(GameMessageMetadata.Empty, checked(0x40000000u + (uint)attachment.Id)));
+        var update = Assert.Single(claimed.Assets!.Updates);
+        Assert.Equal(10147358, update.Core.ItemId);
+        Assert.Equal(2, update.Core.Value);
+        Assert.Equal(storedExpire, update.Core.ExpireTime);
+        GmPlayerDirectoryHttpTests.Cleanup(host, session);
+    }
+
+    [Dfo.Server.Testing.PvfFact]
+    public async Task ActualPvfDailyDeleteTicketAndBingoBoxCanBePreviewedAndSent()
+    {
+        await using var host = await GmTestHost.StartAsync(realContent: true);
+        await GmPlayerDirectoryHttpTests.SeedAsync(host); var login = await Login(host);
+        object[] items = [new { itemId = 10147358, count = 1 }, new { itemId = 10002888, count = 1 }];
+        using var preview = await host.PostAsync("/api/gm/v1/mail/preview", login.Csrf, Payload(Guid.NewGuid(), items: items));
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync());
+        using var sent = await host.PostAsync("/api/gm/v1/mail/send", login.Csrf, Payload(Guid.NewGuid(), items: items));
+        Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
+        var expires = await host.ReadAsync("SELECT expire_time FROM mailbox_attachments WHERE asset_kind='stackable' ORDER BY ordinal;");
+        Assert.Equal(2, expires.Count);
+        Assert.All(expires, value => Assert.True(int.Parse(value, System.Globalization.CultureInfo.InvariantCulture) > 0));
+    }
+
     [Theory]
     [InlineData(33, 1)]
     [InlineData(1, 1)]
@@ -597,5 +641,13 @@ public sealed partial class GmOfficialMailHttpTests
         public ValueTask<OpeningPackageDefinition?> GetAsync(int itemId, CancellationToken token) => ValueTask.FromResult<OpeningPackageDefinition?>(null);
         public ValueTask<OpeningRewardItemDefinition?> GetRewardAsync(int itemId, CancellationToken token) => ValueTask.FromResult<OpeningRewardItemDefinition?>(new(itemId,
             new ItemPlacement(2, 1000, new BusinessSlotRange(BusinessInventorySpace.Consumable, 0, 47)), 0, false, ImmutableArray<int>.Empty, null, true, days, expiration));
+    }
+    private sealed class DailyDeleteDefinitions(int dailyItemId) : IPackageOpeningDefinitionSource, IItemPlacementDefinitionSource
+    {
+        private readonly ItemPlacement daily = new(2, 10, new BusinessSlotRange(BusinessInventorySpace.Consumable, 0, 47)) { Lifetime = new(0, 0, DailyDelete: true) };
+        public ValueTask<ItemPlacement?> GetAsync(int itemId, CancellationToken token) => ValueTask.FromResult<ItemPlacement?>(itemId == dailyItemId ? daily : null);
+        ValueTask<OpeningPackageDefinition?> IPackageOpeningDefinitionSource.GetAsync(int itemId, CancellationToken token) => ValueTask.FromResult<OpeningPackageDefinition?>(null);
+        public ValueTask<OpeningRewardItemDefinition?> GetRewardAsync(int itemId, CancellationToken token) => ValueTask.FromResult<OpeningRewardItemDefinition?>(
+            itemId == dailyItemId ? new(itemId, daily, 0, false, ImmutableArray<int>.Empty, null, true) : null);
     }
 }

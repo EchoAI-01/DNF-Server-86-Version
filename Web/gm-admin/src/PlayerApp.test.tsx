@@ -226,6 +226,41 @@ describe('发邮件', () => {
     expect(screen.queryByLabelText('物品搜索')).toBeNull();
     expect(calls.some(call => call.path.startsWith('mail/items') || call.path.startsWith('items/'))).toBe(false);
   });
+  it('发邮件连续触发同一物品错误时仅保留一条通知，不同错误不合并', async () => {
+    const sameError = '物品 10147358 不属于支持的永久普通装备或堆叠物。';
+    const otherError = '物品 10147359 不属于支持的永久普通装备或堆叠物。';
+    let nextError = sameError;
+    handle = call => call.path === 'mail/send' ? refuse(400, 'invalid', nextError, 'rejected') : undefined;
+    await open('/player/mail');
+    fireEvent.click(await screen.findByRole('radio', { name: /角色一/ }));
+    fireEvent.change(screen.getByLabelText('正文'), { target: { value: '玩家邮件错误去重测试' } });
+    const sendButton = () => screen.getByRole('button', { name: /发\s*送/ });
+
+    fireEvent.click(sendButton());
+    await screen.findByText(sameError);
+    expect(sends()).toHaveLength(1);
+    expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
+
+    await clickWhenIdle(sendButton);
+    await waitFor(() => expect(sends()).toHaveLength(2));
+    await clickWhenIdle(sendButton);
+    await waitFor(() => expect(sends()).toHaveLength(3));
+    await waitFor(() => expect(sendButton().className).not.toContain('ant-btn-loading'));
+    expect(screen.getAllByText(sameError)).toHaveLength(1);
+    expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
+
+    fireEvent.click(document.querySelector('.gm-notibar .ant-notification-notice-close') as HTMLElement);
+    await waitFor(() => expect(document.querySelectorAll('.gm-notibar')).toHaveLength(0));
+
+    await clickWhenIdle(sendButton);
+    await screen.findByText(sameError);
+    nextError = otherError;
+    await clickWhenIdle(sendButton);
+    await screen.findByText(otherError);
+    expect(document.querySelectorAll('.gm-notibar')).toHaveLength(2);
+    expect(screen.getByText(sameError)).toBeTruthy();
+    expect(screen.getByText(otherError)).toBeTruthy();
+  });
 });
 
 describe('记录', () => {

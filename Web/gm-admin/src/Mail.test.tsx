@@ -315,3 +315,57 @@ it.each([401, 403])('未知发送的失权重试%s保留原UUID，换管理员�
   expect(sends()).toHaveLength(3); expect(sends()[1][1]).toEqual(sends()[0][1]); expect(sends()[2][1]).toEqual(sends()[0][1]);
   expect(sessionStorage.getItem(key)).toBeNull();
 });
+
+it('邮件预览连续触发同一物品错误时仅保留一条通知且可关闭，不同物品或原因错误不合并', async () => {
+  const original = mocked.getMockImplementation()!;
+  const sameError = '物品 10147358 不属于支持的永久普通装备或堆叠物。';
+  const otherItemError = '物品 10147359 不属于支持的永久普通装备或堆叠物。';
+  const otherReasonError = '物品 10147358 为成就称号，需通过称号簿成就解锁，不支持邮件发放。';
+  let nextError = sameError;
+  mocked.mockImplementation(async (path, payload, method) => {
+    if (path === 'mail/preview') throw new ApiError(400, nextError);
+    return original(path, payload, method);
+  });
+  open(); await compose();
+  fireEvent.change(screen.getByLabelText('邮件正文'), { target: { value: '错误通知去重测试' } });
+  await recipients(); fireEvent.click(screen.getByLabelText('选择角色 1'));
+  const previewButton = () => screen.getByRole('button', { name: '预览并核对' });
+  const previews = () => mocked.mock.calls.filter(([path]) => path === 'mail/preview');
+
+  fireEvent.click(previewButton());
+  await screen.findByText(sameError);
+  expect(previews()).toHaveLength(1);
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
+
+  for (let attempt = 2; attempt <= 3; attempt++) {
+    await waitFor(() => expect(previewButton().className).not.toContain('ant-btn-loading'));
+    fireEvent.click(previewButton());
+    await waitFor(() => expect(previews()).toHaveLength(attempt));
+  }
+  await waitFor(() => expect(previewButton().className).not.toContain('ant-btn-loading'));
+  expect(screen.getAllByText(sameError)).toHaveLength(1);
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
+
+  fireEvent.click(document.querySelector('.gm-notibar .ant-notification-notice-close') as HTMLElement);
+  await waitFor(() => expect(document.querySelectorAll('.gm-notibar')).toHaveLength(0));
+
+  await waitFor(() => expect(previewButton().className).not.toContain('ant-btn-loading'));
+  fireEvent.click(previewButton());
+  await screen.findByText(sameError);
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(1);
+
+  nextError = otherItemError;
+  await waitFor(() => expect(previewButton().className).not.toContain('ant-btn-loading'));
+  fireEvent.click(previewButton());
+  await screen.findByText(otherItemError);
+
+  nextError = otherReasonError;
+  await waitFor(() => expect(previewButton().className).not.toContain('ant-btn-loading'));
+  fireEvent.click(previewButton());
+  await screen.findByText(otherReasonError);
+
+  expect(document.querySelectorAll('.gm-notibar')).toHaveLength(3);
+  expect(screen.getByText(sameError)).toBeTruthy();
+  expect(screen.getByText(otherItemError)).toBeTruthy();
+  expect(screen.getByText(otherReasonError)).toBeTruthy();
+});
