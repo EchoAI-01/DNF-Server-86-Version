@@ -247,6 +247,9 @@ public sealed class CharacterIdentityTests
         public ValueTask<int> OpenAuraSkinSlotAsync(CharacterId characterId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public ValueTask<int> SetBonusPointsAsync(CharacterId characterId, int expectedBonusSp, int expectedBonusTp,
+            int bonusSp, int bonusTp, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public ValueTask<int> SetProgressAsync(
             CharacterId characterId, int level, long experience,
             CancellationToken cancellationToken) => throw Unneeded();

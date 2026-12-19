@@ -18,6 +18,7 @@ internal static class EffectsRegistration
         services.TryAddSingleton<IConsumableStateDomainService, ConsumableStateDomainService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEffectHandler, TownPositionEffectHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEffectHandler, SetCharacterLevelEffectHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEffectHandler, SetCharacterBonusPointsEffectHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEffectHandler, DungeonEntryAllowanceEffectHandler>());
         services.TryAddSingleton<IApplyEffectsDomainService, ApplyEffectsDomainService>();
         services.TryAddSingleton<IInventoryEffectPreflightDomainService, InventoryEffectPreflightDomainService>();
