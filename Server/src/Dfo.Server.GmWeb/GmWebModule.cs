@@ -74,6 +74,7 @@ public sealed class GmWebModule(IConfiguration configuration) : IHttpApiFeature
         GmServerInfoEndpoints.Map(group, options);
         GmItemEndpoints.Map(group);
         GmPlayerPortalEndpoints.Map(group);
+        GmAuctionEndpoints.Map(group);
         PlayerPortalEndpoints.Map(group);
         group.MapGet("/gm/{**path}", ServePage).WithMetadata(new OutsideGameplay("不碰玩法状态的 HTTP 路由：静态文件"));
     }

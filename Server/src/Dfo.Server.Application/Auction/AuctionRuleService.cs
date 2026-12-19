@@ -179,16 +179,95 @@ internal sealed class AuctionRuleService : IAuctionRuleService
     /// stackables, 32xxx special equipment. Leaves below a family are not told apart yet; a node
     /// that is none of these filters nothing.
     /// </remarks>
-    public bool InCategory(ushort category, AuctionItemFamily family) => category switch
+    public IReadOnlyList<AuctionConsignmentTier> ConsignmentTiers { get; } =
+        Tiers.OrderBy(pair => pair.Value).ThenBy(pair => pair.Key)
+            .Select(pair => new AuctionConsignmentTier(pair.Key, pair.Value)).ToArray();
+
+    public bool InCategory(ushort category, AuctionItemDefinition definition)
     {
-        0 or 40119 => true,
-        12000 => family is AuctionItemFamily.Accessory or AuctionItemFamily.TitleName,
-        >= 12005 and <= 12016 or 12004 => family == AuctionItemFamily.TitleName,
-        >= 10000 and <= 10999 => family == AuctionItemFamily.Weapon,
-        >= 11000 and <= 11999 => family == AuctionItemFamily.Armor,
-        >= 12001 and <= 12003 => family == AuctionItemFamily.Accessory,
-        >= 13000 and <= 13999 => family == AuctionItemFamily.Stackable,
-        >= 32000 and <= 32999 => family == AuctionItemFamily.SpecialEquipment,
-        _ => true,
+        var family = definition.Family;
+        if (category is 0 or 40119) return true;
+        if (category == 10000) return family == AuctionItemFamily.Weapon;
+        if (category is >= 10000 and <= 10999)
+        {
+            if (WeaponLeaves.TryGetValue(category, out var weapon))
+                return family == AuctionItemFamily.Weapon && definition.Category.Weapon == weapon.Kind
+                    && JobMatches(definition.Category.Jobs, weapon.Job);
+            var job = WeaponParentJob(category);
+            return family == AuctionItemFamily.Weapon && (job is null || JobMatches(definition.Category.Jobs, job.Value));
+        }
+        if (category == 11000) return family == AuctionItemFamily.Armor;
+        if (ArmorMaterials.TryGetValue(category, out var material))
+            return family == AuctionItemFamily.Armor && definition.Category.Material == material;
+        if (ArmorLeaves.TryGetValue(category, out var armor))
+            return family == AuctionItemFamily.Armor && definition.Category.Material == armor.Material
+                && definition.Category.Slot == armor.Slot;
+        if (category == 12000) return family is AuctionItemFamily.Accessory or AuctionItemFamily.TitleName;
+        if (AccessorySlots.TryGetValue(category, out var accessory))
+            return family == AuctionItemFamily.Accessory && definition.Category.Slot == accessory;
+        if (category is 12004 or >= 12005 and <= 12016) return family == AuctionItemFamily.TitleName;
+        if (category is >= 13000 and <= 13999 or >= 31000 and <= 31999) return family == AuctionItemFamily.Stackable;
+        if (category == 32000) return family == AuctionItemFamily.SpecialEquipment;
+        if (SpecialSlots.TryGetValue(category, out var special))
+            return family == AuctionItemFamily.SpecialEquipment && definition.Category.Slot == special;
+        if (category is >= 32002 and <= 32017)
+            return family == AuctionItemFamily.SpecialEquipment && definition.Category.Slot == AuctionEquipmentSlot.Support;
+        if (category is >= 32101 and <= 32116)
+            return family == AuctionItemFamily.SpecialEquipment && definition.Category.Slot == AuctionEquipmentSlot.MagicStone;
+        return true;
+    }
+
+    private static bool JobMatches(AuctionJobGroup actual, AuctionJobGroup expected) =>
+        actual == AuctionJobGroup.None || (actual & expected) != 0;
+
+    private static AuctionJobGroup? WeaponParentJob(ushort category) => (category / 100) switch
+    {
+        101 => AuctionJobGroup.Swordman, 102 => AuctionJobGroup.Fighter, 103 => AuctionJobGroup.Gunner,
+        104 => AuctionJobGroup.Mage, 105 => AuctionJobGroup.Priest, 106 => AuctionJobGroup.Thief,
+        108 => AuctionJobGroup.Lancer, _ => null,
     };
+
+    private static readonly Dictionary<ushort, (AuctionJobGroup Job, AuctionWeaponKind Kind)> WeaponLeaves = new()
+    {
+        [10102] = (AuctionJobGroup.Swordman, AuctionWeaponKind.ShortSword), [10103] = (AuctionJobGroup.Swordman, AuctionWeaponKind.Katana),
+        [10104] = (AuctionJobGroup.Swordman, AuctionWeaponKind.Club), [10105] = (AuctionJobGroup.Swordman, AuctionWeaponKind.Greatsword),
+        [10106] = (AuctionJobGroup.Swordman, AuctionWeaponKind.BeamSword), [10202] = (AuctionJobGroup.Fighter, AuctionWeaponKind.Knuckle),
+        [10203] = (AuctionJobGroup.Fighter, AuctionWeaponKind.Gauntlet), [10204] = (AuctionJobGroup.Fighter, AuctionWeaponKind.Claw),
+        [10205] = (AuctionJobGroup.Fighter, AuctionWeaponKind.BoxGlove), [10206] = (AuctionJobGroup.Fighter, AuctionWeaponKind.Tonfa),
+        [10302] = (AuctionJobGroup.Gunner, AuctionWeaponKind.Revolver), [10303] = (AuctionJobGroup.Gunner, AuctionWeaponKind.Automatic),
+        [10304] = (AuctionJobGroup.Gunner, AuctionWeaponKind.Musket), [10305] = (AuctionJobGroup.Gunner, AuctionWeaponKind.Cannon),
+        [10306] = (AuctionJobGroup.Gunner, AuctionWeaponKind.Bowgun), [10402] = (AuctionJobGroup.Mage, AuctionWeaponKind.Spear),
+        [10403] = (AuctionJobGroup.Mage, AuctionWeaponKind.Pole), [10404] = (AuctionJobGroup.Mage, AuctionWeaponKind.Rod),
+        [10405] = (AuctionJobGroup.Mage, AuctionWeaponKind.Staff), [10406] = (AuctionJobGroup.Mage, AuctionWeaponKind.Broom),
+        [10502] = (AuctionJobGroup.Priest, AuctionWeaponKind.Cross), [10503] = (AuctionJobGroup.Priest, AuctionWeaponKind.Rosary),
+        [10504] = (AuctionJobGroup.Priest, AuctionWeaponKind.Totem), [10505] = (AuctionJobGroup.Priest, AuctionWeaponKind.Scythe),
+        [10506] = (AuctionJobGroup.Priest, AuctionWeaponKind.Axe), [10602] = (AuctionJobGroup.Thief, AuctionWeaponKind.Dagger),
+        [10603] = (AuctionJobGroup.Thief, AuctionWeaponKind.TwinSword), [10604] = (AuctionJobGroup.Thief, AuctionWeaponKind.Wand),
+        [10605] = (AuctionJobGroup.Thief, AuctionWeaponKind.ChakraWeapon), [10606] = (AuctionJobGroup.Thief, AuctionWeaponKind.Chakram),
+        [10607] = (AuctionJobGroup.Thief, AuctionWeaponKind.Vajra), [10802] = (AuctionJobGroup.Lancer, AuctionWeaponKind.Pike),
+        [10803] = (AuctionJobGroup.Lancer, AuctionWeaponKind.Halberd), [10804] = (AuctionJobGroup.Lancer, AuctionWeaponKind.BeamSpear),
+        [10805] = (AuctionJobGroup.Lancer, AuctionWeaponKind.Javelin),
+    };
+
+    private static readonly Dictionary<ushort, AuctionArmorMaterial> ArmorMaterials = new()
+    {
+        [11001] = AuctionArmorMaterial.Cloth, [11100] = AuctionArmorMaterial.Leather,
+        [11200] = AuctionArmorMaterial.Light, [11300] = AuctionArmorMaterial.Heavy, [11400] = AuctionArmorMaterial.Plate,
+    };
+
+    private static readonly Dictionary<ushort, (AuctionArmorMaterial Material, AuctionEquipmentSlot Slot)> ArmorLeaves = new()
+    {
+        [11002]=(AuctionArmorMaterial.Cloth,AuctionEquipmentSlot.Jacket), [11003]=(AuctionArmorMaterial.Cloth,AuctionEquipmentSlot.Shoulder),
+        [11004]=(AuctionArmorMaterial.Cloth,AuctionEquipmentSlot.Pants), [11005]=(AuctionArmorMaterial.Cloth,AuctionEquipmentSlot.Shoes), [11006]=(AuctionArmorMaterial.Cloth,AuctionEquipmentSlot.Belt),
+        [11101]=(AuctionArmorMaterial.Leather,AuctionEquipmentSlot.Jacket), [11102]=(AuctionArmorMaterial.Leather,AuctionEquipmentSlot.Shoulder), [11103]=(AuctionArmorMaterial.Leather,AuctionEquipmentSlot.Pants), [11104]=(AuctionArmorMaterial.Leather,AuctionEquipmentSlot.Shoes), [11105]=(AuctionArmorMaterial.Leather,AuctionEquipmentSlot.Belt),
+        [11201]=(AuctionArmorMaterial.Light,AuctionEquipmentSlot.Jacket), [11202]=(AuctionArmorMaterial.Light,AuctionEquipmentSlot.Shoulder), [11203]=(AuctionArmorMaterial.Light,AuctionEquipmentSlot.Pants), [11204]=(AuctionArmorMaterial.Light,AuctionEquipmentSlot.Shoes), [11205]=(AuctionArmorMaterial.Light,AuctionEquipmentSlot.Belt),
+        [11301]=(AuctionArmorMaterial.Heavy,AuctionEquipmentSlot.Jacket), [11302]=(AuctionArmorMaterial.Heavy,AuctionEquipmentSlot.Shoulder), [11303]=(AuctionArmorMaterial.Heavy,AuctionEquipmentSlot.Pants), [11304]=(AuctionArmorMaterial.Heavy,AuctionEquipmentSlot.Shoes), [11305]=(AuctionArmorMaterial.Heavy,AuctionEquipmentSlot.Belt),
+        [11401]=(AuctionArmorMaterial.Plate,AuctionEquipmentSlot.Jacket), [11402]=(AuctionArmorMaterial.Plate,AuctionEquipmentSlot.Shoulder), [11403]=(AuctionArmorMaterial.Plate,AuctionEquipmentSlot.Pants), [11404]=(AuctionArmorMaterial.Plate,AuctionEquipmentSlot.Shoes), [11405]=(AuctionArmorMaterial.Plate,AuctionEquipmentSlot.Belt),
+    };
+
+    private static readonly Dictionary<ushort, AuctionEquipmentSlot> AccessorySlots = new()
+    { [12001]=AuctionEquipmentSlot.Amulet, [12002]=AuctionEquipmentSlot.Ring, [12003]=AuctionEquipmentSlot.Wrist };
+
+    private static readonly Dictionary<ushort, AuctionEquipmentSlot> SpecialSlots = new()
+    { [32001]=AuctionEquipmentSlot.Support, [32100]=AuctionEquipmentSlot.MagicStone, [32200]=AuctionEquipmentSlot.Earring };
 }

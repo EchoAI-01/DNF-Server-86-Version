@@ -158,6 +158,7 @@ internal sealed class AuctionHouseDomainService(
             return true;
         }
         await CloseAsync(listing, AuctionListingState.Expired, ct).ConfigureAwait(false);
+        if (AuctionBotSellers.IsBot(listing.Seller)) return true;
         await lots.DeliverAsync(listing, listing.Seller, null, listing.Deposit, AuctionLetters.ExpiredToSeller, consumeTransfer: false, ct).ConfigureAwait(false);
         return true;
     }
@@ -237,7 +238,7 @@ internal sealed class AuctionHouseDomainService(
             return true;
         var definition = await rules.DescribeAsync(listing.ItemId, ct).ConfigureAwait(false);
         if (definition is null) return false;
-        return (criteria.Category is not { } category || rules.InCategory(category, definition.Family))
+        return (criteria.Category is not { } category || rules.InCategory(category, definition))
             && (criteria.Rarity is not { } rarity || definition.Rarity == rarity)
             && definition.MinimumLevel >= (criteria.MinimumLevel ?? 0)
             && definition.MinimumLevel <= (criteria.MaximumLevel ?? byte.MaxValue);

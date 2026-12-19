@@ -15,6 +15,7 @@ public enum HttpRouteOperation
     DailyRefill, DailyRefillChange, DailyRefillItems, DailyRefillItem,
     Events, WeeklyAttendance, JoustSettings, JoustRound, JoustChampion, JoustChange, EventsChange,
     PlayerPortalSettings, PlayerPortalSettingsChange, PlayerPortalSessions, PlayerPortalKick, PlayerPortalKickAll,
+    AuctionSettings, AuctionSettingsChange, AuctionRestockNow, AuctionDelist,
     PlayerLogin, PlayerLogout, PlayerMe,
     PlayerGrantCera, PlayerOperations,
     PlayerSendMail

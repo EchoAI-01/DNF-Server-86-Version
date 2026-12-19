@@ -28,7 +28,32 @@ internal static class AuctionRegistration
         services.AddScoped<AuctionExpiryTask>();
         services.AddScheduledTask(new("auction.expiry", new IntervalTaskSchedule(TimeSpan.FromMinutes(1)), typeof(AuctionExpiryTask))
         { MissedRun = ScheduledTaskMissedRunPolicy.RunOnce });
+        services.TryAddSingleton<AuctionRestockConfigurationDomainService>();
+        services.TryAddSingleton<IAuctionRestockRuleService>(sp => new AuctionRestockRuleService(
+            sp.GetRequiredService<IAuctionRestockItemSource>(), sp.GetRequiredService<IAuctionRuleService>(),
+            sp.GetRequiredService<Dfo.Server.Abstractions.Inventory.IMailItemRuleService>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AuctionRestockRuleService>>()));
+        services.TryAddSingleton<IAuctionRestockDomainService, AuctionRestockDomainService>();
+        services.TryAddSingleton<IAuctionRestockAdministrationDomainService, AuctionRestockAdministrationDomainService>();
+        services.AddAuctionRestockCommands();
+        services.AddScoped<AuctionRestockTask>();
+        services.AddScheduledTask(new("auction.restock", new IntervalTaskSchedule(TimeSpan.FromMinutes(5)), typeof(AuctionRestockTask))
+        { MissedRun = ScheduledTaskMissedRunPolicy.RunOnce });
         return services;
+    }
+}
+
+internal sealed class AuctionRestockTask(IAuctionRestockDomainService restock,
+    AuctionRestockConfigurationDomainService configuration, ICommandWorkUnits units) : IScheduledGameplayTask
+{
+    public async ValueTask<ScheduledTaskBusinessResult> RunAsync(CommandExecutionContext execution,
+        ScheduledTaskContext scheduled, CancellationToken ct)
+    {
+        var snapshot = await configuration.ReadEffectiveAsync(ct).ConfigureAwait(false);
+        if (!snapshot.Configuration.Enabled) return ScheduledTaskBusinessResult.Success;
+        _ = await units.WriteAsync(execution, new("auction.restock", []),
+            (_, token) => restock.RestockAsync(false, token), ct).ConfigureAwait(false);
+        return ScheduledTaskBusinessResult.Success;
     }
 }
 

@@ -91,13 +91,41 @@ public sealed class AuctionRuleServiceTests
 
     [Theory]
     [InlineData(40119, AuctionItemFamily.Stackable, true)]
-    [InlineData(10101, AuctionItemFamily.Weapon, true)]
-    [InlineData(10101, AuctionItemFamily.Armor, false)]
+    [InlineData(10000, AuctionItemFamily.Weapon, true)]
+    [InlineData(10000, AuctionItemFamily.Armor, false)]
     [InlineData(12000, AuctionItemFamily.TitleName, true)]
     [InlineData(12002, AuctionItemFamily.TitleName, false)]
     [InlineData(13001, AuctionItemFamily.Stackable, true)]
     public void Category_nodes_select_their_family(int category, AuctionItemFamily family, bool expected) =>
-        Assert.Equal(expected, Rules().InCategory((ushort)category, family));
+        Assert.Equal(expected, Rules().InCategory((ushort)category, new(true, 0, false, 2, 50, family)));
+
+    [Theory]
+    [InlineData(10105, AuctionWeaponKind.Greatsword, AuctionJobGroup.Swordman, true)]
+    [InlineData(10105, AuctionWeaponKind.Katana, AuctionJobGroup.Swordman, false)]
+    [InlineData(10205, AuctionWeaponKind.BoxGlove, AuctionJobGroup.Fighter, true)]
+    [InlineData(10306, AuctionWeaponKind.Bowgun, AuctionJobGroup.Gunner, true)]
+    [InlineData(10406, AuctionWeaponKind.Broom, AuctionJobGroup.Mage, true)]
+    [InlineData(10502, AuctionWeaponKind.Cross, AuctionJobGroup.Priest, true)]
+    [InlineData(10602, AuctionWeaponKind.Dagger, AuctionJobGroup.Thief, true)]
+    [InlineData(10802, AuctionWeaponKind.Pike, AuctionJobGroup.Lancer, true)]
+    public void Weapon_leaves_select_exact_kind_and_job(int category, AuctionWeaponKind weapon,
+        AuctionJobGroup job, bool expected) =>
+        Assert.Equal(expected, Rules().InCategory((ushort)category,
+            new(true, 0, false, 2, 50, AuctionItemFamily.Weapon,
+                new(job, weapon, default, AuctionEquipmentSlot.Weapon))));
+
+    [Fact]
+    public void Armor_and_accessory_leaves_select_material_and_slot()
+    {
+        var cloth = new AuctionItemDefinition(true, 0, false, 2, 50, AuctionItemFamily.Armor,
+            new(AuctionJobGroup.None, default, AuctionArmorMaterial.Cloth, AuctionEquipmentSlot.Jacket));
+        Assert.True(Rules().InCategory(11002, cloth));
+        Assert.False(Rules().InCategory(11003, cloth));
+        var ring = new AuctionItemDefinition(true, 0, false, 2, 50, AuctionItemFamily.Accessory,
+            new(AuctionJobGroup.None, default, default, AuctionEquipmentSlot.Ring));
+        Assert.True(Rules().InCategory(12002, ring));
+        Assert.False(Rules().InCategory(12001, ring));
+    }
 
     private static AuctionEntitlement Entitlement(bool coupon) =>
         Rules().EntitlementFor(coupon ? [PremiumServiceType.AuctionCoupon] : []);

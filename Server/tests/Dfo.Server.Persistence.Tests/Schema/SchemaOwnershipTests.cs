@@ -53,7 +53,7 @@ public sealed class SchemaOwnershipTests
         // the declarations went missing.
         Assert.Contains("character_potion_buffs(", shape, StringComparison.Ordinal);
         Assert.Contains("account_cera_purchase_groups(", shape, StringComparison.Ordinal);
-        Assert.Equal(221, shape.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Equal(222, shape.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
         Assert.Contains("event_dice_board(account_id:INTEGER,bonus_session:TEXT,game_day:INTEGER,laps:INTEGER,position:INTEGER,season_id:TEXT,turn:INTEGER,used_rolls:INTEGER)", shape, StringComparison.Ordinal);
         Assert.Contains("event_fatigue_reward(account_id:INTEGER,day:INTEGER,points:INTEGER,recipient_id:INTEGER,season_id:TEXT)", shape, StringComparison.Ordinal);
         Assert.Contains("event_lucky_pick_draws(", shape, StringComparison.Ordinal);
@@ -119,6 +119,7 @@ public sealed class SchemaOwnershipTests
         Assert.Contains("event_bingo_native(account_id:INTEGER,awarded:INTEGER,board_key:INTEGER,claimed_through:INTEGER,cleared_runs:INTEGER,game_day:INTEGER,marks:BLOB,reset_used:INTEGER,season_id:TEXT,week_day:INTEGER)", shape, StringComparison.Ordinal);
         Assert.Contains("event_bingo_progress(account_id:INTEGER,board:BLOB,claimed_stages:INTEGER,cubes:INTEGER,earned:INTEGER,game_day:INTEGER,marks:INTEGER,season_id:TEXT,week_day:INTEGER)", shape, StringComparison.Ordinal);
         Assert.Contains("daily_refill_settings(id:INTEGER,input:TEXT,revision:INTEGER,updated_at:INTEGER,updated_by:TEXT)", shape, StringComparison.Ordinal);
+        Assert.Contains("auction_restock_settings(id:INTEGER,input:TEXT,revision:INTEGER,updated_at:INTEGER,updated_by:TEXT)", shape, StringComparison.Ordinal);
         Assert.Contains("initialization_settings(input:TEXT,kind:TEXT,revision:INTEGER,updated_at:INTEGER,updated_by:TEXT)", shape, StringComparison.Ordinal);
         Assert.Contains("gm_administrators(enabled:INTEGER,id:INTEGER,login_name:TEXT,password_record:TEXT,permissions:INTEGER)", shape, StringComparison.Ordinal);
         Assert.Contains("gm_sessions(administrator_id:INTEGER,expires_at:INTEGER,token_hash:TEXT)", shape, StringComparison.Ordinal);
