@@ -138,8 +138,7 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
         if (definition is null || definition.EntryMode != DungeonEntryMode.Maze)
             return DungeonLayoutResolution.Refused(DungeonLayoutResolutionFailure.NotFound);
 
-        var soloQuests = await SoloQuestsAsync(definition, facts, cancellationToken).ConfigureAwait(false);
-        var candidate = SelectMaze(definition, facts, seed, soloQuests);
+        var candidate = await SelectMazeAsync(definition, facts, seed, cancellationToken).ConfigureAwait(false);
         if (candidate.Maze is null)
             return DungeonLayoutResolution.Refused(candidate.Failure ?? DungeonLayoutResolutionFailure.NotFound);
         var maze = candidate.Maze;
@@ -328,31 +327,6 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
     private static InvalidDataException ConfigurationFailure(int dungeonId, int mazeIndex, string detail) =>
         new($"Dungeon '{dungeonId}' maze '{mazeIndex}': {detail}.");
 
-    /// <remarks>
-    /// Candidate partition precedes random choice. An interactive entry sees only ordinary mazes;
-    /// an ordinary rechallenge retains that partition. A directed entry sees only quest
-    /// connections its active/cleared state and difficulty make eligible. The seed therefore
-    /// varies a layout only inside one semantic candidate set and
-    /// cannot turn an ordinary entry into a quest run.
-    /// </remarks>
-    /// <summary>
-    /// The connected quests whose maze a party of more than one may not take (70
-    /// <c>GetAppropriateMaze</c> @ 0x082FF128 skips <c>[cant giveup]</c> 1 quests for a party).
-    /// </summary>
-    private async ValueTask<IReadOnlySet<int>> SoloQuestsAsync(
-        DungeonDefinition definition, DungeonEntryFacts facts, CancellationToken cancellationToken)
-    {
-        if (facts.PartyMemberCount <= 1)
-            return new HashSet<int>();
-        var solo = new HashSet<int>();
-        var connected = definition.Mazes.Select(maze => maze.QuestConnection).Append(definition.QuestConnection)
-            .OfType<DungeonQuestConnection>().Select(connection => connection.QuestId).Distinct();
-        foreach (var questId in connected)
-            if ((await quests.GetAsync(questId, cancellationToken).ConfigureAwait(false))?.RestrictsQuestMazeToSolo == true)
-                solo.Add(questId);
-        return solo;
-    }
-
     private readonly record struct MazeSelection(
         MazeDefinition? Maze,
         DungeonRunPurpose Purpose,
@@ -362,13 +336,12 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
         public static MazeSelection Refused(DungeonLayoutResolutionFailure failure) => new(null, default, failure);
     }
 
-    private static MazeSelection SelectMaze(
+    private async ValueTask<MazeSelection> SelectMazeAsync(
         DungeonDefinition definition,
         DungeonEntryFacts facts,
         int seed,
-        IReadOnlySet<int>? soloQuests = null)
+        CancellationToken cancellationToken)
     {
-        soloQuests ??= new HashSet<int>();
         if (facts.RequiredMazeIndex is { } required)
         {
             var requiredMaze = definition.Mazes.SingleOrDefault(x => x.Index == required);
@@ -381,18 +354,13 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
             .Where(candidate => candidate.Connection is not null)
             .ToArray();
 
-        if (facts.Intent.Kind == DungeonEntryIntentKind.Interactive
-            || facts.Intent.Kind is DungeonEntryIntentKind.OrdinaryRechallenge or DungeonEntryIntentKind.LinkedContinuation
-                && facts.Intent.DirectedDungeonId == definition.DungeonId)
-        {
-            var ordinary = definition.Mazes
-                .Where(maze => maze.QuestConnection is null && definition.QuestConnection is null)
-                .ToArray();
-            return ChooseMaze(ordinary, seed, DungeonRunPurpose.Ordinary);
-        }
-
-        if (facts.Intent.DirectedDungeonId != definition.DungeonId)
+        var interactive = facts.Intent.Kind == DungeonEntryIntentKind.Interactive;
+        if (!interactive && facts.Intent.DirectedDungeonId != definition.DungeonId)
             return MazeSelection.Refused(DungeonLayoutResolutionFailure.NotFound);
+
+        if (facts.Intent.Kind is DungeonEntryIntentKind.OrdinaryRechallenge or DungeonEntryIntentKind.LinkedContinuation
+            || interactive && facts.IsPractice)
+            return OrdinaryMaze();
 
         if (facts.Intent.Kind == DungeonEntryIntentKind.Cycle)
         {
@@ -409,36 +377,45 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
         if (connected.Length == 0)
             return ChooseMaze(definition.Mazes, seed, DungeonRunPurpose.Ordinary);
 
-        // 70 GetAppropriateMaze @ 0x082FF128 looks for an in-progress quest's maze first and only
-        // then for a cleared quest's, so a quest being done is never pre-empted by an older one.
-        var matched = connected
-            .Where(candidate => IsEligible(candidate.Connection!, facts))
-            .ToArray();
-        if (matched.Any(candidate => candidate.Connection!.State == DungeonQuestConnectionState.Active))
-            matched = matched.Where(candidate => candidate.Connection!.State == DungeonQuestConnectionState.Active).ToArray();
-        if (matched.Length == 0)
+        var matched = new List<(MazeDefinition Maze, DungeonQuestConnection Connection, bool SoloOnly)>();
+        foreach (var (maze, connection) in connected)
+        {
+            if (connection is null || !IsEligible(connection, facts)
+                || interactive && connection.State != DungeonQuestConnectionState.Active)
+                continue;
+
+            // 时空裂隙的外传会面 NPC 只在任务迷宫终点出现。普通选图仍排除剧情和循环任务。
+            var quest = interactive || facts.PartyMemberCount > 1
+                ? await quests.GetAsync(connection.QuestId, cancellationToken).ConfigureAwait(false)
+                : null;
+            if (interactive && quest is not { Grade: QuestGrade.Side, ObjectiveTypeCode: "meet npc" })
+                continue;
+            matched.Add((maze, connection, quest?.RestrictsQuestMazeToSolo == true));
+        }
+        if (matched.Count == 0)
         {
             // Story dungeons such as DGN 516 (quest 2359), DGN 501, DGN 1001, and DGN 1006 omit
             // [quest connection] for quests that intentionally run on the ordinary maze (maze 0).
             // Match 70 GetAppropriateMaze by falling back to ordinary mazes when no quest maze matches.
-            var ordinary = definition.Mazes
-                .Where(maze => maze.QuestConnection is null && definition.QuestConnection is null)
-                .ToArray();
-            return ChooseMaze(ordinary, seed, DungeonRunPurpose.Ordinary);
+            return OrdinaryMaze();
         }
 
-        var eligible = matched
-            .Where(candidate => !soloQuests.Contains(candidate.Connection!.QuestId))
-            .ToArray();
-        if (eligible.Length == 0)
+        // 70 GetAppropriateMaze @ 0x082FF128 优先进行中的任务，组队时排除 [cant giveup] 1。
+        if (matched.Any(candidate => candidate.Connection.State == DungeonQuestConnectionState.Active))
+            matched.RemoveAll(candidate => candidate.Connection.State != DungeonQuestConnectionState.Active);
+        if (facts.PartyMemberCount > 1)
+            matched.RemoveAll(candidate => candidate.SoloOnly);
+        if (matched.Count == 0)
             return MazeSelection.Refused(DungeonLayoutResolutionFailure.SoloQuestRequired);
 
-        var selected = eligible[(int)(Mix(seed, salt: 0) % (uint)eligible.Length)];
+        var selected = matched[(int)(Mix(seed, salt: 0) % (uint)matched.Count)];
         return MazeSelection.Selected(
             selected.Maze,
-            DungeonRunPurpose.QuestLinked(
-                selected.Connection!.QuestId,
-                selected.Connection.State));
+            DungeonRunPurpose.QuestLinked(selected.Connection.QuestId, selected.Connection.State));
+
+        MazeSelection OrdinaryMaze() => ChooseMaze(definition.Mazes
+            .Where(maze => maze.QuestConnection is null && definition.QuestConnection is null)
+            .ToArray(), seed, DungeonRunPurpose.Ordinary);
     }
 
     private static MazeSelection ChooseMaze(

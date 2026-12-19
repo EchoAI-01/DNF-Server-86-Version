@@ -549,7 +549,7 @@ public sealed class DungeonStructureRuleServiceTests
     {
         // 70 GetAppropriateMaze skips a [cant giveup] 1 quest's maze for a party of more than one.
         var service = new DungeonStructureRuleService(new StubDungeonSource(MixedQuestMazes()), new StubMaps(),
-            new SoloQuests(1776));
+            new MazeQuests(1776));
         var alone = new DungeonEntryFacts(0, [1776], [], DungeonEntryIntent.Directed(144));
         var aloneResult = await service.ResolveWithReasonAsync(144, alone, 0, default);
         Assert.Equal(1, aloneResult.Layout!.MazeIndex);
@@ -564,11 +564,36 @@ public sealed class DungeonStructureRuleServiceTests
         Assert.Null(fallbackResult.Failure);
     }
 
-    private sealed class SoloQuests(int questId) : IQuestDefinitionSource
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(QuestGrade.Side, "meet npc", true)]
+    [InlineData(QuestGrade.Side, "hunt monster", false)]
+    [InlineData(QuestGrade.Side, "seeking", false)]
+    [InlineData(QuestGrade.Epic, "meet npc", false)]
+    [InlineData(QuestGrade.Circle, "meet npc", false)]
+    public async Task Interactive_entry_only_uses_active_side_meet_mazes(QuestGrade grade, string objective, bool linked)
+    {
+        var rules = new DungeonStructureRuleService(new StubDungeonSource(MixedQuestMazes()), new StubMaps(),
+            new MazeQuests(1776, grade, objective));
+        var facts = new DungeonEntryFacts(0, [1776], [], DungeonEntryIntent.Interactive);
+        var layout = await rules.ResolveAsync(144, facts, 1, default);
+        Assert.Equal(linked ? 1 : 0, layout!.MazeIndex);
+        var cleared = facts with { ActiveQuestIds = [], ClearedQuestIds = [1776] };
+        Assert.Equal(0, (await rules.ResolveAsync(144, cleared, 1, default))!.MazeIndex);
+        Assert.Equal(0, (await rules.ResolveAsync(144, facts with { IsPractice = true }, 1, default))!.MazeIndex);
+        var party = await rules.ResolveWithReasonAsync(144, facts with { PartyMemberCount = 2 }, 1, default);
+        if (linked)
+            Assert.Equal(DungeonLayoutResolutionFailure.SoloQuestRequired, party.Failure);
+        else
+            Assert.Equal(0, party.Layout!.MazeIndex);
+    }
+
+    private sealed class MazeQuests(int questId, QuestGrade grade = QuestGrade.Epic,
+        string objective = "condition under clear") : IQuestDefinitionSource
     {
         public ValueTask<IReadOnlyList<QuestDefinition>> GetAllAsync(CancellationToken ct) => throw new NotSupportedException();
         public ValueTask<QuestDefinition?> GetAsync(int id, CancellationToken ct) => ValueTask.FromResult<QuestDefinition?>(
-            new(id, "", QuestGrade.Epic, null, new(17, 99), null, null, null, [], "condition under clear", "", true, false,
+            new(id, "", grade, null, new(17, 99), null, null, null, [], objective, "", true, false,
                 null, null, null, null, null, [], [], [], []) { GiveUpRestriction = id == questId ? 1 : 2 });
         public ValueTask<IReadOnlyList<TrainingQuestAvailability>> GetTrainingAvailabilityAsync(CancellationToken ct) =>
             throw new NotSupportedException();
@@ -717,6 +742,68 @@ public sealed class DungeonStructureRuleServiceTests
         Assert.False(ordinary.NoGiveupPenalty);
         Assert.True(ordinary.AppliesFailureWeakness);
         Assert.False((ordinary with { IsPractice = true }).AppliesFailureWeakness);
+    }
+
+    [SkippableTheory]
+    [InlineData(2007)]
+    [InlineData(8003)]
+    public async Task Actual_timebreak_interactive_side_quest_reaches_the_lost_warrior(int dungeonId)
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateContentProvider();
+        var rules = new DungeonStructureRuleService(provider.GetRequiredService<IDungeonDefinitionSource>(),
+            provider.GetRequiredService<IDungeonMapDefinitionSource>(), provider.GetRequiredService<IQuestDefinitionSource>());
+        var facts = new DungeonEntryFacts(DungeonDifficulty.Adventure, [2510], [13510], DungeonEntryIntent.Interactive);
+
+        var layout = await rules.ResolveAsync(dungeonId, facts, seed: 1, default);
+
+        Assert.NotNull(layout);
+        Assert.Equal(new MazeCell(9, 0), layout.BossCell);
+        var lastRoom = await rules.SelectMapAsync(layout, new MazeCell(8, 0), layout.BossCell, default);
+        Assert.Equal(35802, lastRoom.MapId);
+        Assert.Equal(2, layout.MazeIndex);
+        Assert.Equal(DungeonRunPurpose.QuestLinked(2510, DungeonQuestConnectionState.Active), layout.Purpose);
+        var condition = Assert.Single(layout.ClearConditions);
+        Assert.Equal(DungeonClearConditionKind.DestroyObject, condition.Kind);
+        Assert.Equal(16072, Assert.Single(condition.Targets));
+        Assert.Equal(1, condition.Count);
+    }
+
+    [SkippableFact]
+    public async Task Actual_timebreak_keeps_ordinary_rechallenge_and_cycle_routes_separate()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateContentProvider();
+        var rules = new DungeonStructureRuleService(provider.GetRequiredService<IDungeonDefinitionSource>(),
+            provider.GetRequiredService<IDungeonMapDefinitionSource>(), provider.GetRequiredService<IQuestDefinitionSource>());
+        var facts = new DungeonEntryFacts(DungeonDifficulty.Adventure, [2510, 14819], [], DungeonEntryIntent.Interactive);
+        Assert.Null(await rules.ResolveTopologyAsync(8003,
+            facts with { Intent = DungeonEntryIntent.Cycle(8003, 14819) }, 1, default));
+        foreach (var seed in Enumerable.Range(0, 8))
+        {
+            foreach (var ordinary in new[]
+            {
+                facts with { ActiveQuestIds = [] },
+                facts with { ActiveQuestIds = [14819], ClearedQuestIds = [2510] },
+                facts with { Intent = DungeonEntryIntent.OrdinaryRechallenge(2007) },
+                facts with { Intent = DungeonEntryIntent.LinkedContinuation(2007, 2006, facts.Difficulty) },
+            })
+            {
+                var layout = await rules.ResolveTopologyAsync(2007, ordinary, seed, default);
+                Assert.NotNull(layout);
+                Assert.Equal(DungeonRunPurpose.Ordinary, layout.Purpose);
+                Assert.InRange(layout.MazeIndex, 0, 1);
+                Assert.DoesNotContain(35802, layout.Cells[layout.BossCell].BossMapCandidates);
+            }
+
+            var side = await rules.ResolveTopologyAsync(2007, facts, seed, default);
+            Assert.Equal(2, side!.MazeIndex);
+            var cycle = await rules.ResolveTopologyAsync(2007,
+                facts with { Intent = DungeonEntryIntent.Cycle(2007, 14819) }, seed, default);
+            Assert.Equal(3, cycle!.MazeIndex);
+            Assert.Equal(new DungeonRunPurpose(DungeonRunPurposeKind.Cycle, 14819, DungeonQuestConnectionState.Active),
+                cycle.Purpose);
+        }
     }
 
     [SkippableFact]
