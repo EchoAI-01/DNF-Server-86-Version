@@ -41,6 +41,17 @@ public interface IDungeonSettlementRuleService
     bool IsEntranceConditionMet(DungeonEntrancePlan plan, IReadOnlyCollection<DungeonEntranceKill> kills);
 
     /// <summary>
+    /// Whether <paramref name="killedMonsterCode"/>, added to the run's earlier kills, completes
+    /// a <c>[time condition]</c> boss room entrance hunt (e.g. 2005/8001's four missile towers).
+    /// </summary>
+    bool CompletesTimedEntranceCondition(Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+        IReadOnlyCollection<int> earlierKills, int killedMonsterCode);
+
+    /// <summary>Whether every target of a <c>[time condition]</c> boss room entrance has been hunted.</summary>
+    bool IsTimedEntranceConditionMet(Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+        IReadOnlyCollection<int> kills);
+
+    /// <summary>
     /// Whether a maze's counted clear conditions are all met by these facts; false when it has none.
     /// </summary>
     bool AreClearConditionsMet(IReadOnlyList<Dfo.Server.Abstractions.Content.DungeonClearCondition> conditions,

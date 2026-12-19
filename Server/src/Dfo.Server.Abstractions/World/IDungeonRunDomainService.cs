@@ -315,6 +315,9 @@ public sealed record DungeonKillSummary(
     }
 }
 
+/// <summary>The outcome when the final hunt target of a timed boss-room entrance dies.</summary>
+public readonly record struct DungeonTimedEntranceCompletion(bool SucceededInTime, bool ShouldNotifyTimerResult);
+
 /// <summary>An exact, retryable claim over one actor death in one run.</summary>
 public sealed record DungeonActorDeathClaim(
     CharacterId CharacterId,
@@ -327,6 +330,8 @@ public sealed record DungeonActorDeathClaim(
     public DateTimeOffset? OccurredAt { get; init; }
     /// <summary>Additional drops that can only be settled in the death transaction.</summary>
     public IReadOnlyList<RolledDrop> DeathTimeLoot { get; init; } = [];
+    /// <summary>Whether this kill hunts the final required target of a <c>[time condition]</c> entrance.</summary>
+    public bool CompletesTimedEntrance { get; init; }
 }
 
 /// <summary>The ordered Cell change produced by one committed actor death.</summary>
@@ -343,6 +348,8 @@ public sealed record DungeonActorDeathChange(
     public IReadOnlyList<ushort> AutoKilledActorSequences { get; init; } = [];
     public bool EpicPieceShopAppeared { get; init; }
     public byte? LostLandFeverPercent { get; init; }
+    /// <summary>Set on the commit that completes a <c>[time condition]</c> boss room entrance.</summary>
+    public DungeonTimedEntranceCompletion? TimedEntranceCompletion { get; init; }
 }
 
 /// <summary>An exact claim over one participant's durable effects for one actor death.</summary>

@@ -100,6 +100,7 @@ internal sealed class DungeonDeadlineScheduler : TypedGameplayTimerSource, IDung
         DungeonDeadlineKind.AntonRaid => "timer:DungeonDeadlineScheduler/anton-raid",
         DungeonDeadlineKind.AntonRaidRewards => "timer:DungeonDeadlineScheduler/anton-raid-rewards",
         DungeonDeadlineKind.MoroLaboratory => "timer:DungeonDeadlineScheduler/moro-laboratory",
+        DungeonDeadlineKind.TimedEntrance => "timer:DungeonDeadlineScheduler/timed-entrance",
     };
 
     protected override async Task RunRoundAsync(GameplayCallChain root, CancellationToken token)

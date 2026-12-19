@@ -16,6 +16,17 @@ internal sealed class DungeonSettlementRuleService
     public bool IsEntranceConditionMet(DungeonEntrancePlan plan, IReadOnlyCollection<DungeonEntranceKill> kills) =>
         DungeonEntranceConditionRules.AreMet(plan, kills);
 
+    public bool CompletesTimedEntranceCondition(
+        Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+        IReadOnlyCollection<int> earlierKills,
+        int killedMonsterCode) =>
+        DungeonEntranceConditionRules.IsTimedHuntCompletedBy(condition, earlierKills, killedMonsterCode);
+
+    public bool IsTimedEntranceConditionMet(
+        Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+        IReadOnlyCollection<int> kills) =>
+        DungeonEntranceConditionRules.AreTimedHuntsMet(condition, kills);
+
     public bool AreClearConditionsMet(IReadOnlyList<Dfo.Server.Abstractions.Content.DungeonClearCondition> conditions,
         DungeonClearConditionFacts facts) =>
         DungeonClearConditionRules.AreMet(conditions, facts);

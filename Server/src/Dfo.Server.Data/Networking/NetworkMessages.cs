@@ -516,6 +516,9 @@ public enum ClientMessageType
     // The party leader calling in a boss room entrance condition's monster. See Game/EntranceSummon.
     GameEntranceSummon = 0x0001_0211,
 
+    // Timed boss-room entrance timer start report (Gent Infiltrate 2005/8001). See Game/TimedEntrance.
+    GameTimerModifyInfo = 0x0001_026B,
+
     // Where the character is standing, and where it walks to. See Game/TownProjection.
     GameSetUserPosition = 0x0001_0023,
     GameUserStateMotion = 0x0001_0278,
@@ -1088,11 +1091,12 @@ public enum ServerMessageType
     // See Game/StoryPause.
     GameStoryPauseState = 0x0000_00AA,
 
-    // A boss room entrance condition: its target icons, its targets all hunted, and the summon
-    // answered. See Game/EntranceSummon.
+    // A boss room entrance condition: its target icons, its targets all hunted, the summon
+    // answered, and the timed-condition result. See Game/EntranceSummon and Game/TimedEntrance.
     GameEntranceTargetIcons = 0x0000_022F,
     GameEntranceConditionPassed = 0x0000_0138,
     GameEntranceSummonResult = 0x0001_0211,
+    GameTimerModifyInfoResult = 0x0001_026B,
 
     // What the kill was worth, and the kill acknowledged. See Game/MonsterDeath.
     GameExperience = 0x0000_0025,

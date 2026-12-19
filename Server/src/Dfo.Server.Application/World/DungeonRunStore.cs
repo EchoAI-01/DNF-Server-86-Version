@@ -117,6 +117,7 @@ internal sealed partial class DungeonRunStore : IDungeonRunQueryDomainService, I
                 this.activities.Drop(CharacterActivity.OrdinaryRun, member.CharacterId, ActivityWrite.Immediate);
         }
         deadlines.Wake(DungeonDeadlineKind.RoomMechanism);
+        deadlines.Wake(DungeonDeadlineKind.TimedEntrance);
         aggregate.Claims.ReleaseOnRemoval();
     }
 

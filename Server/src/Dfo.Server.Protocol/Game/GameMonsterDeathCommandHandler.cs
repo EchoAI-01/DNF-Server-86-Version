@@ -196,16 +196,26 @@ internal sealed partial class GameMonsterDeathCommandHandler : ICommandHandler<G
                 GroundDropInstance.ForKill(change.Run, message.ActorSequence), owners);
             var capturedTarget = change.Run.CurrentCellState.FindActor(change.Actor.Sequence)?.IsCaptureMissionTarget == true;
             var targets = settled.Participants.Where(x => sessions.IsInWorld(x.Session))
-                .Select(x => GameExplicitMessageTarget.ForSession(x.Session,
-                    // The last hunted entrance target: the leader's client now asks for the summon
-                    // its current map declares (A21 0x01193290), so it follows the kill frames.
-                    settled.CompletesEntranceCondition
-                        ? [.. Frames(x, death, change.AutoKilledActorSequences, settled.Tournament, labelProbe, change.LostLandFeverPercent),
-                            new DungeonEntranceConditionPassedNotification()]
-                        : Frames(x, death, change.AutoKilledActorSequences,
-                            settled.Tournament, labelProbe, change.LostLandFeverPercent,
-                            change.EpicPieceShopAppeared && change.Run.ReadyParticipants.Contains(x.Session.CharacterId),
-                            capturedTarget))).ToArray();
+                .Select(x =>
+                {
+                    var frames = Frames(x, death, change.AutoKilledActorSequences,
+                        settled.Tournament, labelProbe, change.LostLandFeverPercent,
+                        change.EpicPieceShopAppeared && change.Run.ReadyParticipants.Contains(x.Session.CharacterId),
+                        capturedTarget);
+                    // Boss room entrance condition completed: NOTI 0x0138 unlocks 2010/2016 summon
+                    // requests and 2005/8001 barricade removal (39718); timed completion also sends
+                    // S2C CMD 0x026B so 39718 triggers PO 19005 (G0_DropShip) → 69200 when in time.
+                    if (settled.CompletesEntranceCondition || change.TimedEntranceCompletion is not null)
+                    {
+                        var list = new List<IGameServerMessage>(frames.Count + 2);
+                        list.AddRange(frames);
+                        list.Add(new DungeonEntranceConditionPassedNotification());
+                        if (change.TimedEntranceCompletion is { ShouldNotifyTimerResult: true } timed)
+                            list.Add(new TimerModifyInfoResponse(timed.SucceededInTime, !timed.SucceededInTime));
+                        frames = list;
+                    }
+                    return GameExplicitMessageTarget.ForSession(x.Session, frames);
+                }).ToArray();
             await DeliverAsync(reporter, targets, ct).ConfigureAwait(false);
             // The native LostLand summary collects announced drops before GET_ITEM. Keep the
             // announced identities so a summary can be reconciled with pickup logs independently.

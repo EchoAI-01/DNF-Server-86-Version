@@ -298,4 +298,12 @@ public abstract record DungeonRunModeState
     public sealed record Hell(bool EpicPieceShopSpawned) : DungeonRunModeState;
 
     public sealed record TreasureCity(ImmutableHashSet<int> PurchasedItems) : DungeonRunModeState;
+
+    /// <summary>Timed boss-room entrance countdown and completion state (Gent Infiltrate 2005/8001).</summary>
+    public sealed record TimedEntrance(
+        DateTimeOffset? Deadline,
+        bool TimedOut = false,
+        bool Completed = false,
+        bool SucceededInTime = false,
+        bool TimeoutNotified = false) : DungeonRunModeState;
 }

@@ -168,6 +168,30 @@ internal sealed partial class DungeonRunStore
                     epicPieceShopAppeared = this.epicPieceShop.RollAppearance();
                     aggregate.ModeState = new DungeonRunModeState.Hell(epicPieceShopAppeared);
                 }
+                DungeonTimedEntranceCompletion? timedEntranceCompletion = null;
+                if (claim.CompletesTimedEntrance
+                    && aggregate.Layout.BossRoomEntrance is { HasTimeCondition: true })
+                {
+                    var current = aggregate.ModeState as DungeonRunModeState.TimedEntrance
+                        ?? new DungeonRunModeState.TimedEntrance(null);
+                    if (!current.Completed)
+                    {
+                        var occurredAt = claim.OccurredAt ?? this.clock.GetUtcNow();
+                        var succeededInTime = !current.TimedOut
+                            && (current.Deadline is null || occurredAt <= current.Deadline.Value);
+                        aggregate.ModeState = current with
+                        {
+                            Completed = true,
+                            SucceededInTime = succeededInTime,
+                            TimedOut = current.TimedOut || !succeededInTime,
+                            TimeoutNotified = current.TimeoutNotified || !succeededInTime,
+                        };
+                        timedEntranceCompletion = new DungeonTimedEntranceCompletion(
+                            succeededInTime,
+                            ShouldNotifyTimerResult: succeededInTime || !current.TimeoutNotified);
+                        this.deadlines.Wake(DungeonDeadlineKind.TimedEntrance);
+                    }
+                }
                 if (cell.IsCleared)
                     cell.Mechanisms = cell.Mechanisms.Select(state => this.mechanismRules.Complete(state,
                         claim.OccurredAt ?? this.clock.GetUtcNow())).ToArray();
@@ -192,6 +216,7 @@ internal sealed partial class DungeonRunStore
                     EpicPieceShopAppeared = epicPieceShopAppeared,
                     LostLandFeverPercent = aggregate.LostLandFever != previousFever
                         ? aggregate.LostLandFever?.Percent : null,
+                    TimedEntranceCompletion = timedEntranceCompletion,
                 };
             }
         }
