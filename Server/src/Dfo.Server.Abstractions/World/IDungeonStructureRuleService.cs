@@ -229,6 +229,12 @@ public sealed record DungeonLayout(
 
     public bool IsSeaChaseOpening(MazeCell cell) => Mode is DungeonRunMode.SeaChase && cell == StartCell;
 
+    public bool IsSeaChaseHiddenBossWarp(MazeCell from, MazeCell target) =>
+        Mode is DungeonRunMode.SeaChase(var chase)
+        && from == BossCell
+        && target == chase.HiddenBossCell
+        && Cells.ContainsKey(target);
+
     /// <summary>Both cells must expose the matching door, not just be adjacent on the grid.</summary>
     public bool CanTraverse(MazeCell from, MazeCell target)
     {
@@ -237,6 +243,10 @@ public sealed record DungeonLayout(
             if (target == StartCell) return false;
             if (from == StartCell)
                 return (target == chase.FailureCell || target == chase.SuccessCell) && Cells.ContainsKey(target);
+            if (from == BossCell)
+                return target == chase.HiddenBossCell && Cells.ContainsKey(target);
+            if (from == chase.HiddenBossCell || target == chase.HiddenBossCell)
+                return false;
         }
         if (Mode is DungeonRunMode.LostLand { Plan: var exploration })
         {
@@ -292,7 +302,10 @@ public sealed record DungeonLayout(
     /// <summary>What this cell's room is for.</summary>
     public DungeonRoomKind KindOf(MazeCell cell) =>
         Mode is DungeonRunMode.LostLand ? DungeonRoomKind.Exploration
-        : cell == BossCell || (Mode is DungeonRunMode.HerasTrial trial && cell == trial.Plan.MidBossCell) ? DungeonRoomKind.Boss
+        : cell == BossCell
+            || (Mode is DungeonRunMode.HerasTrial trial && cell == trial.Plan.MidBossCell)
+            || (Mode is DungeonRunMode.SeaChase(var chase) && cell == chase.HiddenBossCell)
+            ? DungeonRoomKind.Boss
         : cell == StartCell ? DungeonRoomKind.Start
         : DungeonRoomKind.Ordinary;
 }

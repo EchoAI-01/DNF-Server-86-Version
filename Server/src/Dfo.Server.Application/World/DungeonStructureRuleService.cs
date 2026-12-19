@@ -316,6 +316,13 @@ internal sealed class DungeonStructureRuleService(IDungeonDefinitionSource dunge
         if (!reachable.Contains(layout.BossCell))
             throw ConfigurationFailure(layout.DungeonId, layout.MazeIndex,
                 $"boss cell ({layout.BossCell.X},{layout.BossCell.Y}) is unreachable from the start");
+        if (layout.Mode is DungeonRunMode.SeaChase(var chase))
+        {
+            var hidden = await SelectMapAsync(layout, layout.BossCell, chase.HiddenBossCell, token).ConfigureAwait(false);
+            if (hidden.MapId is null)
+                throw ConfigurationFailure(layout.DungeonId, layout.MazeIndex,
+                    $"hidden boss cell ({chase.HiddenBossCell.X},{chase.HiddenBossCell.Y}) has no compatible map");
+        }
     }
 
     private static InvalidDataException ConfigurationFailure(int dungeonId, int mazeIndex, string detail) =>

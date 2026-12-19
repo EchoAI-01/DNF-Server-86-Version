@@ -94,6 +94,99 @@ public sealed class DungeonVisitDomainServiceTests
         });
     }
 
+    [SkippableTheory]
+    [InlineData(2006, 17080, 17083)]
+    [InlineData(8002, 36305, 36306)]
+    public async Task Sea_chase_boss_room_warps_to_hidden_double_boss_only_before_clear(
+        int dungeonId, int bossMap, int hiddenMap)
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        await TestGameplay.RunAsync(async () =>
+        {
+            using var content = ContentArchive.CreateContentProvider();
+            var structures = new DungeonStructureRuleService(content.GetRequiredService<IDungeonDefinitionSource>(),
+                content.GetRequiredService<IDungeonMapDefinitionSource>(), TestRequired.NoQuests);
+            var layout = Assert.IsType<DungeonLayout>(await structures.ResolveAsync(dungeonId, DungeonEntryFacts.None, 42, default));
+            var plan = Assert.IsType<DungeonRunMode.SeaChase>(layout.Mode).Plan;
+
+            var scope = TestRequired.TransactionScope();
+            var runs = TestParties.Runs(scope);
+            var visits = DungeonVisitTestFactory.Create(structures, runs, new ImmediateSelection(), new BossActorCellFactory(),
+                new MaximumDifficulty(), new DungeonDifficultyRuleService(TestRequired.NoDungeonAdmissions), new TestFatigue());
+            CharacterId leader = new(73);
+            CharacterId member = new(74);
+            DungeonRunParticipant[] party = [new(new(1), leader, 0, true), new(new(2), member, 1, false)];
+            TestParties.EnsureEntryParty(runs, party);
+
+            async Task<DungeonRunState> ReachBossRoomAsync()
+            {
+                var runId = DungeonRunId.New();
+                runs.PreparePartyEntry(party, layout, 0,
+                    DungeonCellSeed.CompleteEmpty(layout.StartCell, layout.StartRoomMapId), runId, DateTimeOffset.UtcNow);
+                Assert.NotNull(runs.TryMarkParticipantReady(leader, runId, 0));
+                Assert.NotNull(runs.TryMarkParticipantReady(member, runId, 0));
+                var start = runs.Find(leader)!;
+                var landed = Assert.IsType<DungeonRoomVisit>((await TestUseCase.RunAsync(scope,
+                    () => visits.FinishSeaChaseAsync(leader, start, 1, default))).Visit).Run;
+                var bossVisit = Assert.IsType<DungeonRoomVisit>((await TestUseCase.RunAsync(scope,
+                    () => visits.TryMoveAsync(leader, landed, layout.BossCell, default))).Visit);
+                Assert.Equal(bossMap, bossVisit.Run.CurrentRoomMapId);
+                return runs.Find(leader)!;
+            }
+
+            // APC alive path: warp (7,0) -> (0,1) before killing single boss 69225.
+            var inBoss = await ReachBossRoomAsync();
+            Assert.True(inBoss.MayLeaveCurrentRoom);
+            // Must wait for leader FINISH_LOADING in (7,0).
+            Assert.Equal(DungeonMoveFailure.StateRejected,
+                (await visits.TryMoveAsync(leader, inBoss, plan.HiddenBossCell, default)).Failure);
+            Assert.NotNull(runs.TryMarkParticipantReady(leader, inBoss.RunId, inBoss.RoomVersion));
+            inBoss = runs.Find(leader)!;
+
+            // Walking back out of boss room to (6,0) is still forbidden.
+            Assert.Equal(DungeonMoveFailure.Disconnected,
+                (await visits.TryMoveAsync(leader, inBoss, plan.SuccessCell, default)).Failure);
+            // Only the party leader may trigger the hidden boss warp.
+            Assert.Equal(DungeonMoveFailure.StateRejected,
+                (await visits.TryMoveAsync(member, runs.Find(member)!, plan.HiddenBossCell, default)).Failure);
+
+            var hiddenVisit = Assert.IsType<DungeonRoomVisit>((await TestUseCase.RunAsync(scope,
+                () => visits.TryMoveAsync(leader, inBoss, plan.HiddenBossCell, default))).Visit);
+            Assert.Equal(plan.HiddenBossCell, hiddenVisit.Run.CurrentCell);
+            Assert.Equal(hiddenMap, hiddenVisit.Run.CurrentRoomMapId);
+            Assert.True(hiddenVisit.Run.IsBossRoom);
+            Assert.False(hiddenVisit.Run.MayLeaveCurrentRoom);
+            Assert.Equal(hiddenMap, runs.Find(member)!.CurrentRoomMapId);
+            // Cannot leave the hidden boss room back to (7,0) or (0,0).
+            Assert.Equal(DungeonMoveFailure.Disconnected,
+                (await visits.TryMoveAsync(leader, runs.Find(leader)!, layout.BossCell, default)).Failure);
+            Assert.Equal(DungeonMoveFailure.Disconnected,
+                (await visits.TryMoveAsync(leader, runs.Find(leader)!, layout.StartCell, default)).Failure);
+
+            // APC dead path: once (7,0) is cleared, (7,0) -> (0,1) must be refused.
+            var clearedBoss = await ReachBossRoomAsync();
+            Assert.NotNull(runs.TryMarkParticipantReady(leader, clearedBoss.RunId, clearedBoss.RoomVersion));
+            var claim = Assert.IsType<DungeonActorDeathClaim>(runs.TryClaimActorDeath(leader, 1));
+            Assert.NotNull(runs.CommitActorDeathChange(claim));
+            clearedBoss = runs.Find(leader)!;
+            Assert.True(clearedBoss.IsCleared);
+            Assert.False(clearedBoss.MayLeaveCurrentRoom);
+            Assert.Equal(DungeonMoveFailure.StateRejected,
+                (await visits.TryMoveAsync(leader, clearedBoss, plan.HiddenBossCell, default)).Failure);
+        });
+    }
+
+    private sealed class BossActorCellFactory : IDungeonCellFactory
+    {
+        public ValueTask<DungeonCellSeed> CreateAsync(DungeonCellCreationContext context, CancellationToken cancellationToken)
+        {
+            DungeonCellActorState[] actors = context.Cell == context.Layout.BossCell
+                ? [new DungeonCellActorState(1, new DungeonRoomActor(69225, 71, 3), false, false, [])]
+                : [];
+            return ValueTask.FromResult(new DungeonCellSeed(context.Cell, context.MapId, 1, actors, []));
+        }
+    }
+
     [Theory]
     [InlineData(false, true, null, 4, true, true, 1)]
     [InlineData(true, true, null, 2, false, false, 1)]

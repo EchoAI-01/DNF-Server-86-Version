@@ -6,20 +6,23 @@ namespace Dfo.Server.Host.Tests;
 public sealed class SeaChaseTcpTests
 {
     [PvfTheory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Sea_chase_routes_and_clears_a_real_archive_run(bool success, bool moveBeforeReport)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    public async Task Sea_chase_routes_and_clears_a_real_archive_run(
+        bool success, bool moveBeforeReport, bool hiddenDoubleBoss)
     {
         await using var host = await EndToEndHostHarness.StartAsync();
-        await host.VerifySeaChaseAsync(success, moveBeforeReport);
+        await host.VerifySeaChaseAsync(success, moveBeforeReport, hiddenDoubleBoss);
     }
 }
 
 internal sealed partial class EndToEndHostHarness
 {
-    public async Task VerifySeaChaseAsync(bool success, bool moveBeforeReport)
+    public async Task VerifySeaChaseAsync(bool success, bool moveBeforeReport, bool hiddenDoubleBoss = false)
     {
         using var client = await OpenGuildRepresentativePlayerAsync("sea-chase-player", register: true);
         var stream = client.GetStream();
@@ -113,6 +116,39 @@ internal sealed partial class EndToEndHostHarness
                 Assert.True(updated[0] == 1, $"Quest {questId} trigger refused: {Convert.ToHexString(updated)}");
                 Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(updated.AsSpan(3)));
             }
+            var x = room.Body[0];
+            if (x == 7 && room.Body[1] == 0)
+            {
+                AssertMap(room, 7, 17080);
+                if (hiddenDoubleBoss)
+                {
+                    // APC 6402 survived: seaChaseBossRoom (39722) sends CMD 0x002D (0, 1) before killing 69225.
+                    await SendAsync(0x002D, MoveBody(0, 1));
+                    var hidden = await ReadUntilAsync(stream, 0, 0x001D);
+                    AssertMap(hidden, 0, 1, 17083);
+                    Assert.Equal(2, hidden.Body[18]);
+                    var bossCodes = Enumerable.Range(0, 2)
+                        .Select(i => BinaryPrimitives.ReadInt32LittleEndian(hidden.Body.AsSpan(19 + i * 21 + 8)))
+                        .Order().ToArray();
+                    Assert.Equal(new[] { 69225, 69261 }, bossCodes);
+                    await LoadAsync();
+
+                    // Kill first boss: room must not clear yet.
+                    var firstDeath = new byte[62];
+                    BinaryPrimitives.WriteUInt32LittleEndian(firstDeath,
+                        BinaryPrimitives.ReadUInt16LittleEndian(hidden.Body.AsSpan(19 + 6)));
+                    await SendAsync(0x0027, firstDeath);
+                    var firstNotice = await ReadUntilAsync(stream, 0, 0x0026);
+                    Assert.NotEqual((ushort)0x001F, firstNotice.Type);
+
+                    // Kill second boss: clears hidden map 17083 and opens settlement.
+                    var secondDeath = new byte[62];
+                    BinaryPrimitives.WriteUInt32LittleEndian(secondDeath,
+                        BinaryPrimitives.ReadUInt16LittleEndian(hidden.Body.AsSpan(19 + 21 + 6)));
+                    await SendAsync(0x0027, secondDeath);
+                    break;
+                }
+            }
             var actorCount = room.Body[18];
             for (var index = 0; index < actorCount; index++)
             {
@@ -122,7 +158,6 @@ internal sealed partial class EndToEndHostHarness
                     BinaryPrimitives.ReadUInt16LittleEndian(room.Body.AsSpan(actorOffset + 6)));
                 await SendAsync(0x0027, death);
             }
-            var x = room.Body[0];
             if (x == 7)
             {
                 AssertMap(room, 7, 17080);
@@ -173,16 +208,20 @@ internal sealed partial class EndToEndHostHarness
         }
     }
 
-    private static byte[] MoveBody(byte x)
+    private static byte[] MoveBody(byte x, byte y = 0)
     {
         var body = new byte[100];
         body[0] = x;
+        body[1] = y;
         return body;
     }
 
-    private static void AssertMap(GameFrame frame, byte x, int map)
+    private static void AssertMap(GameFrame frame, byte x, int map) => AssertMap(frame, x, 0, map);
+
+    private static void AssertMap(GameFrame frame, byte x, byte y, int map)
     {
         Assert.Equal(x, frame.Body[0]);
+        Assert.Equal(y, frame.Body[1]);
         Assert.Equal(map, BinaryPrimitives.ReadInt32LittleEndian(frame.Body.AsSpan(14)));
     }
 }

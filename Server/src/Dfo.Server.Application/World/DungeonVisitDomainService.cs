@@ -250,6 +250,11 @@ internal sealed class DungeonVisitDomainService(
         if (latest.Layout.IsSeaChaseOpening(latest.CurrentCell)
             && (!seaChaseResult || !latest.ReadyParticipants.Contains(characterId)))
             return Refused(DungeonMoveFailure.StateRejected);
+        // A21 seaChaseBossRoom (39722) warps (7,0)->(0,1) while the single boss is still alive when APC 6402 survives.
+        if (latest.Layout.IsSeaChaseHiddenBossWarp(latest.CurrentCell, target)
+            && (latest.IsCleared || latest.ClearedAt is not null
+                || !firstEntry || !latest.ReadyParticipants.Contains(characterId)))
+            return Refused(DungeonMoveFailure.StateRejected);
 
         DungeonCellSeed? preparedCell = null;
         IReadOnlyList<DungeonFatiguePayment> payments = [];
