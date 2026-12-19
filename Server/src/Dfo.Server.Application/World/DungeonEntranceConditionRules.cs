@@ -29,4 +29,33 @@ internal static class DungeonEntranceConditionRules
     public static bool IsCompletedBy(DungeonEntrancePlan plan, IReadOnlyCollection<DungeonEntranceKill> before,
         DungeonEntranceKill kill) =>
         !AreMet(plan, before) && AreMet(plan, [.. before, kill]);
+
+    /// <summary>
+    /// Whether every <c>[hunt monster]</c> count of a <c>[time condition]</c> boss room entrance
+    /// has been met (e.g. Gent Infiltrate 2005/8001: 69201 x 2 and 69210 x 2 across the maze).
+    /// </summary>
+    public static bool AreTimedHuntsMet(
+        Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+        IReadOnlyCollection<int> killedMonsterCodes)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(killedMonsterCodes);
+        if (!condition.HasTimeCondition)
+            return false;
+        return condition.Hunts
+            .GroupBy(target => target.Code)
+            .All(group =>
+            {
+                var required = group.Sum(target => Math.Max(target.Second, 1));
+                return killedMonsterCodes.Count(code => code == group.Key) >= required;
+            });
+    }
+
+    /// <summary>Whether <paramref name="killedMonsterCode"/> completes the run's timed entrance hunt.</summary>
+    public static bool IsTimedHuntCompletedBy(
+        Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+        IReadOnlyCollection<int> earlierKills,
+        int killedMonsterCode) =>
+        !AreTimedHuntsMet(condition, earlierKills)
+        && AreTimedHuntsMet(condition, [.. earlierKills, killedMonsterCode]);
 }

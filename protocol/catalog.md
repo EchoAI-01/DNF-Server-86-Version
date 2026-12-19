@@ -2235,6 +2235,7 @@ seq 只在真正发送时递增（第五次会话少发一帧，其后每个 seq
 | `0x01` | `0x0239` | `SetTitleAppearanceDecoder` | 仅证明 decoder 已注册 | [0x0239](game/client-to-server/0x0239.md) |
 | `0x01` | `0x0252` | `SecurityStatusDecoder` | 仅证明 decoder 已注册 | [0x0252](game/client-to-server/0x0252.md) |
 | `0x01` | `0x025B` | `GrowthCapsuleDecoder` | 仅证明 decoder 已注册 | [0x025B](game/client-to-server/0x025B.md) |
+| `0x01` | `0x026B` | `TimerModifyInfoDecoder` | ClientVerified，DGN 2005 单人实机通过（#140） | [0x026B](game/client-to-server/0x026B.md) |
 | `0x01` | `0x0278` | `UserStateMotionDecoder` | 怪物变装移动、停步已接入 | [0x0278](game/client-to-server/0x0278.md) |
 | `0x01` | `0x0286` | `HiddenCharacterInfoMessageDecoder` | 仅证明 decoder 已注册 | [0x0286](game/client-to-server/0x0286.md) |
 | `0x01` | `0x0292` | `ChangeKnightShieldDeckDecoder` | 仅证明 decoder 已注册 | [0x0292](game/client-to-server/0x0292.md) |
@@ -2436,6 +2437,7 @@ seq 只在真正发送时递增（第五次会话少发一帧，其后每个 seq
 | `0x01` CMD | `0x0239` | `CloneTitleStateMessage`、`SetTitleAppearanceResponse` | 仅证明 encoder 可产生该 identity | [0x0239](game/client-to-server/0x0239.md) |
 | `0x01` CMD | `0x0252` | `SecurityStatusAcknowledgement` | 仅证明 encoder 可产生该 identity | [0x0252](game/client-to-server/0x0252.md) |
 | `0x01` CMD | `0x025B` | `GrowthCapsuleResponse` | 仅证明 encoder 可产生该 identity | [0x025B](game/client-to-server/0x025B.md) |
+| `0x01` CMD | `0x026B` | `TimerModifyInfoResponse` | ClientVerified，3B 线序与 DGN 2005 空投链路单人实机通过（#140） | [0x026B](game/client-to-server/0x026B.md) |
 | `0x01` CMD | `0x0286` | `HiddenCharacterInfoResponse` | 仅证明 encoder 可产生该 identity | [0x0286](game/client-to-server/0x0286.md) |
 | `0x01` CMD | `0x0292` | `ChangeKnightShieldDeckResponse` | 仅证明 encoder 可产生该 identity | [0x0292](game/client-to-server/0x0292.md) |
 | `0x01` CMD | `0x02A8` | `RosterFollowUpResponse` | 仅证明 encoder 可产生该 identity | [0x02A8](game/client-to-server/0x02A8.md) |

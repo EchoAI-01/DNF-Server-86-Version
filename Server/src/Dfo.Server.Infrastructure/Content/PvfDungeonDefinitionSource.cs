@@ -73,6 +73,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
     private const string RidableObjectType = "[ridable object]";
     private const string RandomizedObjectCreation = "[randomized object creation]";
     private const string CloseRandomizedObjectCreation = "[/randomized object creation]";
+    private const string SpecialDungeonModulePath = "etc/gamemode/specialdungeonmodule.etc";
     private const string DungeonDirectory = "dungeon";
     private const string RoomKeyword = "map";
     private const string BossRoomKeyword = "boss";
@@ -85,6 +86,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
     private readonly Dictionary<int, bool> _ridableMonsters = [];
     private IReadOnlyDictionary<int, string>? _paths;
     private IReadOnlyDictionary<int, string>? _monsterPaths;
+    private IReadOnlyDictionary<int, int>? _specialTimers;
 
     public PvfDungeonDefinitionSource(PvfArchiveProvider provider, ILogger<PvfDungeonDefinitionSource> logger)
     {
@@ -110,7 +112,9 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
 
             var archive = _provider.Archive;
             var definition = Read(archive, Paths(), dungeonId,
-                templateId => IsRidableMonster(archive, templateId), _logger, out var admission);
+                templateId => IsRidableMonster(archive, templateId),
+                SpecialTimerSeconds(archive).TryGetValue(dungeonId, out var timerSeconds) ? timerSeconds : null,
+                _logger, out var admission);
             _admissions[dungeonId] = admission;
             _cache[dungeonId] = definition;
             return ValueTask.FromResult(definition);
@@ -173,11 +177,38 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
         return ridable;
     }
 
+    private IReadOnlyDictionary<int, int> SpecialTimerSeconds(PvfArchive archive)
+    {
+        if (_specialTimers is not null)
+            return _specialTimers;
+
+        var document = PvfDocument.TryOpen(archive, SpecialDungeonModulePath, PvfPreamble.Ignore);
+        if (document is null)
+            return _specialTimers = ImmutableDictionary<int, int>.Empty;
+
+        var timerSection = document.Sections.FirstOrDefault(section => section.Name == "[timer info]");
+        if (timerSection is null)
+            return _specialTimers = ImmutableDictionary<int, int>.Empty;
+
+        var values = PvfField.Int32List("[timer info]").Decode(archive, timerSection.Values, SpecialDungeonModulePath);
+        Require(values.Count % 2 == 0, SpecialDungeonModulePath, "[timer info]", "expected dungeon id and seconds pairs");
+        var timers = new Dictionary<int, int>(values.Count / 2);
+        for (var index = 0; index < values.Count; index += 2)
+        {
+            var id = values[index];
+            var seconds = values[index + 1];
+            if (id > 0 && seconds > 0)
+                timers[id] = seconds;
+        }
+        return _specialTimers = timers;
+    }
+
     private static DungeonDefinition? Read(
         PvfArchive archive,
         IReadOnlyDictionary<int, string> paths,
         int dungeonId,
         Func<int, bool> isRidableMonster,
+        int? timerSeconds,
         ILogger logger,
         out DungeonAdmissionDefinition? admission)
     {
@@ -245,7 +276,7 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
             if (section.Name == BossRoomEntranceStart)
             {
                 Require(bossRoomEntrance is null, archivePath, BossRoomEntranceStart, "declared twice");
-                bossRoomEntrance = ParseBossRoomEntrance(archive, section, archivePath);
+                bossRoomEntrance = ParseBossRoomEntrance(archive, section, archivePath, timerSeconds);
                 continue;
             }
             // [team clear condition] belongs to territory combat, which this server does not run;
@@ -661,16 +692,20 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
     /// <summary>
     /// One <c>[boss room entrance condition]</c>. Its words are tokens inside the one section, read
     /// in order: <c>[no check enter boss room]</c>, <c>[clear action]</c> followed by its action
-    /// (<c>[summon monster] N code</c>, or another action such as 2005's <c>[time condition] a b</c>,
+    /// (<c>[summon monster] N code</c>, <c>[time condition] a b</c>, or another unsupported action
     /// kept unexecuted), and <c>[hunt monster] N</c> with N <c>code a b</c> triples.
     /// </summary>
-    internal static DungeonBossRoomEntranceCondition ParseBossRoomEntrance(PvfArchive archive, PvfSection section, string path)
+    internal static DungeonBossRoomEntranceCondition ParseBossRoomEntrance(
+        PvfArchive archive, PvfSection section, string path, int? timerSeconds = null)
     {
         var values = section.Values;
         var at = 0;
         var skipsBossRoomCheck = false;
         var summonCode = 0;
         var summonCount = 0;
+        var hasTimeCondition = false;
+        var timeFirst = 0;
+        var timeSecond = 0;
         string? unsupported = null;
         var hunts = new List<DungeonEntranceHuntTarget>();
         int Int()
@@ -695,6 +730,11 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
                     Require(summonCount > 0 && summonCode > 0, path, BossRoomEntranceStart,
                         "expected a positive summon count and monster code");
                     break;
+                case "[time condition]":
+                    timeFirst = Int();
+                    timeSecond = Int();
+                    hasTimeCondition = true;
+                    break;
                 case "[hunt monster]":
                 {
                     var count = Int();
@@ -714,9 +754,17 @@ internal sealed class PvfDungeonDefinitionSource : IDungeonDefinitionSource, IDu
                     break;
             }
         }
+        var timeCondition = hasTimeCondition && timerSeconds is > 0
+            ? new DungeonEntranceTimeCondition(timeFirst, timeSecond, timerSeconds.Value)
+            : null;
+        var unsupportedAction = unsupported
+            ?? (summonCode > 0 || timeCondition is not null
+                ? null
+                : hasTimeCondition ? "[time condition]" : "[clear action]");
         return new(skipsBossRoomCheck, summonCode, summonCount, hunts.AsReadOnly())
         {
-            UnsupportedAction = unsupported ?? (summonCode > 0 ? null : "[clear action]"),
+            UnsupportedAction = unsupportedAction,
+            TimeCondition = timeCondition,
         };
     }
 

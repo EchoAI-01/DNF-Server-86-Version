@@ -28,7 +28,7 @@ public sealed class DungeonBossRoomEntranceContentTests
     }
 
     [SkippableFact]
-    public async Task Dungeon_2016_hunts_four_identical_targets_and_2005_keeps_its_time_action_unexecuted()
+    public async Task Dungeon_2016_hunts_four_identical_targets_and_2005_8001_bind_their_timed_entrance()
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
@@ -38,9 +38,21 @@ public sealed class DungeonBossRoomEntranceContentTests
         Assert.Equal(4, station.Hunts.Count);
         Assert.All(station.Hunts, hunt => Assert.Equal((61574, 1, 4), (hunt.Code, hunt.First, hunt.Second)));
 
-        var gent = (await source.GetAsync(2005, default))!.BossRoomEntrance!;
-        Assert.Equal("[time condition]", gent.UnsupportedAction);
-        Assert.False(gent.IsExecutable);
+        foreach (var dungeonId in new[] { 2005, 8001 })
+        {
+            var gent = (await source.GetAsync(dungeonId, default))!.BossRoomEntrance!;
+            Assert.Null(gent.UnsupportedAction);
+            Assert.False(gent.IsExecutable);
+            Assert.False(gent.SkipsBossRoomCheck);
+            Assert.True(gent.HasTimeCondition);
+            Assert.Equal(new DungeonEntranceTimeCondition(1, 0, 300), gent.TimeCondition);
+            Assert.Equal(
+                [
+                    new DungeonEntranceHuntTarget(69201, 0, 2),
+                    new DungeonEntranceHuntTarget(69210, 0, 2),
+                ],
+                gent.Hunts);
+        }
     }
 
     [SkippableFact]

@@ -617,6 +617,12 @@ public sealed class GetItemHandlerTests
             new Dfo.Server.Application.World.DungeonSettlementRuleService().CompletesEntranceCondition(plan, earlierKills, kill);
         public bool IsEntranceConditionMet(DungeonEntrancePlan plan, IReadOnlyCollection<DungeonEntranceKill> kills) =>
             new Dfo.Server.Application.World.DungeonSettlementRuleService().IsEntranceConditionMet(plan, kills);
+        public bool CompletesTimedEntranceCondition(Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+            IReadOnlyCollection<int> earlierKills, int killedMonsterCode) =>
+            new Dfo.Server.Application.World.DungeonSettlementRuleService().CompletesTimedEntranceCondition(condition, earlierKills, killedMonsterCode);
+        public bool IsTimedEntranceConditionMet(Dfo.Server.Abstractions.Content.DungeonBossRoomEntranceCondition condition,
+            IReadOnlyCollection<int> kills) =>
+            new Dfo.Server.Application.World.DungeonSettlementRuleService().IsTimedEntranceConditionMet(condition, kills);
         public ValueTask<DungeonSettlementRules> ForAsync(
             AccountId accountId,
             CharacterId characterId,

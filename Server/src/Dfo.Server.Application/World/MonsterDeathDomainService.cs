@@ -100,7 +100,11 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
         var death = runs.TryClaimActorDeath(request.Reporter.CharacterId, request.Actor);
         if (death is null) return Refused("ActorDeathNotClaimed");
         var clearsMap = runs.WillClearMap(death);
-        var pending = new DeathCommit(runs, death, clearsMap);
+        var completesTimedEntrance = run.Layout.BossRoomEntrance is { HasTimeCondition: true } timedEntrance
+            && kill.IsMonster
+            && settlementRules.CompletesTimedEntranceCondition(timedEntrance,
+                [.. run.Kills.Select(earlier => earlier.MonsterCode)], kill.Code);
+        var pending = new DeathCommit(runs, death, clearsMap, completesTimedEntrance);
         try { transaction.Enlist((runs, death.RunId, death.Actor, "death-settlement"), () => pending); }
         catch { runs.ReleaseActorDeath(death); throw; }
         var result = new List<MonsterDeathParticipantResult>();
@@ -178,7 +182,8 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
         return new(result, pending) { Tournament = tournament, CompletesEntranceCondition = completesEntrance };
     }
 
-    private sealed class DeathCommit(IDungeonRunCombatDomainService runs, DungeonActorDeathClaim death, bool clearsMap)
+    private sealed class DeathCommit(IDungeonRunCombatDomainService runs, DungeonActorDeathClaim death,
+        bool clearsMap, bool completesTimedEntrance)
         : ITransactionParticipant, ICommittedActorDeath
     {
         private readonly List<DungeonParticipantKillEffectClaim> effects = [];
@@ -202,7 +207,8 @@ public sealed class MonsterDeathDomainService(IDomainTransactionAccessor transac
             foreach (var effect in effects)
                 if (!runs.CommitParticipantKillEffect(effect, Awards.GetValueOrDefault(effect.CharacterId)))
                     throw new InvalidOperationException("Prepared participant kill effect could not be published.");
-            Change = runs.CommitActorDeathChange(death with { DeathTimeLoot = DeathTimeLoot })
+            Change = runs.CommitActorDeathChange(death with
+                { DeathTimeLoot = DeathTimeLoot, CompletesTimedEntrance = completesTimedEntrance })
                 ?? throw new InvalidOperationException("Prepared monster death could not be published.");
             return ValueTask.CompletedTask;
         }

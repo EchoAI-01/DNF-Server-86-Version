@@ -175,6 +175,7 @@ using Dfo.Server.Protocol.Game.IllusionTowerStage;
 using Dfo.Server.Protocol.Game.CharacterDeath;
 using Dfo.Server.Protocol.Game.StoryPause;
 using Dfo.Server.Protocol.Game.EntranceSummon;
+using Dfo.Server.Protocol.Game.TimedEntrance;
 using Dfo.Server.Protocol.Game.UseStackable;
 using Dfo.Server.Protocol.Game.QuestClearCoupon;
 using Dfo.Server.Protocol.Game.Snorkeling;
@@ -394,6 +395,7 @@ public sealed class ProtocolModule : IServerModule
         services.AddTaggedIdReportSlice();
         services.AddStoryPauseSlice();
         services.AddEntranceSummonSlice();
+        services.AddTimedEntranceSlice();
         services.AddMonsterDeathSlice();
         services.AddCaptureObjectMissionSlice();
         services.AddBossTowerInfoSlice();

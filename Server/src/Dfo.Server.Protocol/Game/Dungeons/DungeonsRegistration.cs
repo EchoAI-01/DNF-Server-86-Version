@@ -24,6 +24,7 @@ internal static class DungeonsRegistration
         services.AddGameNotiMessageEncoder<AncientGateInterestNotification, AncientGateInterestEncoder>();
         services.AddGameNotiMessageEncoder<DungeonEntranceTargetIconsNotification, DungeonEntranceTargetIconsEncoder>();
         services.AddGameNotiMessageEncoder<DungeonEntranceConditionPassedNotification, DungeonEntranceConditionPassedEncoder>();
+        services.AddGameCmdMessageEncoder<TimerModifyInfoResponse, TimerModifyInfoEncoder>();
         return services;
     }
 }

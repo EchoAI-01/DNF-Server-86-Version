@@ -60,10 +60,15 @@ public sealed record DungeonClearCondition(DungeonClearConditionKind Kind, IRead
 public sealed record DungeonEntranceHuntTarget(int Code, int First, int Second);
 
 /// <summary>
-/// <c>[boss room entrance condition]</c>: conditional monsters spread over the maze and what happens
-/// once all are hunted. Only the summon action is run; any other action (2005's
-/// <c>[time condition]</c>) is kept as <see cref="UnsupportedAction"/> and the whole condition is
-/// left unexecuted.
+/// <c>[clear action] [time condition] a b</c> paired with its <c>[timer info]</c> duration in
+/// <c>etc/gamemode/specialdungeonmodule.etc</c> (2005/8001 Gent Infiltrate: 300s).
+/// </summary>
+public sealed record DungeonEntranceTimeCondition(int First, int Second, int TimerSeconds);
+
+/// <summary>
+/// <c>[boss room entrance condition]</c>: targets spread over the maze and what happens once all
+/// are hunted. Supports both <c>[summon monster]</c> (2010/2016) and <c>[time condition]</c>
+/// (2005/8001); any other action is kept as <see cref="UnsupportedAction"/> and left unexecuted.
 /// </summary>
 /// <param name="SkipsBossRoomCheck"><c>[no check enter boss room]</c>.</param>
 /// <param name="SummonCode">The monster <c>[clear action] [summon monster] N code</c> calls in.</param>
@@ -75,7 +80,9 @@ public sealed record DungeonBossRoomEntranceCondition(
     IReadOnlyList<DungeonEntranceHuntTarget> Hunts)
 {
     public string? UnsupportedAction { get; init; }
+    public DungeonEntranceTimeCondition? TimeCondition { get; init; }
     public bool IsExecutable => this.UnsupportedAction is null && this.SummonCode > 0 && this.Hunts.Count > 0;
+    public bool HasTimeCondition => this.UnsupportedAction is null && this.TimeCondition is not null && this.Hunts.Count > 0;
 }
 
 /// <summary>

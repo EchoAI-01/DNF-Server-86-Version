@@ -222,6 +222,12 @@ internal sealed class DungeonVisitDomainService(
 
         if (!BattleshipGraciaRuleService.AllowsRoomEntry(latest, target))
             return Refused(DungeonMoveFailure.StateRejected);
+        // [boss room entrance condition] [time condition] gates boss room entry until every hunt
+        // target is destroyed (A21 also blocks 17060/36285 with 10274 barricades until NOTI 0x0138).
+        if (latest.Layout.BossRoomEntrance is { HasTimeCondition: true, SkipsBossRoomCheck: false }
+            && target == latest.Layout.BossCell
+            && latest.ModeState is not DungeonRunModeState.TimedEntrance { Completed: true })
+            return Refused(DungeonMoveFailure.StateRejected);
 
         var requested = target;
         var trialWarp = false;
