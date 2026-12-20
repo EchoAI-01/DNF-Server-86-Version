@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Dfo.Server.Abstractions.Effects;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Quests;
+using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
 
 namespace Dfo.Server.Application.Quests;
@@ -24,6 +25,13 @@ internal sealed class QuestClearancePlanRuleService(IQuestContentRuleService que
             {
                 GrantsPermanentAttributes = definition?.HasSpecialRewardStatus == true,
             });
+            if (definition is not null)
+            {
+                if (!QuestRewardRuleService.TrySlotExpansion(definition, out var slot))
+                    throw new InvalidDataException($"Quest {id} declares an invalid slot expansion reward.");
+                if (slot != ExtraEquipmentSlots.None)
+                    effects.Add(new OpenExtraEquipmentSlotEffect(slot));
+            }
         }
         var newly = completed.ToHashSet();
         var clearedAfter = state.Cleared.Where(x => x.Mark != 0).Select(x => x.QuestId).Concat(completed).ToHashSet();

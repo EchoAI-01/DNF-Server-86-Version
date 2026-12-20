@@ -5,8 +5,10 @@ using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Abstractions.Settlement;
 using Dfo.Server.Application.Inventory;
+using Dfo.Server.Application.Quests;
 using Dfo.Server.Application.Tests.Characters;
 using Dfo.Server.Application.Tests.Inventory;
+using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.World;
 using Dfo.Server.Persistence.Database;
@@ -98,6 +100,42 @@ public sealed class QuestClearCouponDomainServiceTests
         });
     }
 
+    [Theory]
+    [InlineData(0, ExtraEquipmentSlots.Support)]
+    [InlineData(1, ExtraEquipmentSlots.MagicStone)]
+    public async Task Clearance_plan_opens_the_slot_expansion_of_a_completed_quest(
+        int index, ExtraEquipmentSlots expected)
+    {
+        var service = new QuestClearancePlanRuleService(new SlotContent(index));
+        var plan = await service.BuildAsync(new QuestStateFacts([], [], []), [649], default);
+
+        Assert.Contains(plan.Effects, effect => effect is OpenExtraEquipmentSlotEffect { Slot: var slot } && slot == expected);
+    }
+
+    [Fact]
+    public async Task Clearance_plan_refuses_a_malformed_slot_expansion()
+    {
+        var service = new QuestClearancePlanRuleService(new SlotContent(2));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            service.BuildAsync(new QuestStateFacts([], [], []), [649], default).AsTask());
+    }
+
+    [Fact]
+    public async Task Coupon_reports_a_slot_opening_as_a_permanent_attribute_change()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            await using var f = Fixture(selected: [649], content: new SlotContent(0));
+            await f.SeedAsync();
+
+            var result = await Use(f);
+
+            Assert.True(result.PermanentAttributesChanged);
+            Assert.Equal(1, f.Scalar("SELECT ex_equip_slot_stat FROM characters WHERE character_id=71"));
+        });
+    }
+
     [Fact]
     public async Task Another_item_does_not_change_quest_state_or_consume()
     {
@@ -116,10 +154,11 @@ public sealed class QuestClearCouponDomainServiceTests
         var result = await TestEffectFootprints.Run(f.Session, cap => f.Services.GetRequiredService<IQuestClearCouponSettlementDomainService>().UseAsync(f.Session,Slot,At, cap,default));
         await tx.CommitAsync(default); return result;
     }
-    private static LearningFixture Fixture(int[]? selected = null, int sourceId = 10_006_007) => new(configure: s =>
+    private static LearningFixture Fixture(int[]? selected = null, int sourceId = 10_006_007,
+        IQuestContentRuleService? content = null) => new(configure: s =>
     {
         s.AddSingleton<IQuestClearCouponRuleService>(new Selection(selected ?? [101,102,101,103]));
-        s.AddSingleton<IQuestContentRuleService>(new Content());
+        s.AddSingleton(content ?? new Content());
         s.AddSingleton<IItemUseRuleDefinitionSource>(new FakeItemUseRules((10_006_007, ItemUseRules.Potion(0))));
         s.AddSingleton<IOpeningInventoryDomainService>(p => new PaymentInventory(p.GetRequiredService<SqliteDatabase>(),
             p.GetRequiredService<IApplyEffectsDomainService>(),sourceId));
@@ -144,6 +183,19 @@ public sealed class QuestClearCouponDomainServiceTests
         public ValueTask<IReadOnlyList<TrainingQuestAvailability>> TrainingAvailabilityAsync(CancellationToken ct) => throw new NotSupportedException();
         public QuestParameters Parameters() => throw new NotSupportedException();
     }
+    private sealed class SlotContent(int index) : IQuestContentRuleService
+    {
+        public ValueTask<QuestDefinition?> FindAsync(int id, CancellationToken ct) =>
+            ValueTask.FromResult<QuestDefinition?>(id == 649
+                ? new QuestDefinition(649, "", QuestGrade.Normal, null, null, null, null, null,
+                    [new(QuestRewardKind.SlotExpansion, [index])], "clear quest", "", null, null, null, null,
+                    null, null, null, [], [], [], [])
+                : null);
+        public ValueTask<IReadOnlyList<QuestDefinition>> AllAsync(CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<TrainingQuestAvailability>> TrainingAvailabilityAsync(CancellationToken ct) => throw new NotSupportedException();
+        public QuestParameters Parameters() => throw new NotSupportedException();
+    }
+
     // Payment is a same-database scalar stand-in; quest state and its effects are production SQLite.
     private sealed class PaymentInventory(SqliteDatabase db,IApplyEffectsDomainService effects,int itemId) : IOpeningInventoryDomainService
     {

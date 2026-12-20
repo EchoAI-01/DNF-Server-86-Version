@@ -131,6 +131,7 @@ internal sealed class DirectQuestCompletionDomainService(
             handIn = new(true, checked((ushort)epic.QuestId), epic.ObjectiveTypeCode, xp!.Award, result.Applied, projection, null);
         }
         return new(new(result.Inventory, plan.Completed,
-            plan.Effects.Any(effect => effect is SetClearedQuestEffect { GrantsPermanentAttributes: true })), handIn);
+            plan.Effects.Any(effect => effect is SetClearedQuestEffect { GrantsPermanentAttributes: true }
+                or OpenExtraEquipmentSlotEffect)), handIn);
     }
 }

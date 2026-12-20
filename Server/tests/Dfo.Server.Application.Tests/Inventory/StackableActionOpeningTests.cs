@@ -797,12 +797,14 @@ public sealed partial class StackableActionOpeningTests
         AssertAck(host, 8, 126, succeeded: true);
         Assert.Equal(2, host.Count(supportTicket));
         Assert.Equal(674, host.Scalar("SELECT slot_index FROM character_invisible_flags WHERE character_id=1 AND flag_value=1"));
+        Assert.Equal(0, host.Scalar("SELECT ex_equip_slot_stat FROM characters WHERE character_id=1"));
 
         host.Sender.Messages.Clear();
         await Send(host, 2, AbyssTicketRequest);
         AssertAck(host, 8, 126, succeeded: true);
         Assert.Equal(1, host.Count(supportTicket));
         Assert.Equal(2, host.Scalar("SELECT COUNT(*) FROM character_invisible_flags WHERE character_id=1 AND slot_index IN (649,674) AND flag_value=1"));
+        Assert.Equal(1, host.Scalar("SELECT ex_equip_slot_stat FROM characters WHERE character_id=1"));
         Assert.Contains(host.Sender.Messages, message => message is QuestVisibilityMessage visibility
             && visibility.Flags[649] == 1 && visibility.Flags[674] == 1);
 
