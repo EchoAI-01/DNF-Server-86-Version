@@ -133,6 +133,8 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
 
         // E2: immutable content, rule caches and constant tables.
         [typeof(Dfo.Server.Application.Characters.CharacterSkillRuleService)] = new(Category.E2, ContentRow, LazyRules),
+        [typeof(Dfo.Server.Application.Auction.AuctionRuleService)] = new(Category.E2, ContentRow, ConstantTable),
+        [typeof(Dfo.Server.Application.Auction.AuctionRestockRuleService)] = new(Category.E2, ContentRow, CatalogIndex),
         [typeof(Dfo.Server.Application.Achievements.AchievementRuleService)] = new(Category.E2, ContentRow, CatalogIndex),
         [typeof(Dfo.Server.Application.Achievements.TitleBookRuleService)] = new(Category.E2, ContentRow, CatalogIndex),
         [typeof(Dfo.Server.Application.Quests.QuestAvailabilityRuleService)] = new(Category.E2, ContentRow,
