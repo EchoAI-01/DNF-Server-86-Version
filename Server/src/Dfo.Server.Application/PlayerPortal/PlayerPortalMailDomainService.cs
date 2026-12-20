@@ -8,7 +8,6 @@ using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Abstractions.PlayerPortal;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Application.Administration;
-using Dfo.Server.Application.Inventory;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
@@ -47,7 +46,7 @@ internal sealed class PlayerPortalMailDomainService(IPlayerPortalPersistence por
         var (_, settings) = await AuthorizeMailAsync(secret, token);
         var policy = settings.ItemPolicy; var mallItems = await cashShop.ItemIdsAsync(token);
         return await catalog.SearchAsync(filter with { StackableOnly = false, GroupByName = true }, null, token,
-            definition => AllowsPortalItem(policy, mallItems, definition));
+            definition => cashShop.Allows(policy, mallItems, definition));
     }
 
     public async ValueTask<ItemCatalogDetails> ItemDetailsAsync(string? secret, int itemId, CancellationToken token)
@@ -60,25 +59,12 @@ internal sealed class PlayerPortalMailDomainService(IPlayerPortalPersistence por
         IReadOnlySet<int> mallItems, CancellationToken token)
     {
         var mall = mallItems.Contains(itemId);
-        ItemCatalogDetails details;
         try
         {
-            details = await catalog.ItemAsync(itemId, mall ? null : mailRules.SelectionKey, token,
-                mall ? definition => AllowsPortalItem(policy, mallItems, definition) : null);
+            return await catalog.ItemAsync(itemId, mall ? null : mailRules.SelectionKey, token,
+                definition => cashShop.Allows(policy, mallItems, definition)).ConfigureAwait(false);
         }
-        catch (ArgumentException) when (mall) { throw ItemRefused(string.Empty, true); }
-        if (!policy.Allows(details.Item.Category, itemId, mall)) throw ItemRefused(details.Item.Category, mall);
-        return details;
-    }
-
-    private bool AllowsPortalItem(PlayerPortalItemPolicy policy, IReadOnlySet<int> mallItems,
-        ItemCatalogDefinition definition)
-    {
-        var mall = mallItems.Contains(definition.Entry.ItemId);
-        return policy.Allows(definition.Entry.Category, definition.Entry.ItemId, mall)
-            && (mall
-                ? PermanentOrdinaryItemRules.Allows(definition, allowGrantWrapper: true)
-                : mailRules.Allows(definition));
+        catch (ArgumentException) { throw ItemRefused(string.Empty, mall); }
     }
 
     public async ValueTask<PlayerMailSendResult> SendAsync(string? secret, PlayerMailRequest request, CancellationToken token)

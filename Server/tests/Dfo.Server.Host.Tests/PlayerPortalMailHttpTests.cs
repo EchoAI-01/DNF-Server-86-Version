@@ -209,9 +209,7 @@ public sealed class PlayerPortalMailHttpTests
     {
         var (host, player, csrf) = await StartAsync(configureServices: services =>
         {
-            var catalog = new MallCatalog();
-            services.AddSingleton<ICeraShopDefinitionSource>(catalog);
-            services.AddSingleton<IPlayerPortalMallItemRuleService>(catalog);
+            services.AddSingleton<ICeraShopDefinitionSource>(new MallCatalog());
         });
         await using var _ = host; using var __ = player;
         using (var search = await player.Client.GetAsync("/api/player/v1/mail/items?q=测试"))
@@ -246,7 +244,7 @@ public sealed class PlayerPortalMailHttpTests
         Assert.Equal("1:1:0", await MailboxAsync(host));
     }
 
-    private sealed class MallCatalog : ICeraShopDefinitionSource, IPlayerPortalMallItemRuleService
+    private sealed class MallCatalog : ICeraShopDefinitionSource
     {
         public int AvatarGiftType(int itemId) => 0;
         public ValueTask<CeraShopProductDefinition?> GetProductAsync(int productId, CancellationToken cancellationToken) =>

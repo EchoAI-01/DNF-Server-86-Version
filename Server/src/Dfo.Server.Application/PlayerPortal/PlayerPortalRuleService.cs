@@ -1,17 +1,35 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Dfo.Server.Abstractions.Administration;
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.PlayerPortal;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Data.PlayerPortal;
 
 namespace Dfo.Server.Application.PlayerPortal;
 
-internal sealed class PlayerPortalMallItemRuleService(ICeraShopDefinitionSource cashShop) : IPlayerPortalMallItemRuleService
+/// <remarks>
+/// The player portal may mail a closed cash-shop wrapper, which the GM mail rules normally expand or
+/// refuse. That one relaxation and the saved category switches are composed here so the catalog and
+/// the send path consume the same decision.
+/// </remarks>
+internal sealed class PlayerPortalMallItemRuleService(ICeraShopDefinitionSource cashShop,
+    IGmMailRuleService mailRules) : IPlayerPortalMallItemRuleService
 {
     public ValueTask<IReadOnlySet<int>> ItemIdsAsync(CancellationToken cancellationToken) =>
         cashShop.ItemIdsAsync(cancellationToken);
+
+    public bool Allows(PlayerPortalItemPolicy policy, IReadOnlySet<int> mallItemIds, ItemCatalogDefinition definition)
+    {
+        var mall = mallItemIds.Contains(definition.Entry.ItemId);
+        return policy.Allows(definition.Entry.Category, definition.Entry.ItemId, mall)
+            && (mall
+                ? PermanentOrdinaryItemRules.Allows(definition, allowGrantWrapper: true)
+                : mailRules.Allows(definition));
+    }
 }
 
 /// <summary>The player portal's rules: what settings an administrator may save, and what a player may add or mail.</summary>
