@@ -86,7 +86,7 @@ internal sealed class CharacterSkillQuestEntryProjection : ICharacterSkillQuestE
                 activeQuests,
                 quests.ClearFlags.Where(value => value.Value != 0)
                     .Select(value => value.SlotIndex).Order().ToArray(),
-                quests.NotificationQuestIds.Order().ToArray(),
+                [.. quests.NotificationQuestIds],
                 QuestClearFlags.From(quests.ClearFlags)));
     }
 }

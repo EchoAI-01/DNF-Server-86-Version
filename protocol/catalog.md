@@ -1,5 +1,9 @@
 # 协议清单
 
+## 任务追踪栏保存（#130，2026-12-20）
+
+**ClientStatic / WireCaptured / ClientVerified / CurrentImplementation**。[CMD `0x01FB`](game/client-to-server/0x01FB.md#线上实帧证据与参照核对1302026-12-18)（`SAVE_QUEST_NOTIFY`，与同号 [NOTI `0x01FB`](game/server-to-client/NOTI-0x01FB.md) 综合匹配独立）接入 `SaveQuestNotifyDecoder` → `GameSaveQuestNotifyCommandHandler` → `QuestNotifySelectionDomainService` → `IQuestLog.TrackAsync`，无 S2C 应答帧；入场投影 `CharacterSkillQuestEntryProjection` 已改为保留槽位顺序回填 `CMD 0x0004` ACK 的 4 个 `u32` 追踪槽。2026-12-20 A21 实机已验证 1–4 槽保存、非升序槽位保序回填（`7339→3588→2712→5655`）、交/接任务联动自动上报、4 槽上限与同账号切角隔离；`count = 0` 清空路径由自动化测试覆盖。
+
 ## 魔枪士创角（#144，2026-12-20）
 
 [CMD 0x0005](game/client-to-server/0x0005.md#a21-创角职业与失败提示)（ClientStatic / CurrentImplementation）。按 PVF 基础职业表接受魔枪士 13，未知职业返回 `00 17`，满槽返回 `00 04`。**ClientVerified**。A21 实机创建魔枪士和守护者通过，见[实测记录](../Document/tasks/lancer-144/user-test.md)。
@@ -2237,6 +2241,7 @@ seq 只在真正发送时递增（第五次会话少发一帧，其后每个 seq
 | `0x01` | `0x01E4` | `TutorialLevelUpDecoder` | 仅证明 decoder 已注册 | [0x01E4](game/client-to-server/0x01E4.md) |
 | `0x01` | `0x01F7` | `CareerChangeBookDecoder` | 仅证明 decoder 已注册 | [0x01F7](game/client-to-server/0x01F7.md) |
 | `0x01` | `0x01F8` | `InformNoticeSecondDecoder` | 仅证明 decoder 已注册 | [0x01F8](game/client-to-server/0x01F8.md) |
+| `0x01` | `0x01FB` | `SaveQuestNotifyDecoder` | ClientStatic / WireCaptured / ClientVerified / CurrentImplementation（`count=0` 自动化覆盖） | [0x01FB](game/client-to-server/0x01FB.md) |
 | `0x01` | `0x0201` | `SeriaDecorationDecoder` | 仅证明 decoder 已注册 | [0x0201](game/client-to-server/0x0201.md) |
 | `0x01` | `0x0204` | `QuestClearCouponDecoder` | 仅证明 decoder 已注册 | [0x0204](game/client-to-server/0x0204.md) |
 | `0x01` | `0x0207` | `AvatarPackageOpeningDecoder` | 仅证明 decoder 已注册 | [0x0207](game/client-to-server/0x0207.md) |

@@ -200,6 +200,15 @@ internal static class GameProtocol
     /// </remarks>
     public const ushort FinishQuestType = 0x0022;
 
+    /// <summary>CMD 0x01FB <c>SAVE_QUEST_NOTIFY</c>: the client replacing its tracked quest slots.</summary>
+    /// <remarks>
+    /// Shares the wire number 0x01FB with NOTI <c>INTEGRATE_MATCHING_STATE</c>, which belongs to
+    /// the notification family. The client registers no CMD 0x01FB response handler, so this is a
+    /// report-only upload persisted into <c>character_quest_notify_selections</c> and replayed in
+    /// slot order on <c>SELECT_CHARACTER</c> ACK.
+    /// </remarks>
+    public const ushort SaveQuestNotifyType = 0x01FB;
+
     public const ushort SecretShopNpcNotificationType = 0x0117;
 
     public const ushort SetPlayResultType = 0x002E;
