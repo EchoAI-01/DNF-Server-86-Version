@@ -4,7 +4,6 @@ using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.World;
-using ContentResult = Dfo.Server.Abstractions.Content.LimitedCubeResult;
 using DomainResult = Dfo.Server.Data.Inventory.LimitedCubeResult;
 
 namespace Dfo.Server.Application.Inventory;
@@ -16,7 +15,8 @@ internal sealed class LimitedCubeDomainService(
     IItemLifecycleDomainService lifecycle,
     IMaterialConsumptionDomainService materials,
     IAccountMaterialRuleService accounts,
-    ILimitedCubeDefinitionSource definitions,
+    ILimitedCubeRuleService cubeRules,
+    IOpeningEffectPlanRuleService openingPlans,
     TimeProvider clock) : ILimitedCubeDomainService
 {
     private static readonly BusinessInventorySpace[] Carried =
@@ -48,24 +48,35 @@ internal sealed class LimitedCubeDomainService(
             || target.Snapshot.EquipmentLockId != 0 || target.Snapshot.SortLockFlag != 0)
             return new(LimitedCubeRejection.ItemUnavailable);
 
-        var definition = await definitions.FindAsync(cube.ItemId, cancellationToken).ConfigureAwait(false);
-        if (definition is null || !definition.TargetItemIds.Contains(target.ItemId)
-            || definition.Results.Count == 0)
+        var definition = await cubeRules.DefinitionAsync(cube.ItemId, cancellationToken).ConfigureAwait(false);
+        if (definition is null || !cubeRules.AllowsTarget(definition, target.ItemId))
             return new(LimitedCubeRejection.UnsupportedContent);
+        var result = cubeRules.Draw(definition, Random.Shared.NextInt64());
+        if (result is null) return new(LimitedCubeRejection.UnsupportedContent);
 
         var costs = new List<MaterialCost> { new(cubeSlot, cube.ItemId, 1) };
+        var carriedCosts = new List<RecipeAmount>();
         foreach (var cost in definition.Costs)
         {
             if (!accounts.TryGetByItemId(cost.ItemId, out var material))
             {
-                var found = await FindCarriedCostAsync(session, cost, targetSlot, cancellationToken).ConfigureAwait(false);
-                if (found is null) return new(LimitedCubeRejection.MaterialUnavailable);
-                costs.Add(found);
+                carriedCosts.Add(new(cost.ItemId, cost.Count));
                 continue;
             }
             var accountSlot = accounts.CostFor(material.Kind, cost.Count);
             if (accountSlot.Slot == targetSlot) return new(LimitedCubeRejection.MaterialUnavailable);
             costs.Add(accountSlot);
+        }
+        if (carriedCosts.Count > 0)
+        {
+            RecipeEffectCosts planned;
+            try
+            {
+                planned = openingPlans.MaterialCosts(carriedCosts, 1,
+                    await HeldAsync(session, cubeSlot, targetSlot, cancellationToken).ConfigureAwait(false), clock.GetUtcNow());
+            }
+            catch (OpeningRejectedException) { return new(LimitedCubeRejection.MaterialUnavailable); }
+            costs.AddRange(planned.Items.Select(item => new MaterialCost(item.Slot, item.ItemId, item.Count)));
         }
 
         // Combine duplicate item costs so one pile is debited once.
@@ -78,7 +89,6 @@ internal sealed class LimitedCubeDomainService(
         var debit = await materials.ConsumeAsync(session, costs, cancellationToken).ConfigureAwait(false);
         if (!debit.Success) return new(LimitedCubeRejection.MaterialUnavailable);
 
-        var result = Pick(definition.Results);
         var placement = await placements.PlacementForAsync(result.ItemId, cancellationToken).ConfigureAwait(false);
         if (placement is null) return new(LimitedCubeRejection.UnsupportedContent);
         var old = target.Snapshot;
@@ -105,34 +115,22 @@ internal sealed class LimitedCubeDomainService(
                 clock.GetUtcNow()));
     }
 
-    private async ValueTask<MaterialCost?> FindCarriedCostAsync(SelectedSessionIdentity session,
-        LimitedCubeCost cost, BusinessSlot targetSlot, CancellationToken cancellationToken)
+    private async ValueTask<IReadOnlyList<OpeningHeldItem>> HeldAsync(SelectedSessionIdentity session,
+        BusinessSlot cubeSlot, BusinessSlot targetSlot, CancellationToken cancellationToken)
     {
+        var held = new List<OpeningHeldItem>();
         foreach (var space in Carried)
         {
-            for (var index = 0; index < 56; index++)
+            var bound = slots.Find(session.CharacterId, new BusinessSlot(space, 0));
+            if (bound is null) continue;
+            foreach (var item in await bound.Container.GetAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                var slot = new BusinessSlot(space, index);
-                if (slot == targetSlot) continue;
-                var bound = slots.Find(session.CharacterId, slot);
-                if (bound is null) continue;
-                var item = await bound.Container.GetAsync(bound.Slot.Index, cancellationToken).ConfigureAwait(false);
-                if (item is not { IsPile: true } || item.ItemId != cost.ItemId || item.Count < cost.Count) continue;
-                return new(slot, cost.ItemId, cost.Count);
+                var slot = new BusinessSlot(space, item.SlotIndex);
+                if (slot == targetSlot || slot == cubeSlot) continue;
+                held.Add(new(slot, item));
             }
         }
-        return null;
+        return held;
     }
 
-    private static ContentResult Pick(IReadOnlyList<ContentResult> results)
-    {
-        var total = results.Sum(result => (long)result.Weight);
-        var roll = (int)(Random.Shared.NextInt64(total));
-        foreach (var result in results)
-        {
-            if (roll < result.Weight) return result;
-            roll -= result.Weight;
-        }
-        return results[^1];
-    }
 }

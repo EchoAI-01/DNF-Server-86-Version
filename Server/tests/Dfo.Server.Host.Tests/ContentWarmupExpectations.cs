@@ -118,6 +118,7 @@ internal static class ContentWarmupExpectations
         Direct<IItemSocketDefinitionSource>("item-socket-index", Infra("PvfItemSocketDefinitionSource")),
         Direct<IItemUsageRuleSource>("item-usage-index", Infra("PvfItemUsageRuleSource")),
         Direct<IItemUseRuleDefinitionSource>("item-use-index", Infra("PvfItemUseRuleDefinitionSource")),
+        Participant<ILimitedCubeDefinitionSource>("limited-cube", Infra("PvfLimitedCubeDefinitionSource")),
         Participant<Abstractions.Events.IJoustRuleService>("joust", App("Events.JoustRuleService"),
             new Cache(Packages, typeof(IPackageOpeningDefinitionSource), "premiums",
                 Through: typeof(Abstractions.Events.IJoustDefinitionSource))),

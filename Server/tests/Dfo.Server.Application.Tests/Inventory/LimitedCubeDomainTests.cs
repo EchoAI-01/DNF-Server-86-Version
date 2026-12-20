@@ -1,6 +1,11 @@
+using CubeCost = Dfo.Server.Abstractions.Content.LimitedCubeCost;
+using CubeDefinition = Dfo.Server.Abstractions.Content.LimitedCubeDefinition;
+using DefinitionSource = Dfo.Server.Abstractions.Content.ILimitedCubeDefinitionSource;
+using CubeResult = Dfo.Server.Abstractions.Content.LimitedCubeResult;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Application.Tests.Support;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Application.Transactions;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Protocol.Game;
@@ -34,6 +39,51 @@ public sealed class LimitedCubeDomainTests
         Assert.Equal(0, shop.Count(targetId));
         Assert.Equal(1, shop.Count(result.Receipt.ResultItemId));
         Assert.Equal(0, shop.SharedCount(3037));
+    }
+
+    [Fact]
+    public void Rule_service_decides_targets_and_draws_from_an_explicit_seed()
+    {
+        var rules = new LimitedCubeRuleService(TestRequired.Absent<DefinitionSource>());
+        var definition = new CubeDefinition(1, [10, 20], [],
+            [new CubeResult(100, 1, 1), new CubeResult(200, 1, 3)]);
+
+        Assert.True(rules.AllowsTarget(definition, 20));
+        Assert.False(rules.AllowsTarget(definition, 30));
+        Assert.Equal(100, rules.Draw(definition, 0)!.ItemId);
+        Assert.Equal(200, rules.Draw(definition, 1)!.ItemId);
+        Assert.Equal(200, rules.Draw(definition, 3)!.ItemId);
+        Assert.Null(rules.Draw(definition with { Results = [new CubeResult(100, 1, 0)] }, 0));
+    }
+
+    [SkippableFact]
+    public async Task A_carried_cost_is_split_across_eligible_piles()
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH unavailable.");
+        const int cubeId = 10008649, targetId = 10008558, materialId = 3019;
+        var definition = new CubeDefinition(cubeId, [targetId], [new CubeCost(materialId, 8)],
+            [new CubeResult(targetId, 1, 1)]);
+        using var shop = new ShopFixture(
+            services => services.AddSingleton<DefinitionSource>(new FixedDefinition(definition)),
+            useArchive: true);
+        await shop.SeedCore(125, StackableItemCore.Create(3, cubeId, 2));
+        await shop.SeedCore(65, StackableItemCore.Create(3, targetId, 1));
+        await shop.SeedCore(121, StackableItemCore.Create(3, materialId, 5));
+        await shop.SeedCore(122, StackableItemCore.Create(3, materialId, 5));
+
+        var result = await Use(shop, new(BusinessInventorySpace.Material, 4),
+            new(BusinessInventorySpace.Consumable, 0), targetId);
+
+        Assert.Equal(LimitedCubeRejection.None, result.Rejection);
+        Assert.Equal(1, shop.Count(cubeId));
+        Assert.Equal(2, shop.Count(materialId));
+        Assert.Equal(1, shop.Count(result.Receipt!.ResultItemId));
+    }
+
+    private sealed class FixedDefinition(CubeDefinition definition) : DefinitionSource
+    {
+        public ValueTask<CubeDefinition?> FindAsync(int cubeItemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<CubeDefinition?>(cubeItemId == definition.CubeItemId ? definition : null);
     }
 
     [SkippableFact]
