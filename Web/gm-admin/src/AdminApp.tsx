@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Drawer, Input, Popover, Segmented, Tooltip, type InputRef } from 'antd';
-import { AuditOutlined, BgColorsOutlined, CalendarOutlined, DashboardOutlined, ExclamationCircleOutlined, GiftOutlined, LogoutOutlined, MenuOutlined, SearchOutlined, SendOutlined, SettingOutlined, TeamOutlined, UserSwitchOutlined } from '@ant-design/icons';
+import { AuditOutlined, BgColorsOutlined, CalendarOutlined, DashboardOutlined, ExclamationCircleOutlined, GiftOutlined, LogoutOutlined, MenuOutlined, SearchOutlined, SendOutlined, SettingOutlined, ShopOutlined, TeamOutlined, UserSwitchOutlined } from '@ant-design/icons';
 import { api, ApiError, type Identity, type Overview, type Permission, type ServerInfo } from './api';
 import { greeting } from './format';
 import { quietApi } from './quietApi';
@@ -21,6 +21,7 @@ import { DailyRefillView } from './DailyRefillView';
 import { EventsView } from './EventsView';
 import { AuditView } from './AuditView';
 import { PlayerPortalAdminView } from './PlayerPortalAdminView';
+import { AuctionAdminView } from './AuctionAdminView';
 
 type Need = Permission | 'All' | 'Grants';
 type Page = { key: string; label: string; group: string; icon: ReactNode; need: Need };
@@ -31,6 +32,7 @@ const pages: Page[] = [
   { key: '/initialization', label: '初始化配置', group: '游戏配置', icon: <SettingOutlined />, need: 'All' },
   { key: '/daily-refill', label: '每日补给', group: '游戏配置', icon: <GiftOutlined />, need: 'All' },
   { key: '/events', label: '活动管理', group: '游戏配置', icon: <CalendarOutlined />, need: 'All' },
+  { key: '/auction', label: '拍卖行', group: '游戏配置', icon: <ShopOutlined />, need: 'All' },
   { key: '/player-portal', label: '玩家后台', group: '游戏配置', icon: <UserSwitchOutlined />, need: 'All' },
   { key: '/operations', label: '操作记录', group: '审计', icon: <AuditOutlined />, need: 'ViewAudit' },
 ];
@@ -142,6 +144,7 @@ export function AdminApp({ player }: { player?: PlayerLoginOption } = {}) {
   else if (location.pathname === '/initialization') content = <InitializationView key={key} {...access} onDenied={configDenied} />;
   else if (location.pathname === '/daily-refill') content = <DailyRefillView key={key} {...access} onDenied={configDenied} />;
   else if (location.pathname === '/events') content = <EventsView key={key} {...access} onDenied={configDenied} />;
+  else if (location.pathname === '/auction') content = <AuctionAdminView key={key} {...access} onDenied={configDenied} />;
   else if (location.pathname === '/player-portal') content = <PlayerPortalAdminView key={key} {...access} onDenied={configDenied} />;
   else content = <AuditView key={key} {...access} onDenied={deny('ViewAudit')} />;
   const nav: Nav = {

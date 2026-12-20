@@ -8,7 +8,8 @@ import { PageHead, Pill, type PillKind } from './ui';
 export const actionLabels: Record<string, string> = { ChangeEvent: '管理活动', ChangeJoustParameters: '修改马战玩法参数', SetJoustChampion: '设置本场马战冠军',
   ChangeDailyRefill: '修改每日补给', SaveInitialization: '保存初始化配置', Login: '登录', Logout: '退出', SendOfficialMail: '发送官方邮件',
   SaveMailDraft: '保存邮件草稿', EditMailTemplate: '修改内容模板', GrantCera: '发放点券', PlayerLogin: '玩家登录', PlayerLogout: '玩家退出',
-  PlayerGrantCera: '玩家加点券', PlayerSendMail: '玩家发邮件', ChangePlayerPortal: '修改玩家后台设置', KickPlayerSessions: '踢玩家下线' };
+  PlayerGrantCera: '玩家加点券', PlayerSendMail: '玩家发邮件', ChangePlayerPortal: '修改玩家后台设置', KickPlayerSessions: '踢玩家下线',
+  ChangeAuctionRestock: '修改拍卖行预设', RestockAuction: '立即补货拍卖行', DelistAuction: '立即下架拍卖行' };
 export const outcomeLabels: Record<string, [string, PillKind]> = { Succeeded: ['成功', 'ok'], Rejected: ['已拒绝', 'attn'], RolledBack: ['已回滚', 'attn'], Unknown: ['结果未确认', 'crit'] };
 /** Mail and cera operations record their request ID (32 hex) as the target; show the familiar dashed prefix. */
 export const auditTarget = (record: AuditRecord) => /^[0-9a-f]{32}$/i.test(record.target) ? `编号 ${record.target.slice(0, 8)}` : record.target;
