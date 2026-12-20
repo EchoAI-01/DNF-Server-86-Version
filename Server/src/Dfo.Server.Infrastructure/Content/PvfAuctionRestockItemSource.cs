@@ -92,19 +92,15 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
         try
         {
             var document = PvfDocument.Open(archive, "equipment/" + entry.RelativePath).AtRoot();
-            if (!TryRead(document, Fields.Rarity, out var rarity) || rarity is < 0 or > 4) return;
-            if (!TryRead(document, Fields.Name, out var name) || Untitled(name)) return;
+            if (!TryRead(document, Fields.Rarity, out var rarity)) rarity = 0;
+            if (!TryRead(document, Fields.Name, out var name)) return;
             if (!TryRead(document, Fields.EquipmentType, out var typeTokens) || typeTokens.Count == 0 || !typeTokens[0].IsString)
                 return;
             var rawType = archive.ResolveString(typeTokens[0].Value);
             var normalized = NormalizeType(rawType);
             var family = PvfAuctionItemDefinitionSource.FamilyOf(rawType);
-            if (family is AuctionItemFamily.Avatar or AuctionItemFamily.Stackable or AuctionItemFamily.Other)
-                return;
-            if (!Packagable(document) || Timed(document) || Cash(document) != 0) return;
             if (!TryRead(document, Fields.AttachType, out var rawAttach)) return;
             var attach = AttachTypeOf(rawAttach);
-            if (attach is not (MailItemAttachType.Free or MailItemAttachType.Sealing)) return;
             var durability = TryRead(document, Fields.Durability, out var durabilityValue)
                 ? (ushort)Math.Clamp(durabilityValue, 0, ushort.MaxValue) : (ushort)0;
             if (!TryRead(document, Fields.MinimumLevel, out var minimumLevel)) minimumLevel = 0;
@@ -116,7 +112,7 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
                 Traits: Dfo.Server.Data.Inventory.ItemTraitClassification.For(1, entry.Id),
                 WorldClass: ItemWorldClass.Equipment,
                 Family: family,
-                Rarity: (byte)rarity,
+                Rarity: (byte)Math.Clamp(rarity, 0, byte.MaxValue),
                 MinimumLevel: (byte)Math.Clamp(minimumLevel, 0, byte.MaxValue),
                 EquipmentType: normalized,
                 StackableType: null,
@@ -124,9 +120,9 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
                 StackLimit: 1,
                 MagicSealed: magicSealed,
                 BasePrice: basePrice,
-                Packagable: true,
-                Timed: false,
-                CashPrice: 0,
+                Packagable: Packagable(document),
+                Timed: Timed(document),
+                CashPrice: Cash(document),
                 AttachType: attach,
                 TradeLimitMax: TryRead(document, Fields.TradeLimitMax, out var limit) ? limit : null));
         }
@@ -143,15 +139,13 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
         try
         {
             var document = PvfDocument.Open(archive, "stackable/" + entry.RelativePath).AtRoot();
-            if (!TryRead(document, Fields.Rarity, out var rarity) || rarity is < 0 or >= 5) return;
-            if (!TryRead(document, Fields.Name, out var name) || Untitled(name)) return;
-            if (!Packagable(document) || Timed(document) || Cash(document) != 0) return;
+            if (!TryRead(document, Fields.Rarity, out var rarity)) rarity = 0;
+            if (!TryRead(document, Fields.Name, out var name)) return;
             var declaredStackLimit = TryRead(document, Fields.StackLimit, out var stackLimit) ? stackLimit : 0;
             if (declaredStackLimit < 0) return;
             var stackLimitEffective = declaredStackLimit > 0 ? declaredStackLimit : int.MaxValue;
             if (!TryRead(document, Fields.AttachType, out var rawAttach)) return;
             var attach = AttachTypeOf(rawAttach);
-            if (attach is not (MailItemAttachType.Free or MailItemAttachType.Sealing or MailItemAttachType.TradeLimit)) return;
             string? rawStack = null;
             if (TryRead(document, Fields.StackableType, out var typeTokens) && typeTokens.Count > 0 && typeTokens[0].IsString)
                 rawStack = archive.ResolveString(typeTokens[0].Value);
@@ -172,7 +166,7 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
                 Traits: traits,
                 WorldClass: ItemWorldClass.Interchangeable,
                 Family: AuctionItemFamily.Stackable,
-                Rarity: (byte)rarity,
+                Rarity: (byte)Math.Clamp(rarity, 0, byte.MaxValue),
                 MinimumLevel: (byte)Math.Clamp(minimumLevel, 0, byte.MaxValue),
                 EquipmentType: null,
                 StackableType: NormalizeType(rawStack),
@@ -180,9 +174,9 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
                 StackLimit: stackLimitEffective,
                 MagicSealed: false,
                 BasePrice: ReadPrice(document),
-                Packagable: true,
-                Timed: false,
-                CashPrice: 0,
+                Packagable: Packagable(document),
+                Timed: Timed(document),
+                CashPrice: Cash(document),
                 AttachType: attach,
                 TradeLimitMax: TryRead(document, Fields.TradeLimitMax, out var tradeLimit) ? tradeLimit : null));
         }
@@ -231,9 +225,6 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
         if (TryRead(document, Fields.Price, out var price) && price > 0) return price;
         return 0;
     }
-
-    private static bool Untitled(string name) =>
-        string.IsNullOrWhiteSpace(name) || name.StartsWith("name_", StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeType(string? raw) =>
         (raw ?? string.Empty).Replace("`", string.Empty).Trim().Trim('[', ']').Trim().ToLowerInvariant();

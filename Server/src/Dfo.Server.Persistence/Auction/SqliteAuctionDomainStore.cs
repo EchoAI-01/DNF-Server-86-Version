@@ -44,11 +44,6 @@ internal sealed class SqliteAuctionDomainStore(SqliteDatabase database) : IAucti
             @created,@expires,@core)
         RETURNING listing_id;
         """;
-    private const string InsertStackableCustodySql = """
-        INSERT INTO auction_custody(listing_id,kind,item_uid,item_id,item_count,item_core)
-        VALUES(@listing,'stackable',0,@item,@count,@core);
-        """;
-
     public async ValueTask<AuctionListingId> InsertAsync(AuctionListing listing, CancellationToken cancellationToken)
     {
         long id = 0;
@@ -58,17 +53,16 @@ internal sealed class SqliteAuctionDomainStore(SqliteDatabase database) : IAucti
             BindListing(command, listing);
             id = Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false));
         }, cancellationToken).ConfigureAwait(false);
-        if (NeedsStackableCustody(listing))
-            await InsertStackableCustodyAsync(id, listing, cancellationToken).ConfigureAwait(false);
         return new AuctionListingId(id);
     }
 
-    public async ValueTask<int> InsertRestockAsync(IReadOnlyList<AuctionListing> listings, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<AuctionListingId>> InsertRestockAsync(IReadOnlyList<AuctionListing> listings,
+        CancellationToken cancellationToken)
     {
-        if (listings.Count == 0) return 0;
+        if (listings.Count == 0) return [];
         if (listings.Any(listing => !AuctionBotSellers.IsBot(listing.Seller)))
             throw new ArgumentException("Restock listings must use the reserved bot seller band.", nameof(listings));
-        var written = 0;
+        var written = new List<AuctionListingId>(listings.Count);
         await database.WriteAsync(async (command, token) =>
         {
             foreach (var listing in listings)
@@ -76,18 +70,7 @@ internal sealed class SqliteAuctionDomainStore(SqliteDatabase database) : IAucti
                 token.ThrowIfCancellationRequested();
                 command.CommandText = InsertListingSql;
                 BindListing(command, listing);
-                var id = Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false));
-                if (NeedsStackableCustody(listing))
-                {
-                    command.CommandText = InsertStackableCustodySql;
-                    command.Parameters.Clear();
-                    command.Parameters.AddWithValue("@listing", id);
-                    command.Parameters.AddWithValue("@item", listing.ItemId);
-                    command.Parameters.AddWithValue("@count", listing.QuantityInitial);
-                    command.Parameters.AddWithValue("@core", ListingCore(listing));
-                    await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-                }
-                written++;
+                written.Add(new AuctionListingId(Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false))));
             }
         }, cancellationToken).ConfigureAwait(false);
         return written;
@@ -113,23 +96,6 @@ internal sealed class SqliteAuctionDomainStore(SqliteDatabase database) : IAucti
         p.AddWithValue("@expires", listing.ExpiresAt.ToUnixTimeSeconds());
         p.AddWithValue("@core", listing.Item is { } item ? InventoryItemCore.Encode(item.ToCore()) : DBNull.Value);
     }
-
-    private static bool NeedsStackableCustody(AuctionListing listing) =>
-        AuctionBotSellers.IsBot(listing.Seller) && listing.Market == AuctionMarket.Items
-            && listing.Item is { IsPile: true };
-
-    private static byte[] ListingCore(AuctionListing listing) =>
-        InventoryItemCore.Encode(((listing.Item ?? throw new InvalidDataException("A restock stackable listing has no item snapshot."))
-            with { Count = listing.QuantityInitial }).ToCore());
-
-    private async ValueTask InsertStackableCustodyAsync(long listingId, AuctionListing listing, CancellationToken cancellationToken) =>
-        _ = await database.ExecuteAsync(InsertStackableCustodySql, p =>
-        {
-            p.AddWithValue("@listing", listingId);
-            p.AddWithValue("@item", listing.ItemId);
-            p.AddWithValue("@count", listing.QuantityInitial);
-            p.AddWithValue("@core", ListingCore(listing));
-        }, cancellationToken).ConfigureAwait(false);
 
     public ValueTask<AuctionListing?> FindAsync(AuctionListingId listing, CancellationToken cancellationToken) =>
         database.ReadFirstAsync($"SELECT {Columns} FROM auction_listings WHERE listing_id=@id",
@@ -168,20 +134,16 @@ internal sealed class SqliteAuctionDomainStore(SqliteDatabase database) : IAucti
         return rows.ToDictionary(row => row.Seller, row => row.Count);
     }
 
-    public async ValueTask<int> DeleteExpiredBotsAsync(DateTimeOffset before, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<AuctionListing>> ExpiredBotListingsAsync(DateTimeOffset before,
+        CancellationToken cancellationToken)
     {
         var cutoff = before.ToUnixTimeSeconds();
-        _ = await database.ExecuteAsync($"""
-            DELETE FROM auction_custody WHERE listing_id IN (
-                SELECT listing_id FROM auction_listings
-                WHERE seller_character_id BETWEEN @first AND @last AND expires_at<=@before AND state IN (0,3))
-            """,
-            p => BindBotCutoff(p, cutoff), cancellationToken).ConfigureAwait(false);
-        return await database.ExecuteAsync($"""
-            DELETE FROM auction_listings
+        return await database.ReadAllAsync($"""
+            SELECT {Columns} FROM auction_listings
             WHERE seller_character_id BETWEEN @first AND @last AND expires_at<=@before AND state IN (0,3)
+            ORDER BY listing_id
             """,
-            p => BindBotCutoff(p, cutoff), cancellationToken).ConfigureAwait(false);
+            p => BindBotCutoff(p, cutoff), Read, cancellationToken).ConfigureAwait(false);
     }
 
     private static void BindBotCutoff(SqliteParameterCollection p, long cutoff)
@@ -214,11 +176,11 @@ internal sealed class SqliteAuctionDomainStore(SqliteDatabase database) : IAucti
             r => new AuctionRestockLiveSummary(r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4)),
             cancellationToken) ?? throw new InvalidDataException("Auction restock summary query returned no row.");
 
-    public async ValueTask<int> DeleteActiveBotListingsAsync(IReadOnlyList<int>? itemIds, AuctionMarket? market,
-        CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<AuctionListing>> ActiveBotListingsAsync(IReadOnlyList<int>? itemIds,
+        AuctionMarket? market, CancellationToken cancellationToken)
     {
         var ids = itemIds?.Distinct().Where(id => id > 0).ToArray();
-        if (ids is { Length: 0 }) return 0;
+        if (ids is { Length: 0 }) return [];
         var inClause = ids is { Length: > 0 }
             ? " AND item_id IN (" + string.Join(',', ids.Select((_, index) => "@i" + index)) + ")"
             : string.Empty;
@@ -231,10 +193,33 @@ internal sealed class SqliteAuctionDomainStore(SqliteDatabase database) : IAucti
             if (ids is { Length: > 0 })
                 for (var index = 0; index < ids.Length; index++) p.AddWithValue("@i" + index, ids[index]);
         }
-        var filter = $"seller_character_id BETWEEN @first AND @last AND state=0{marketClause}{inClause}";
-        _ = await database.ExecuteAsync($"DELETE FROM auction_custody WHERE listing_id IN (SELECT listing_id FROM auction_listings WHERE {filter})",
-            Bind, cancellationToken).ConfigureAwait(false);
-        return await database.ExecuteAsync($"DELETE FROM auction_listings WHERE {filter}", Bind, cancellationToken).ConfigureAwait(false);
+        return await database.ReadAllAsync($"""
+            SELECT {Columns} FROM auction_listings
+            WHERE seller_character_id BETWEEN @first AND @last AND state=0{marketClause}{inClause}
+            ORDER BY listing_id
+            """, Bind, Read, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask<int> DeleteBotListingsAsync(IReadOnlyList<AuctionListingId> listings,
+        CancellationToken cancellationToken)
+    {
+        var ids = listings.Select(listing => listing.Value).Distinct().Where(id => id > 0).ToArray();
+        var deleted = 0;
+        // SQLite's variable limit is 999 by default; one delist can match every active row.
+        foreach (var chunk in ids.Chunk(900))
+        {
+            var inClause = string.Join(',', chunk.Select((_, index) => "@i" + index));
+            deleted += await database.ExecuteAsync($"""
+                DELETE FROM auction_listings
+                WHERE seller_character_id BETWEEN @first AND @last AND listing_id IN ({inClause})
+                """, p =>
+            {
+                p.AddWithValue("@first", AuctionBotSellers.FirstCharacterId);
+                p.AddWithValue("@last", AuctionBotSellers.LastCharacterId);
+                for (var index = 0; index < chunk.Length; index++) p.AddWithValue("@i" + index, chunk[index]);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        return deleted;
     }
 
     public async ValueTask<bool> SetBidAsync(AuctionListingId listing, long amount, CharacterId bidder, AccountId bidderAccount,

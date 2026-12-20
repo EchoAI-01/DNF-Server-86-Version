@@ -159,16 +159,35 @@ public sealed class GmAuctionHttpTests
 
     private sealed class FakeAuctionStore : IAuctionDomainStore
     {
-        public int Active { get; private set; }
+        private readonly List<AuctionListing> active = [];
+        public int Active => active.Count;
         public ValueTask<AuctionListingId> InsertAsync(AuctionListing listing, CancellationToken cancellationToken) => throw new NotSupportedException();
         public ValueTask<AuctionListing?> FindAsync(AuctionListingId listing, CancellationToken cancellationToken) => ValueTask.FromResult<AuctionListing?>(null);
         public ValueTask<int> CountActiveAsync(CharacterId seller, AuctionMarket market, CancellationToken cancellationToken) => ValueTask.FromResult(0);
         public ValueTask<IReadOnlyDictionary<int,int>> CountActiveByItemAsync(AuctionMarket market, DateTimeOffset now, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyDictionary<int,int>>(new Dictionary<int,int>());
         public ValueTask<IReadOnlyDictionary<int,int>> CountActiveByBotSellerAsync(DateTimeOffset now, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyDictionary<int,int>>(new Dictionary<int,int>());
-        public ValueTask<int> DeleteExpiredBotsAsync(DateTimeOffset before, CancellationToken cancellationToken) => ValueTask.FromResult(0);
-        public ValueTask<int> InsertRestockAsync(IReadOnlyList<AuctionListing> listings, CancellationToken cancellationToken) { Active += listings.Count; return ValueTask.FromResult(listings.Count); }
+        public ValueTask<IReadOnlyList<AuctionListing>> ExpiredBotListingsAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<AuctionListing>>([]);
+        public ValueTask<IReadOnlyList<AuctionListing>> ActiveBotListingsAsync(IReadOnlyList<int>? itemIds, AuctionMarket? market, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<AuctionListing>>(active.ToArray());
+        public ValueTask<int> DeleteBotListingsAsync(IReadOnlyList<AuctionListingId> listings, CancellationToken cancellationToken)
+        {
+            var ids = listings.Select(listing => listing.Value).ToHashSet();
+            var removed = active.RemoveAll(listing => ids.Contains(listing.Id.Value));
+            return ValueTask.FromResult(removed);
+        }
+        public ValueTask<IReadOnlyList<AuctionListingId>> InsertRestockAsync(IReadOnlyList<AuctionListing> listings, CancellationToken cancellationToken)
+        {
+            var ids = new List<AuctionListingId>(listings.Count);
+            foreach (var listing in listings)
+            {
+                var id = new AuctionListingId(active.Count + 1);
+                active.Add(listing with { Id = id });
+                ids.Add(id);
+            }
+            return ValueTask.FromResult<IReadOnlyList<AuctionListingId>>(ids);
+        }
         public ValueTask<AuctionRestockLiveSummary> ReadRestockSummaryAsync(DateTimeOffset now, CancellationToken cancellationToken) => ValueTask.FromResult(new AuctionRestockLiveSummary(Active, 0, 0, Active == 0 ? 0 : 1, Active));
-        public ValueTask<int> DeleteActiveBotListingsAsync(IReadOnlyList<int>? itemIds, AuctionMarket? market, CancellationToken cancellationToken) { var count = Active; Active = 0; return ValueTask.FromResult(count); }
         public ValueTask<bool> SetBidAsync(AuctionListingId listing, long amount, CharacterId bidder, AccountId bidderAccount, CancellationToken cancellationToken) => ValueTask.FromResult(false);
         public ValueTask<bool> CloseAsync(AuctionListingId listing, AuctionListingState state, DateTimeOffset at, CancellationToken cancellationToken) => ValueTask.FromResult(false);
         public ValueTask RecordTradeAsync(AuctionListing listing, int quantity, long price, long fee, CharacterId buyer, DateTimeOffset at, CancellationToken cancellationToken) => ValueTask.CompletedTask;

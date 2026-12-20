@@ -17,6 +17,7 @@ internal sealed class AuctionRestockDomainService(
     IAuctionRestockRuleService rules,
     AuctionRestockConfigurationDomainService configuration,
     IAuctionDomainStore store,
+    AuctionHouseStockDomainService stock,
     IDomainTransactionAccessor transactions,
     TimeProvider clock,
     ILogger<AuctionRestockDomainService> logger) : IAuctionRestockDomainService
@@ -33,7 +34,11 @@ internal sealed class AuctionRestockDomainService(
         var activeGold = await store.CountActiveByItemAsync(AuctionMarket.GoldConsignment, now, cancellationToken).ConfigureAwait(false);
         var occupancy = await store.CountActiveByBotSellerAsync(now, cancellationToken).ConfigureAwait(false);
         var plan = await rules.PlanAsync(now, settings, manual, activeItems, activeGold, occupancy, cancellationToken).ConfigureAwait(false);
-        var removed = await store.DeleteExpiredBotsAsync(plan.ExpiredCutoff, cancellationToken).ConfigureAwait(false);
+        var expired = await store.ExpiredBotListingsAsync(plan.ExpiredCutoff, cancellationToken).ConfigureAwait(false);
+        foreach (var listing in expired)
+            await stock.DestroyAsync(listing, cancellationToken).ConfigureAwait(false);
+        var removed = await store.DeleteBotListingsAsync(expired.Select(listing => listing.Id).ToArray(), cancellationToken)
+            .ConfigureAwait(false);
         var equipment = 0;
         var material = 0;
         var consumable = 0;
@@ -53,7 +58,10 @@ internal sealed class AuctionRestockDomainService(
                 else if (draft.Category == AuctionRestockItemCategory.Material) material++;
                 else consumable++;
             }
-            _ = await store.InsertRestockAsync(listings, cancellationToken).ConfigureAwait(false);
+            var ids = await store.InsertRestockAsync(listings, cancellationToken).ConfigureAwait(false);
+            for (var index = 0; index < listings.Length; index++)
+                if (listings[index].Item is { IsPile: true } item)
+                    await stock.StockAsync(ids[index], item, cancellationToken).ConfigureAwait(false);
         }
         var result = new AuctionRestockResult(removed, plan.Listings.Count, equipment, material, consumable, gold);
         if (removed > 0 || result.Inserted > 0)

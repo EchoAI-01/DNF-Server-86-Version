@@ -63,8 +63,13 @@ public sealed partial class AuctionCustodyAndStoreTests
         var house = RestockHouse();
         Execute("INSERT INTO character_stats(character_id,carried_gold) VALUES(72,100000)");
         AuctionListingId id = default;
-        await InTransaction(async (_, store) => id = await store.InsertAsync(HouseListing(
-            AuctionMarket.Items, 3037, 30, 0, new(null, 3000, 100), Stones(30)), default));
+        await InTransaction(async (items, store) =>
+        {
+            id = await store.InsertAsync(HouseListing(
+                AuctionMarket.Items, 3037, 30, 0, new(null, 3000, 100), Stones(30)), default);
+            await ((IAuctionItemCustodySession)items).AcceptAuctionLotAsync(id,
+                await items.CreateAsync(Stones(30), default), default);
+        });
 
         Assert.Equal(30, Scalar("SELECT item_count FROM auction_custody WHERE kind='stackable'"));
         await InTransaction(async (_, _) => await house.BuyPiecesAsync(new(72), id, 12, 1200, default));
@@ -116,9 +121,11 @@ public sealed partial class AuctionCustodyAndStoreTests
             Assert.Equal(1, sellers[BotSeller.Value]);
         });
         Assert.Equal(1, Scalar("SELECT COUNT(*) FROM auction_listings WHERE listing_id=" + bot.Value));
-        await InTransaction(async (_, store) => Assert.Equal(0, await store.DeleteExpiredBotsAsync(At.AddHours(25), default)));
+        await InTransaction(async (_, store) =>
+            Assert.Empty(await store.ExpiredBotListingsAsync(At.AddHours(25), default)));
         Assert.Equal(1, Scalar("SELECT COUNT(*) FROM auction_listings WHERE listing_id=" + bot.Value));
-        await InTransaction(async (_, store) => Assert.Equal(1, await store.DeleteExpiredBotsAsync(At.AddHours(73), default)));
+        await InTransaction(async (items, store) =>
+            Assert.Equal(1, await RemoveExpiredAsync(items, store, At.AddHours(73))));
         Assert.Equal(0, Scalar("SELECT COUNT(*) FROM auction_listings WHERE listing_id=" + bot.Value));
         Assert.Equal(0, Scalar("SELECT COUNT(*) FROM auction_custody"));
     }
@@ -127,16 +134,57 @@ public sealed partial class AuctionCustodyAndStoreTests
     public async Task House_stackable_bot_row_has_custody_and_deletes_it_on_cleanup()
     {
         AuctionListingId id = default;
-        await InTransaction(async (_, store) =>
+        await InTransaction(async (items, store) =>
         {
             id = await store.InsertAsync(HouseListing(AuctionMarket.Items, 3037, 30, 0, new(null, 3000, 100),
                 Stones(30), At.AddHours(48)), default);
+            await ((IAuctionItemCustodySession)items).AcceptAuctionLotAsync(id,
+                await items.CreateAsync(Stones(30), default), default);
             Assert.Equal(30, (await store.FindAsync(id, default))!.QuantityRemaining);
         });
         Assert.Equal(1, Scalar("SELECT COUNT(*) FROM auction_custody WHERE listing_id=" + id.Value));
-        await InTransaction(async (_, store) => Assert.Equal(1, await store.DeleteExpiredBotsAsync(At.AddHours(73), default)));
+        await InTransaction(async (items, store) =>
+            Assert.Equal(1, await RemoveExpiredAsync(items, store, At.AddHours(73))));
         Assert.Equal(0, Scalar("SELECT COUNT(*) FROM auction_custody"));
         Assert.Equal(0, Scalar("SELECT COUNT(*) FROM auction_listings WHERE listing_id=" + id.Value));
+    }
+
+    [Fact]
+    public async Task Restocked_stackable_stock_is_created_and_destroyed_through_item_custody()
+    {
+        var lifecycle = new ItemLifecycleDomainService(Items(), scope, new RestockPlacements(),
+            TestRequired.NoExpiration, new SettlementClock());
+        var stock = new AuctionHouseStockDomainService(Items(), lifecycle, scope);
+        AuctionListingId id = default;
+        await InTransaction(async (_, store) =>
+        {
+            id = Assert.Single(await store.InsertRestockAsync(
+                [HouseListing(AuctionMarket.Items, 3037, 30, 0, new(null, 3000, 100), Stones(30))], default));
+            await stock.StockAsync(id, Stones(30), default);
+            Assert.Equal(30, (await store.FindAsync(id, default))!.QuantityRemaining);
+            Assert.Equal(0, Scalar("SELECT COUNT(*) FROM items"));
+        });
+        Assert.Equal(30, Scalar("SELECT item_count FROM auction_custody WHERE listing_id=" + id.Value));
+
+        await InTransaction(async (_, store) =>
+        {
+            var listing = Assert.Single(await store.ExpiredBotListingsAsync(At.AddHours(73), default));
+            await stock.DestroyAsync(listing, default);
+            Assert.Equal(1, await store.DeleteBotListingsAsync([listing.Id], default));
+        });
+        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM auction_custody WHERE listing_id=" + id.Value));
+        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM auction_listings WHERE listing_id=" + id.Value));
+    }
+
+    private static async ValueTask<int> RemoveExpiredAsync(IItemDomainStoreSession items, SqliteAuctionDomainStore store,
+        DateTimeOffset before)
+    {
+        var expired = await store.ExpiredBotListingsAsync(before, default);
+        foreach (var listing in expired)
+            if (listing.Item is { IsPile: true })
+                await items.DeleteItemAsync(
+                    await ((IAuctionItemCustodySession)items).TakeAuctionLotAsync(listing.Id, null, default), default);
+        return await store.DeleteBotListingsAsync(expired.Select(listing => listing.Id).ToArray(), default);
     }
 
     private AuctionHouseDomainService RestockHouse()

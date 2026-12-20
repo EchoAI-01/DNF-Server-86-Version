@@ -51,10 +51,13 @@ public sealed class AuctionRestockRealPvfTests
         var stackable = stackableDrafts.OrderBy(x => x.Pricing.BuyoutPrice).First();
         var gold = goldDrafts.OrderBy(x => x.Pricing.BuyoutPrice).First();
         var inserted = new Dictionary<string, AuctionListingId>();
-        await InTransactionAsync(shop, async store =>
+        await InTransactionAsync(shop, async (items, store) =>
         {
             foreach (var (name, draft) in new[] { ("equipment", equipment), ("stackable", stackable), ("gold", gold) })
                 inserted[name] = await store.InsertAsync(ToListing(draft), default);
+            var item = stackable.Item ?? throw new InvalidDataException("The stackable draft has no snapshot.");
+            await ((IAuctionItemCustodySession)items).AcceptAuctionLotAsync(inserted["stackable"],
+                await items.CreateAsync(item, default), default);
         });
         Assert.Equal(1, shop.Scalar($"SELECT COUNT(*) FROM auction_custody WHERE listing_id={inserted["stackable"].Value}"));
         Assert.Equal(0, shop.Scalar($"SELECT COUNT(*) FROM auction_custody WHERE listing_id={inserted["equipment"].Value}"));
@@ -74,13 +77,15 @@ public sealed class AuctionRestockRealPvfTests
             shop.Scalar("SELECT carried_gold FROM character_stats WHERE character_id=1"));
     }
 
-    private static async Task InTransactionAsync(ShopFixture shop, Func<IAuctionDomainStore, Task> body)
+    private static async Task InTransactionAsync(ShopFixture shop,
+        Func<IItemDomainStoreSession, IAuctionDomainStore, Task> body)
     {
         await TestGameplay.RunAsync(shop.Services, async () =>
         {
             var scope = shop.Services.GetRequiredService<DomainTransactionScope>();
             await using var tx = scope.Begin();
-            await body(shop.Services.GetRequiredService<IAuctionDomainStore>());
+            await body(shop.Services.GetRequiredService<IItemDomainStore>().SessionIn(scope.Current!),
+                shop.Services.GetRequiredService<IAuctionDomainStore>());
             await tx.CommitAsync(default);
         });
     }
