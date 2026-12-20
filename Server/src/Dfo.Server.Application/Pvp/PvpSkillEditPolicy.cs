@@ -22,8 +22,8 @@ internal sealed class PvpSkillEditPolicy(
         // The A21 matchmaking lobby and the free-duel lobby have confirmed learning; slot moves and build
         // switches are verified in traditional lobbies.
         var supported = channel.Kind is ChannelEntryKind.TraditionalDuel
-            || (channel.Kind is ChannelEntryKind.FreeDuel || channel.SupportsMatchmaking)
-            && operation is CharacterSkillGroupEditOperation.Learn;
+            || ((channel.Kind is ChannelEntryKind.FreeDuel || channel.SupportsMatchmaking)
+                && operation is CharacterSkillGroupEditOperation.Learn);
         if (!supported)
             return CharacterSkillLearningRejection.UnsupportedScenario;
         var room = rooms.FindSeated(session.CharacterId);
