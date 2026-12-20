@@ -8,7 +8,7 @@ namespace Dfo.Server.Application.Inventory;
 internal sealed class ItemMovementDomainService(
     IItemPlacementRuleService placementRules,
     IItemSlotRuleService slotRules, IEquipmentWearDomainService wearing, IItemMirrorDomainService mirrors,
-    ICharacterEntryTable? entries = null) : IItemMovementDomainService
+    ICharacterEntryTable entries) : IItemMovementDomainService
 {
     public ValueTask<ItemMoveOutcome> MoveWithinBackingAsync(BoundInventorySlot source,
         BoundInventorySlot destination, int requestedCount, CancellationToken cancellationToken)
@@ -115,13 +115,12 @@ internal sealed class ItemMovementDomainService(
         if (normal == slot
             || await wearing.MayWearAsSupportWeaponAsync(characterId, itemId, slot, cancellationToken).ConfigureAwait(false))
             return true;
-        // Slot 11 is the aura transmog slot. The archive gives every aura the ordinary slot 9, so the
-        // same piece may also occupy 11 once the character has opened that slot with the ticket.
-        if (entries is not null && slot == new BusinessSlot(BusinessInventorySpace.WornAvatar, 11)
-            && normal == new BusinessSlot(BusinessInventorySpace.WornAvatar, 9))
-            return await entries.FindEntryAsync(characterId, cancellationToken).ConfigureAwait(false)
-                is { AuraSkinSlot: not 0 };
-        return false;
+        // The rule service is the one place that knows an aura may also occupy slot 11; opening that
+        // slot is this character's fact, so the move still needs the character's ticket state.
+        if (!await placementRules.MayOccupyAuraTransmogSlotAsync(itemId, slot, cancellationToken).ConfigureAwait(false))
+            return false;
+        return await entries.FindEntryAsync(characterId, cancellationToken).ConfigureAwait(false)
+            is { AuraSkinSlot: not 0 };
     }
 
     public async ValueTask<SlotAdmission> MayOccupySlotAsync(

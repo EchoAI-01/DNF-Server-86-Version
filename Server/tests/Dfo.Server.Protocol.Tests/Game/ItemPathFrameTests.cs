@@ -48,7 +48,7 @@ public sealed class ItemPathFrameTests
                 TestRequired.SlotsOver(containers),
                 new ItemMovementDomainService(
                     new ItemPlacementRuleService(new ConsumableBand(), new NoWearables()),
-                    new ItemSlotRuleService(), new ItemPathFrameTestsWearEligibility(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>()), creatures: TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureRuntimeDomainService>(), sessions: TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService>(), cargo: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.ICargoTransferDomainService>());
+                    new ItemSlotRuleService(), new ItemPathFrameTestsWearEligibility(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>(), entries: TestRequired.Absent<Dfo.Server.Abstractions.Persistence.ICharacterEntryTable>()), creatures: TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureRuntimeDomainService>(), sessions: TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService>(), cargo: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.ICargoTransferDomainService>());
 
             // The boundary the pipeline would have opened for a Transactional command. Without it the
             // container refuses the write outright, which is the guarantee working rather than a
@@ -91,7 +91,7 @@ public sealed class ItemPathFrameTests
                 TestRequired.SlotsOver(containers),
                 new ItemMovementDomainService(
                     new ItemPlacementRuleService(new ConsumableBand(), new NoWearables()),
-                    new ItemSlotRuleService(), new ItemPathFrameTestsWearEligibility(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>()), creatures: TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureRuntimeDomainService>(), sessions: TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService>(), cargo: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.ICargoTransferDomainService>());
+                    new ItemSlotRuleService(), new ItemPathFrameTestsWearEligibility(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>(), entries: TestRequired.Absent<Dfo.Server.Abstractions.Persistence.ICharacterEntryTable>()), creatures: TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureRuntimeDomainService>(), sessions: TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService>(), cargo: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.ICargoTransferDomainService>());
 
             await using var boundary = storage.Scope.Begin();
             var result = await handler.MoveAsync(

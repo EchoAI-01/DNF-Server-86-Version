@@ -71,7 +71,7 @@ internal sealed class InventorySide
             .GetContainer(from.Space);
         var destination = inventory.GetStore(characterId, BusinessInventoryOwnership.StoreOf(into.Space))
             .GetContainer(into.Space);
-        return new ItemMovementDomainService(rules, new ItemSlotRuleService(), new NoWearables(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>())
+        return new ItemMovementDomainService(rules, new ItemSlotRuleService(), new NoWearables(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>(), entries: TestRequired.Absent<Dfo.Server.Abstractions.Persistence.ICharacterEntryTable>())
             .MoveWithinBackingAsync(new(from, source), new(into, destination), count,
                 cancellationToken);
     }
