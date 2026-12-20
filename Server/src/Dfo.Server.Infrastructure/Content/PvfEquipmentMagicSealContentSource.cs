@@ -252,16 +252,22 @@ internal sealed class PvfEquipmentMagicSealContentSource(PvfArchiveProvider prov
             {
                 if (level >= 0 && !seenRanges.Add(field)) throw Invalid(source, field, "duplicate range in the same level scope");
                 var values = field.Decode(archive, section.Values, source);
-                if (values.Count != 2) throw Invalid(source, field, "expected exactly two finite range values");
+                // Options 121-126 declare four numbers per level. The 70-era resolver and the
+                // 95 catalog both read the trailing pair as the stat range; the leading pair is
+                // not part of the magnitude this server records.
+                if (values.Count is not (2 or 4)) throw Invalid(source, field, "expected two or four finite range values");
+                var first = values[^2];
+                var second = values[^1];
                 // These are stat magnitudes, not stored quality bytes. Keep their full range.
                 // Stuck also legitimately declares negative rates.
-                if (field != Fields.StuckField && values.Any(value => value < 0))
+                if (field != Fields.StuckField && (first < 0 || second < 0))
                     throw Invalid(source, field, "negative range for an unsigned stat");
                 if (dungeonScope && awaitingRange && level <= itemLevel && level >= bestLevel)
                 {
                     bestLevel = level;
-                    if (field != Fields.StuckField && values[0] > values[1]) throw Invalid(source, field, "reversed stat range");
-                    best = (values[0], values[1]);
+                    // PVF also writes max-then-min pairs. The client decodes the magnitude from
+                    // the two quality bytes, so normalize for a coherent candidate record.
+                    best = (Math.Min(first, second), Math.Max(first, second));
                 }
             }
             // Complex effect blocks remain outside this stat metadata reader.

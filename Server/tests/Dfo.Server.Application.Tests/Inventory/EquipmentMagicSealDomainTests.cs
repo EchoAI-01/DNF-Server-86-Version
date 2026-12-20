@@ -8,6 +8,7 @@ using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.World;
 using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Dfo.Server.Application.Tests.Inventory;
 
@@ -201,7 +202,8 @@ public sealed class EquipmentMagicSealDomainTests
     [Fact]
     public async Task Same_explicit_seed_reproduces_the_same_rule_decision()
     {
-        var rules = new EquipmentMagicSealRuleService(new Content());
+        var rules = new EquipmentMagicSealRuleService(new Content(),
+            NullLogger<EquipmentMagicSealRuleService>.Instance);
         var empty = new RandomOptionState[] { new(0, 0, 0), new(0, 0, 0), new(0, 0, 0) };
         var first = await rules.DecideAsync(3000, empty, null, 12345, default);
         var second = await rules.DecideAsync(3000, empty, null, 12345, default);
@@ -209,6 +211,20 @@ public sealed class EquipmentMagicSealDomainTests
         Assert.Equal(first.GoldCost, second.GoldCost);
         Assert.Equal(first.Options, second.Options);
         Assert.Equal(12345, first.Seed);
+    }
+
+    [Fact]
+    public async Task Unreadable_content_is_refused_instead_of_failing_the_job()
+    {
+        var rules = new EquipmentMagicSealRuleService(new ThrowingContent(),
+            NullLogger<EquipmentMagicSealRuleService>.Instance);
+        var empty = new RandomOptionState[] { new(0, 0, 0), new(0, 0, 0), new(0, 0, 0) };
+
+        // An escaping InvalidDataException would be logged as a failed job and close the
+        // connection. Content the operation cannot read is a refusal, not a session failure.
+        var result = await rules.DecideAsync(3000, empty, null, 12345, default);
+
+        Assert.Equal(EquipmentMagicSealRejection.UnsupportedContent, result.Rejection);
     }
 
     private static ShopFixture Fixture() => new(services =>
@@ -240,6 +256,16 @@ public sealed class EquipmentMagicSealDomainTests
         if (result.Rejection == EquipmentMagicSealRejection.None)
             await tx.CommitAsync(default);
         return result;
+    }
+
+    private sealed class ThrowingContent : IEquipmentMagicSealContentSource
+    {
+        public ValueTask<EquipmentMagicSealDefinition?> GetEquipmentAsync(int itemId, CancellationToken ct) =>
+            ValueTask.FromException<EquipmentMagicSealDefinition?>(
+                new InvalidDataException("Unreadable option declaration."));
+
+        public ValueTask<MagicSealScrollDefinition?> GetScrollAsync(int itemId, CancellationToken ct) =>
+            ValueTask.FromResult<MagicSealScrollDefinition?>(null);
     }
 
     private sealed class Content : IEquipmentMagicSealContentSource

@@ -1,5 +1,6 @@
 using Dfo.Pvf.Tests.Support;
 using Dfo.Server.Infrastructure.Content;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Dfo.Server.Infrastructure.Tests.Content;
 
@@ -10,7 +11,9 @@ public sealed class PvfEquipmentMagicSealContentSourceTests
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
         using var provider = ContentArchive.CreateProvider();
-        var rules = new Dfo.Server.Application.Inventory.EquipmentMagicSealRuleService(new PvfEquipmentMagicSealContentSource(provider));
+        var rules = new Dfo.Server.Application.Inventory.EquipmentMagicSealRuleService(
+            new PvfEquipmentMagicSealContentSource(provider),
+            NullLogger<Dfo.Server.Application.Inventory.EquipmentMagicSealRuleService>.Instance);
         var values = new HashSet<byte>();
         var forceValues = new HashSet<byte>();
         foreach (var change in new[] { false, true })
@@ -63,5 +66,30 @@ public sealed class PvfEquipmentMagicSealContentSourceTests
         Assert.NotNull(scroll);
         Assert.Equal(30, scroll.MaximumEquipmentLevel);
         Assert.Null(await source.GetScrollAsync(2600294, default));
+    }
+
+    [SkippableFact]
+    public async Task A21_four_value_change_option_121_resolves_for_the_magic_seal_ring_pool()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateProvider();
+        var source = new PvfEquipmentMagicSealContentSource(provider);
+
+        // The 15 "加持的密制" rings use option group 1013 for their change pool. Its
+        // RandomOptions_121_physical.etc rows carry four numbers per level; before the
+        // trailing-pair reading this threw and the client lost the connection on unseal.
+        var rules = new Dfo.Server.Application.Inventory.EquipmentMagicSealRuleService(
+            source, NullLogger<Dfo.Server.Application.Inventory.EquipmentMagicSealRuleService>.Instance);
+        foreach (var itemId in Enumerable.Range(100320699, 15))
+        {
+            var equipment = await source.GetEquipmentAsync(itemId, default);
+            Assert.NotNull(equipment);
+            var option = Assert.Single(equipment.ChangeGroups.SelectMany(group => group)
+                .Where(candidate => candidate.Type == 121).Distinct());
+            Assert.InRange(option.MinimumStat, 0, option.MaximumStat);
+            var unsealed = await rules.DecideAsync(itemId,
+                [new(0, 0, 0), new(0, 0, 0), new(0, 0, 0)], null, 12345, default);
+            Assert.Equal(Dfo.Server.Data.Inventory.EquipmentMagicSealRejection.None, unsealed.Rejection);
+        }
     }
 }
