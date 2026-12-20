@@ -12,7 +12,6 @@ using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.World;
-using Dfo.Server.Protocol.Game.MonsterDeath;
 using Dfo.Server.Protocol.Game.StateSynchronization;
 using Microsoft.Extensions.Logging;
 
@@ -156,8 +155,7 @@ public sealed class GameIncreaseStatusCommandHandler(ISelectedSessionDomainServi
         {
             var standing = await honor.ReadAsync(session.AccountId, ct).ConfigureAwait(false);
             var gauge = await capsules.ReadAsync(session.AccountId, progress.Level, ct).ConfigureAwait(false) ?? 0;
-            messages.Add(new ExperienceNotification(progress.Level, progress.Experience, points, standing,
-                ExperienceBonusLines.None, GrowthCapsuleExperience: gauge));
+            messages.Add(GameExperienceDelivery.CurrentState(progress, points, standing, gauge));
         }
         var channel = await channels.ResolveAsync(session.ListenerPort, ct).ConfigureAwait(false);
         if (await skillStates.ReadAsync(session.CharacterId, ct, channel.CharacterSkillGroup).ConfigureAwait(false)
