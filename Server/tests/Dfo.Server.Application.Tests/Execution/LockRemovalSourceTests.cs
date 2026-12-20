@@ -83,6 +83,7 @@ public sealed class LockRemovalSourceTests(ITestOutputHelper output)
     {
         ["Dfo.Server.Application/Execution/TypedGameplayTimerSource.cs"] = (1, "accepted F-07 scan/session rounds serialize only off the executor; no world-state gate"),
         ["Dfo.Server.Application/Events/Features/Joust/JoustRuleService.cs"] = (1, "rule initialization (appendix F keep); stays"),
+        ["Dfo.Server.Application/Auction/AuctionRestockRuleService.cs"] = (1, "PVF content catalog warmup (appendix F keep); stays"),
         ["Dfo.Server.Application/Characters/CharacterStatRuleService.cs"] = (1, "rule initialization (appendix F keep); stays"),
         ["Dfo.Server.Application/Authentication/PasswordComputationLimiter.cs"] = (2, "password hashing limit off the executor (RQ-007); stays"),
         ["Dfo.Server.Infrastructure/Content/PvfItemCatalogSource.cs"] = (1, "PVF content initialization (appendix F keep); stays"),
