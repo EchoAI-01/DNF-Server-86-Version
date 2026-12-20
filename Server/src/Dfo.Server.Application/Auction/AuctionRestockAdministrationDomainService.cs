@@ -13,6 +13,7 @@ internal sealed class AuctionRestockAdministrationDomainService(
     IAuctionRestockDomainService restock,
     IAuctionRestockRuleService rules,
     IAuctionDomainStore auctionStore,
+    AuctionHouseStockDomainService stock,
     IGmAuditDomainService audit,
     TimeProvider clock) : IAuctionRestockAdministrationDomainService
 {
@@ -100,7 +101,11 @@ internal sealed class AuctionRestockAdministrationDomainService(
                 return new(0, 0, 0, 0, 0, 0);
         }
 
-        var removed = await auctionStore.DeleteActiveBotListingsAsync(itemIds, market, cancellationToken).ConfigureAwait(false);
+        var listed = await auctionStore.ActiveBotListingsAsync(itemIds, market, cancellationToken).ConfigureAwait(false);
+        foreach (var listing in listed)
+            await stock.DestroyAsync(listing, cancellationToken).ConfigureAwait(false);
+        var removed = await auctionStore.DeleteBotListingsAsync(listed.Select(listing => listing.Id).ToArray(), cancellationToken)
+            .ConfigureAwait(false);
         var target = request.Category switch
         {
             AuctionRestockCategory.Equipment => "装备",

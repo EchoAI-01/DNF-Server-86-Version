@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 using Dfo.Server.Abstractions.Auction;
 using Dfo.Server.Abstractions.Initialization;
 using Dfo.Server.Data.Auction;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Application.Auction;
@@ -25,7 +24,7 @@ internal interface IAuctionRestockConfigurationDomainService
 /// <summary>Reads, validates and saves the single auction restock preset.</summary>
 internal sealed class AuctionRestockConfigurationDomainService(
     IAuctionRestockConfigurationStore store,
-    IConfiguration configuration,
+    bool enabledByDefault,
     TimeProvider clock,
     ILogger<AuctionRestockConfigurationDomainService> logger) : IAuctionRestockConfigurationDomainService
 {
@@ -37,7 +36,7 @@ internal sealed class AuctionRestockConfigurationDomainService(
 
     private readonly AuctionRestockConfiguration fallback = AuctionRestockConfiguration.Default with
     {
-        Enabled = configuration.GetValue("Auction:Restock:Enabled", false),
+        Enabled = enabledByDefault,
     };
 
     public async ValueTask<AuctionRestockConfigurationSnapshot> ReadAsync(CancellationToken cancellationToken)

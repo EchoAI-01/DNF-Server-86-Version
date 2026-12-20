@@ -323,10 +323,20 @@ public interface IAuctionDomainStore
     ValueTask<int> CountActiveAsync(CharacterId seller, AuctionMarket market, CancellationToken cancellationToken);
     ValueTask<IReadOnlyDictionary<int, int>> CountActiveByItemAsync(AuctionMarket market, DateTimeOffset now, CancellationToken cancellationToken);
     ValueTask<IReadOnlyDictionary<int, int>> CountActiveByBotSellerAsync(DateTimeOffset now, CancellationToken cancellationToken);
-    ValueTask<int> DeleteExpiredBotsAsync(DateTimeOffset before, CancellationToken cancellationToken);
-    ValueTask<int> InsertRestockAsync(IReadOnlyList<AuctionListing> listings, CancellationToken cancellationToken);
+    /// <summary>Bot listings a cleanup at this cutoff will remove, with the snapshots their custody is keyed by.</summary>
+    ValueTask<IReadOnlyList<AuctionListing>> ExpiredBotListingsAsync(DateTimeOffset before, CancellationToken cancellationToken);
+
+    /// <summary>Bot listings an administrator's delist request will remove.</summary>
+    ValueTask<IReadOnlyList<AuctionListing>> ActiveBotListingsAsync(IReadOnlyList<int>? itemIds, AuctionMarket? market,
+        CancellationToken cancellationToken);
+
+    /// <summary>Removes the listings with these bot-owned identifiers; item custody is the caller's item transaction.</summary>
+    ValueTask<int> DeleteBotListingsAsync(IReadOnlyList<AuctionListingId> listings, CancellationToken cancellationToken);
+
+    /// <summary>Inserts listings only; stocking their items belongs to the item lifecycle in the same transaction.</summary>
+    ValueTask<IReadOnlyList<AuctionListingId>> InsertRestockAsync(IReadOnlyList<AuctionListing> listings, CancellationToken cancellationToken);
+
     ValueTask<AuctionRestockLiveSummary> ReadRestockSummaryAsync(DateTimeOffset now, CancellationToken cancellationToken);
-    ValueTask<int> DeleteActiveBotListingsAsync(IReadOnlyList<int>? itemIds, AuctionMarket? market, CancellationToken cancellationToken);
 
     /// <summary>Records a new top bid on an active listing; false when it is no longer active.</summary>
     ValueTask<bool> SetBidAsync(AuctionListingId listing, long amount, CharacterId bidder, AccountId bidderAccount, CancellationToken cancellationToken);

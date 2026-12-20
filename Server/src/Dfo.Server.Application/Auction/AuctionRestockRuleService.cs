@@ -517,7 +517,9 @@ internal sealed class AuctionRestockRuleService(
             if (!template.Packagable || template.Timed || template.CashPrice != 0) continue;
             if (template.Category == AuctionRestockItemCategory.Equipment)
             {
-                if (template.WorldClass != ItemWorldClass.Equipment || template.ItemKind != 1
+                if (template.Rarity > 4 || template.Family is AuctionItemFamily.Avatar
+                        or AuctionItemFamily.Stackable or AuctionItemFamily.Other
+                    || template.WorldClass != ItemWorldClass.Equipment || template.ItemKind != 1
                     || !template.Traits.HasFlag(ItemTraits.Equipment) || template.EquipmentType is null
                     || template.AttachType is not (MailItemAttachType.Free or MailItemAttachType.Sealing))
                     continue;
