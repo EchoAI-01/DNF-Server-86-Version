@@ -148,6 +148,8 @@ public sealed class GameplayStateCensusTests(ITestOutputHelper output)
             "Limits is a private constant tier table; callers receive a numeric limit or an offer"),
         [typeof(Dfo.Server.Application.Inventory.EquipmentCompoundDomainService)] = new(Category.E2, ContentRow,
             "MaterialSpaces is a private constant list of the material containers searched"),
+        [typeof(Dfo.Server.Application.Inventory.LimitedCubeDomainService)] = new(Category.E2, ContentRow,
+            "Carried is a private constant list of the containers a change coupon may read"),
         [typeof(Dfo.Server.Application.World.AncientGateRules)] = new(Category.E2, ContentRow,
             "ClearGains is a private constant difficulty-to-interest table"),
         [typeof(Dfo.Server.Application.World.RandomHellRules)] = new(Category.E2, ContentRow,
