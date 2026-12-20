@@ -144,6 +144,7 @@ public enum ClientMessageType
     GameGiveUpQuest = 0x0001_0020,
     GameSetQuestTrigger = 0x0001_0021,
     GameFinishQuest = 0x0001_0022,
+    GameSaveQuestNotify = 0x0001_01FB,
 
     GameTaggedIdReport = 0x0001_008F,
     GameRecentPartnerList = 0x0001_02A3,

@@ -11,6 +11,7 @@ protocols:
   - 0x0022
   - 0x0027
   - 0x0048
+  - 0x01FB
   - 0x0204
   - 0x036F
   - NOTI-0x000E
@@ -45,6 +46,7 @@ code_roots:
   - Server/src/Dfo.Server.Protocol/Game/QuestProgress
   - Server/src/Dfo.Server.Protocol/Game/QuestCompletion
   - Server/src/Dfo.Server.Protocol/Game/QuestClearCoupon
+  - Server/src/Dfo.Server.Protocol/Game/SaveQuestNotify
   - Server/src/Dfo.Server.Protocol/Game/EplpRechallenge
   - Server/src/Dfo.Server.Protocol/Game/CycleQuestRechallengeProjection.cs
   - Server/src/Dfo.Server.Protocol/Game/MonsterQuestFrames.cs
@@ -207,6 +209,7 @@ PVF `[grade]` 映射为 `QuestGrade`（`QuestContent.cs`），服务端按分类
 | `0x0020` | C2S / S2C CMD | `GIVEUP_QUEST`：放弃已接任务 | [0x0020.md](../../../protocol/game/client-to-server/0x0020.md) |
 | `0x0021` | C2S / S2C CMD | `SET_QUEST_TRIGGER`：客户端上报受控进度（如剧情/循环副本被动物件） | [0x0021.md](../../../protocol/game/client-to-server/0x0021.md) |
 | `0x0022` | C2S / S2C CMD | `FINISH_QUEST`：提交任务与奖励/转职/觉醒确认应答 | [0x0022.md](../../../protocol/game/client-to-server/0x0022.md) |
+| `0x01FB` | C2S CMD | `SAVE_QUEST_NOTIFY`：保存任务追踪栏选择（最多 4 槽，无回包；选角 `CMD 0x0004` ACK 按槽位顺序回填） | [0x01FB.md](../../../protocol/game/client-to-server/0x01FB.md) |
 | `0x0204` | C2S / S2C CMD | 物品特殊动作；action 77 19B 变体为主线任务完成券 | [0x0204.md](../../../protocol/game/client-to-server/0x0204.md) |
 | `0x0027` | C2S CMD | 怪物死亡上报，触发服务端击杀计数与任务敌人直发掉落 | [0x0027.md](../../../protocol/game/client-to-server/0x0027.md) |
 | `0x0048` | C2S CMD | `EPLP_COMMAND`：副本结算退场（关联循环任务离场清理） | [0x0048.md](../../../protocol/game/client-to-server/0x0048.md) |

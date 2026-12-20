@@ -208,6 +208,7 @@ using Dfo.Server.Protocol.Game.QuestAcceptance;
 using Dfo.Server.Protocol.Game.QuestGiveUp;
 using Dfo.Server.Protocol.Game.QuestCompletion;
 using Dfo.Server.Protocol.Game.QuestProgress;
+using Dfo.Server.Protocol.Game.SaveQuestNotify;
 using Dfo.Server.Protocol.Game.TaggedIdReport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -392,6 +393,7 @@ public sealed class ProtocolModule : IServerModule
             GameNotiStateSynchronizationEncoder<Game.StoryBook.StoryBookInfoMessage>>();
         services.AddQuestGiveUpSlice();
         services.AddQuestCompletionSlice();
+        services.AddSaveQuestNotifySlice();
         services.AddImageCommunicationSlice();
         Dfo.Server.Protocol.Game.CareerChange.CareerChangeRegistration.AddCareerChangeSlice(services);
         services.AddTaggedIdReportSlice();

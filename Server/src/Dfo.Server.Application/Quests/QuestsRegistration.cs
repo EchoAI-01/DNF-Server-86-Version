@@ -78,6 +78,7 @@ internal static class QuestsRegistration
         services.TryAddSingleton<IQuestClearancePlanRuleService, QuestClearancePlanRuleService>();
         services.TryAddSingleton<CareerChangeQuests>();
         services.TryAddSingleton<ICharacterQuestLogDomainService, CharacterQuestLogDomainService>();
+        services.TryAddSingleton<IQuestNotifySelectionDomainService, QuestNotifySelectionDomainService>();
         services.TryAddSingleton<IQuestTriggerDomainService, QuestTriggerDomainService>();
         services.TryAddSingleton<IQuestProgressDomainService, QuestProgressDomainService>();
         services.TryAddSingleton<IImageCommunicationRuleService, ImageCommunicationRuleService>();

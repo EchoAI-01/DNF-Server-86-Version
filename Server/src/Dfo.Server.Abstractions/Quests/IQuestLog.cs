@@ -251,13 +251,9 @@ public interface IQuestLog
     /// <remarks>
     /// The whole selection at once rather than one quest at a time, because it is a list stored by
     /// position: adding one quest can move every quest after it, and a verb that took a single
-    /// quest would have to invent where it goes.
-    ///
-    /// What the order means to the player is not settled. This log reads the selection back in the
-    /// order it was stored; the entry projection reads the same rows and sorts them by quest
-    /// number before sending them. Which of the two the client expects has no evidence either way,
-    /// because nothing in this server has ever written the table -- the question arrives with the
-    /// tracking protocol, not before it.
+    /// quest would have to invent where it goes. Both this log and the entry projection preserve
+    /// slot order, matching A21 <c>SELECT_CHARACTER</c> ACK (<c>0x00D115E8 → 0x00A67590</c>), which
+    /// restores non-zero entries in packet order.
     /// </remarks>
     ValueTask TrackAsync(IReadOnlyList<int> questIds, CancellationToken cancellationToken);
 }
