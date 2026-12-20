@@ -30,7 +30,8 @@ function groupRecords(records: AuditRecord[]): Group[] {
   return [...groups.values()];
 }
 const linkOf = (action: string) => action.includes('Joust') || action === 'ChangeEvent' ? '/events' : action === 'ChangeDailyRefill' ? '/daily-refill'
-  : action === 'SaveInitialization' ? '/initialization' : ['SendOfficialMail', 'GrantCera', 'EditMailTemplate', 'SaveMailDraft'].includes(action) ? '/grants' : '/operations';
+  : action === 'SaveInitialization' ? '/initialization' : action.includes('Auction') ? '/auction'
+  : ['SendOfficialMail', 'GrantCera', 'EditMailTemplate', 'SaveMailDraft'].includes(action) ? '/grants' : '/operations';
 
 export function OverviewView({ onExpired, onDenied }: { onExpired: () => void; onDenied: () => void }) {
   const nav = useNav(); const grants = useGrants();
