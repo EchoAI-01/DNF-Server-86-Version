@@ -53,6 +53,28 @@ internal sealed class LimitedCubeDomainService(
             return new(LimitedCubeRejection.UnsupportedContent);
         var result = cubeRules.Draw(definition, Random.Shared.NextInt64());
         if (result is null) return new(LimitedCubeRejection.UnsupportedContent);
+        // Resolve the outcome before any debit: a declared result without a placement definition must
+        // refuse without consuming the cube or its materials.
+        var placement = await placements.PlacementForAsync(result.ItemId, cancellationToken).ConfigureAwait(false);
+        if (placement is null) return new(LimitedCubeRejection.UnsupportedContent);
+        var replaced = target.Snapshot with
+        {
+            ItemId = result.ItemId,
+            Count = result.Count,
+            ItemUid = null,
+            IsPile = placement.WorldClass == ItemWorldClass.Interchangeable,
+            Type = placement.Traits,
+            LegacyKind = placement.ItemKind,
+            InstanceValue = placement.WorldClass == ItemWorldClass.Equipment ? target.Snapshot.InstanceValue : 0,
+            AvatarDetail = null,
+            CreatureDetail = null,
+        };
+        ItemSnapshot prepared;
+        try { prepared = await lifecycle.PrepareNewAsync(replaced, cancellationToken).ConfigureAwait(false); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
+        {
+            return new(LimitedCubeRejection.UnsupportedContent);
+        }
 
         var costs = new List<MaterialCost> { new(cubeSlot, cube.ItemId, 1) };
         var carriedCosts = new List<RecipeAmount>();
@@ -86,27 +108,14 @@ internal sealed class LimitedCubeDomainService(
         if (costs.Any(cost => cost.Slot == targetSlot))
             return new(LimitedCubeRejection.MaterialUnavailable);
 
+        // Every refusal above happens before this debit. From here a failure throws, so the
+        // command's work unit rolls the debit and the target replacement back together.
         var debit = await materials.ConsumeAsync(session, costs, cancellationToken).ConfigureAwait(false);
         if (!debit.Success) return new(LimitedCubeRejection.MaterialUnavailable);
 
-        var placement = await placements.PlacementForAsync(result.ItemId, cancellationToken).ConfigureAwait(false);
-        if (placement is null) return new(LimitedCubeRejection.UnsupportedContent);
-        var old = target.Snapshot;
-        var replaced = old with
-        {
-            ItemId = result.ItemId,
-            Count = result.Count,
-            ItemUid = null,
-            IsPile = placement.WorldClass == ItemWorldClass.Interchangeable,
-            Type = placement.Traits,
-            LegacyKind = placement.ItemKind,
-            InstanceValue = placement.WorldClass == ItemWorldClass.Equipment ? old.InstanceValue : 0,
-            AvatarDetail = null,
-            CreatureDetail = null,
-        };
         var taken = await targetBound.Container.TakeAsync(target, null, cancellationToken).ConfigureAwait(false);
         await lifecycle.DeleteItemAsync(taken, cancellationToken).ConfigureAwait(false);
-        var created = await lifecycle.CreateAsync(replaced, cancellationToken).ConfigureAwait(false);
+        var created = await lifecycle.CreateAsync(prepared, cancellationToken).ConfigureAwait(false);
         await targetBound.Container.PutAsync(targetSlot.Index, created, cancellationToken).ConfigureAwait(false);
         var remaining = (await cubeBound.Container.GetAsync(cubeSlot.Index, cancellationToken).ConfigureAwait(false))?.Snapshot;
         var changed = costs.Select(cost => cost.Slot).Append(cubeSlot).Append(targetSlot).Distinct().ToArray();

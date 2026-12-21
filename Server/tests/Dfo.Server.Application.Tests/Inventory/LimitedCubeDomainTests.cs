@@ -57,6 +57,35 @@ public sealed class LimitedCubeDomainTests
     }
 
     [SkippableFact]
+    public async Task A_result_without_placement_refuses_without_consuming_anything()
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH unavailable.");
+        const int cubeId = 10008649, targetId = 10008558, missingResultId = 999_999_999;
+        var definition = new CubeDefinition(cubeId, [targetId], [new CubeCost(3037, 10)],
+            [new CubeResult(missingResultId, 1, 1)]);
+        using var shop = new ShopFixture(
+            services =>
+            {
+                services.AddSingleton<DefinitionSource>(new FixedDefinition(definition));
+                services.AddSingleton<Dfo.Server.Abstractions.Content.IItemPlacementDefinitionSource>(sp =>
+                    new MissingPlacement(sp.GetServices<Dfo.Server.Abstractions.Content.INpcShopDefinitionSource>().OfType<NpcShopTestContent>().Single()));
+            }, useArchive: true);
+        await shop.SeedCore(121, StackableItemCore.Create(3, cubeId, 1));
+        await shop.SeedCore(65, StackableItemCore.Create(3, targetId, 1));
+        await shop.SeedShared(3037, 10);
+
+        await EffectRequestTransport.Send(shop, new LimitedCubeRequest(
+            new GameMessageMetadata(1, 0x0152, 0, 1), 65, targetId, 121));
+
+        var response = Assert.Single(shop.Sender.Messages.OfType<LimitedCubeResponse>());
+        Assert.False(response.Success);
+        Assert.Equal(0x17, response.ErrorCode);
+        Assert.Equal(1, shop.Count(cubeId));
+        Assert.Equal(10, shop.SharedCount(3037));
+        Assert.Equal(1, shop.Count(targetId));
+    }
+
+    [SkippableFact]
     public async Task A_carried_cost_is_split_across_eligible_piles()
     {
         Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH unavailable.");
@@ -78,6 +107,15 @@ public sealed class LimitedCubeDomainTests
         Assert.Equal(1, shop.Count(cubeId));
         Assert.Equal(2, shop.Count(materialId));
         Assert.Equal(1, shop.Count(result.Receipt!.ResultItemId));
+    }
+
+    private sealed class MissingPlacement(Dfo.Server.Abstractions.Content.IItemPlacementDefinitionSource inner)
+        : Dfo.Server.Abstractions.Content.IItemPlacementDefinitionSource
+    {
+        public ValueTask<Dfo.Server.Abstractions.Content.ItemPlacement?> GetAsync(int itemId, CancellationToken cancellationToken) =>
+            itemId == 999_999_999
+                ? ValueTask.FromResult<Dfo.Server.Abstractions.Content.ItemPlacement?>(null)
+                : inner.GetAsync(itemId, cancellationToken);
     }
 
     private sealed class FixedDefinition(CubeDefinition definition) : DefinitionSource
