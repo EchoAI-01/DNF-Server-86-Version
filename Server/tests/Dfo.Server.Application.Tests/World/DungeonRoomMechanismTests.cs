@@ -98,11 +98,12 @@ public sealed class DungeonRoomMechanismTests
             service.TryMarkParticipantReady(new(1), run.RunId, revisit.RoomVersion);
             service.TryMarkParticipantReady(new(2), run.RunId, revisit.RoomVersion);
             Assert.Equal(completed, Assert.Single(Assert.Single(service.AdvanceRoomMechanisms(clock.Now)).States));
+            Assert.True(signal.Count > 0);
+            Assert.Equal([DungeonDeadlineKind.RoomMechanism], signal.Kinds);
             TestParties.Leave(service, new(1));
             service.End(new(1)); service.End(new(2));
             Assert.Empty(service.AdvanceRoomMechanisms(clock.Now));
-            Assert.True(signal.Count > 0);
-            Assert.Equal([DungeonDeadlineKind.RoomMechanism], signal.Kinds);
+            Assert.Equal([DungeonDeadlineKind.RoomMechanism, DungeonDeadlineKind.TimedEntrance], signal.Kinds);
         });
     }
 

@@ -24,7 +24,7 @@ public sealed class PlayerPortalMailCatalogHttpTests
         return (host, player);
     }
 
-    /// <summary>R-3: the same search, details and refusals as the GM mail catalog, so what a player finds can be sent.</summary>
+    /// <summary>With matching permissions the portal shares the GM catalog's grouped search, details and refusals.</summary>
     [Fact]
     public async Task The_catalog_answers_as_the_gm_mail_catalog_does()
     {
@@ -38,7 +38,9 @@ public sealed class PlayerPortalMailCatalogHttpTests
             "mail/items?itemId=0", "mail/items?page=0", "mail/items?category=invalid", "mail/items?q=a&q=b", "mail/items?page=x",
         })
         {
-            using var gm = await host.Client.GetAsync("/api/gm/v1/" + path);
+            var gmPath = path.StartsWith("mail/items/", StringComparison.Ordinal)
+                ? path : path + (path.Contains('?') ? "&" : "?") + "groupByName=true";
+            using var gm = await host.Client.GetAsync("/api/gm/v1/" + gmPath);
             using var own = await player.Client.GetAsync("/api/player/v1/" + path);
             Assert.True(gm.StatusCode == own.StatusCode, $"{path}: GM {(int)gm.StatusCode}, player {(int)own.StatusCode}");
             if (gm.StatusCode == HttpStatusCode.OK)

@@ -138,10 +138,13 @@ public sealed class PlayerPortalAuthenticationHttpTests
         var csrf = await player.CsrfAsync();
         gate.Armed = true;
         var pending = player.LoginAsync("alice", csrf: csrf);
-        await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        using (var close = await host.PostAsync("/api/gm/v1/player-portal/settings", gmCsrf, GmPlayerPortalHttpTests.Settings(enabled: false, revision: 1)))
-            Assert.Equal(HttpStatusCode.OK, close.StatusCode);
-        gate.Release.SetResult();
+        try
+        {
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using (var close = await host.PostAsync("/api/gm/v1/player-portal/settings", gmCsrf, GmPlayerPortalHttpTests.Settings(enabled: false, revision: 1)))
+                Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+        }
+        finally { gate.Release.TrySetResult(); }
         using var login = await pending;
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
         Assert.Equal("portal_closed", await CodeAsync(login));

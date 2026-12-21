@@ -359,15 +359,20 @@ public sealed class PlayerPortalMailHttpTests
         var revision = await RevisionAsync(host);
         gate.Arm(1);
         var pending = player.SendMailAsync(csrf, A1, items: StackTwo, gold: 5);
-        await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        using (var close = await host.PostAsync("/api/gm/v1/player-portal/settings", gmCsrf, GmPlayerPortalHttpTests.Settings(enabled: enabled, mail: mail, revision: revision)))
-            Assert.Equal(HttpStatusCode.OK, close.StatusCode);
-        gate.Release.SetResult();
+        try
+        {
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using (var close = await host.PostAsync("/api/gm/v1/player-portal/settings", gmCsrf, GmPlayerPortalHttpTests.Settings(enabled: enabled, mail: mail, revision: revision)))
+                Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+        }
+        finally { gate.Release.TrySetResult(); }
         // An outcome is only answered by the CMD: the boundary's own refusal has none.
         await AssertRefusedAsync(await pending, HttpStatusCode.Forbidden, code);
         Assert.Equal("0:0:0", await MailboxAsync(host));
         Assert.Equal(["0"], await OperationCountAsync(host));
-        Assert.Equal(["Rejected:player:1:alice:-:角色 11"], await AuditAsync(host));
+        // A closed portal rejects before identity lookup. Closing only mail still identifies the actor.
+        if (enabled) Assert.Equal(["Rejected:player:1:alice:-:角色 11"], await AuditAsync(host));
+        else Assert.Empty(await AuditAsync(host));
     }
 
     /// <summary>AC-008(c): with one of two daily mails sent, two concurrent mails: exactly one is delivered.</summary>
