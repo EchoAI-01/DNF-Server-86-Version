@@ -210,6 +210,8 @@ internal static class InventoryRegistration
         services.TryAddSingleton<IReviveCoinRuleService, ReviveCoinRuleService>();
         services.TryAddSingleton<IReviveCoinQueryDomainService, ReviveCoinQueryDomainService>();
         services.TryAddSingleton<IReviveCoinDomainService, ReviveCoinDomainService>();
+        services.TryAddSingleton<ISkillPointBookRuleService, SkillPointBookRuleService>();
+        services.TryAddSingleton<ISkillPointBookDomainService, SkillPointBookDomainService>();
         services.TryAddSingleton<IEquipmentEffectPlanRuleService, EquipmentEffectPlanRuleService>();
         services.TryAddSingleton<ISelectCharacterEntryInventoryDomainService, SelectCharacterEntryInventoryDomainService>();
         services.TryAddSingleton<IExpiredCharacterItemCleanupDomainService, ExpiredCharacterItemCleanupDomainService>();

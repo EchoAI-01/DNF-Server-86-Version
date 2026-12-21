@@ -39,6 +39,9 @@ internal sealed class RecordingCharacterTable(int level, uint experience) : ICha
     public ValueTask<int> OpenAuraSkinSlotAsync(CharacterId characterId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<int> SetBonusPointsAsync(CharacterId characterId, int expectedBonusSp, int expectedBonusTp,
+        int bonusSp, int bonusTp, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public ValueTask<int> SetProgressAsync(
         CharacterId characterId, int newLevel, long newExperience, CancellationToken cancellationToken)
     {

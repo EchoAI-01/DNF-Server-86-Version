@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using Dfo.Server.Abstractions.Accounts;
+using Dfo.Server.Abstractions.Channel;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Effects;
 using Dfo.Server.Abstractions.Inventory;
@@ -10,6 +12,7 @@ using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.World;
+using Dfo.Server.Protocol.Game.StateSynchronization;
 using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Protocol.Game.IncreaseStatus;
@@ -54,7 +57,10 @@ public sealed record GameIncreaseStatusCommand(NetworkDispatchContext Dispatch, 
     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Game(Input.Metadata);
 }
 public sealed class GameIncreaseStatusCommandHandler(ISelectedSessionDomainService sessions,
-    IBusinessInventorySlotDomainService slots,IExperienceItemDomainService experience,IReviveCoinDomainService reviveCoins,TimeProvider clock,
+    IBusinessInventorySlotDomainService slots,IExperienceItemDomainService experience,IReviveCoinDomainService reviveCoins,
+    ISkillPointBookDomainService skillPointBooks,ICharacterDomainService characters,
+    ICharacterSkillStateDomainService skillStates,IChannelEntryDomainService channels,
+    IAccountHonorDomainService honor,IExperienceCapsuleDomainService capsules,TimeProvider clock,
     ICommandWorkUnits units,IGameCommandOutbox outbox,ILogger<GameIncreaseStatusCommandHandler> logger) : ICommandHandler<GameIncreaseStatusCommand,IncreaseStatusResult>
 {
     public async ValueTask<IncreaseStatusResult> HandleAsync(CommandExecutionContext context,GameIncreaseStatusCommand command,CancellationToken ct)
@@ -112,6 +118,9 @@ public sealed class GameIncreaseStatusCommandHandler(ISelectedSessionDomainServi
                 : GameInventoryDelivery.ClearedSlotNotification(InventoryContainerType.Main, message.SourceSlot, state.At));
         if (result.Application?.ExperienceAward is { } award && result.Application.SkillPoints is { } points)
             messages.Add(GameExperienceDelivery.Notification(award, points));
+        else if (result.Status == ItemUsability.Allowed && result.Application is { ExperienceAward: null, SkillPoints: { } bookPoints }
+            && session is not null)
+            await AppendSkillPointBookProjectionAsync(messages, session, bookPoints, ct).ConfigureAwait(false);
         if (result.Application?.OpeningReceipt is { } receipt)
             foreach (var update in receipt.Updates.Where(x => x.Slot.Space == BusinessInventorySpace.VirtualResource))
                 messages.Add(GameInventoryDelivery.Notification(new(InventoryContainerType.Main,
@@ -133,9 +142,26 @@ public sealed class GameIncreaseStatusCommandHandler(ISelectedSessionDomainServi
         // Native A21 sends this entry for coin 42 as well as EXP books. Unknown stat items still
         // cannot fall through to generic consume-only use.
         var applied = await reviveCoins.TryUseAsync(session, businessSlot, item, footprint, ct).ConfigureAwait(false)
-            ?? await experience.TryUseAsync(session, businessSlot, item, footprint, ct).ConfigureAwait(false);
+            ?? await experience.TryUseAsync(session, businessSlot, item, footprint, ct).ConfigureAwait(false)
+            ?? await skillPointBooks.TryUseAsync(session, businessSlot, item, footprint, ct).ConfigureAwait(false);
         var current = await slot.Container.GetAsync(slot.Slot.Index, ct).ConfigureAwait(false);
         return new(applied?.Status ?? ItemUsability.NotAUsableItem, new(current?.Snapshot, clock.GetUtcNow()), applied);
+    }
+    private async ValueTask AppendSkillPointBookProjectionAsync(List<IGameServerMessage> messages,
+        SelectedSessionIdentity session, CharacterSkillProtocolMirrorState points, CancellationToken ct)
+    {
+        var progress = await characters.Get(session.CharacterId).ProgressAsync(ct).ConfigureAwait(false);
+        if (progress is not null)
+        {
+            var standing = await honor.ReadAsync(session.AccountId, ct).ConfigureAwait(false);
+            var gauge = await capsules.ReadAsync(session.AccountId, progress.Level, ct).ConfigureAwait(false) ?? 0;
+            messages.Add(GameExperienceDelivery.CurrentState(progress, points, standing, gauge));
+        }
+        var channel = await channels.ResolveAsync(session.ListenerPort, ct).ConfigureAwait(false);
+        if (await skillStates.ReadAsync(session.CharacterId, ct, channel.CharacterSkillGroup).ConfigureAwait(false)
+            is { } facts)
+            messages.Add(new SkillStateMessage(new CharacterSkillsEntryState(
+                facts.Pages, [], facts.PointBasis, null, null, points)));
     }
     private IncreaseStatusResult Refused(Exception error,short slot)
     {

@@ -65,6 +65,7 @@ internal class EffectFootprintProjection(ReplayProjectionNeeds minimum)
                 case (AddPetStomachEffect, PetStomachChange): Needs |= ReplayProjectionNeeds.Pets; break;
                 case (CharacterExperienceEffect, CharacterExperienceChange): Needs |= ReplayProjectionNeeds.Experience; break;
                 case (SetCharacterLevelEffect, CharacterLevelChange): Needs |= ReplayProjectionNeeds.Experience | ReplayProjectionNeeds.Skills; break;
+                case (SetCharacterBonusPointsEffect, CharacterBonusPointsChange): Needs |= ReplayProjectionNeeds.Experience; break;
                 case (SetCharacterGrowTypeEffect, CharacterGrowTypeChange):
                 case (SetCharacterAwakeningEffect, CharacterGrowTypeChange):
                 case (MaterializeSkillBuildsEffect, SkillBuildsMaterializedChange):

@@ -273,6 +273,22 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
             "UPDATE characters SET aura_skin_slot=1 WHERE character_id=@cid AND delete_flag=0",
             parameters => parameters.AddWithValue("@cid", characterId.Value), cancellationToken);
 
+    public ValueTask<int> SetBonusPointsAsync(CharacterId characterId, int expectedBonusSp, int expectedBonusTp,
+        int bonusSp, int bonusTp, CancellationToken cancellationToken) =>
+        database.ExecuteAsync(
+            """
+            UPDATE characters SET bonus_sp=@sp, bonus_tp=@tp
+            WHERE character_id=@cid AND bonus_sp=@expectedSp AND bonus_tp=@expectedTp AND delete_flag=0
+            """,
+            parameters =>
+            {
+                parameters.AddWithValue("@cid", characterId.Value);
+                parameters.AddWithValue("@expectedSp", expectedBonusSp);
+                parameters.AddWithValue("@expectedTp", expectedBonusTp);
+                parameters.AddWithValue("@sp", bonusSp);
+                parameters.AddWithValue("@tp", bonusTp);
+            }, cancellationToken);
+
     public ValueTask<int> SetCareerAsync(CharacterId character, int expectedGrowType, int growType,
         int expectedPaidCount, bool paid, CancellationToken cancellationToken) =>
         database.ExecuteAsync(

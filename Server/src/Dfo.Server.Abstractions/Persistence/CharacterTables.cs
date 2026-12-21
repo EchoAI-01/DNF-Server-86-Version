@@ -175,6 +175,14 @@ public interface ICharacterTable
     /// </summary>
     ValueTask<int> OpenAuraSkinSlotAsync(CharacterId characterId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Replaces the character's shared bonus skill points only when the stored pair still equals
+    /// the expected one. Says how many rows that touched; a stale, deleted or missing character
+    /// touches none.
+    /// </summary>
+    ValueTask<int> SetBonusPointsAsync(CharacterId characterId, int expectedBonusSp, int expectedBonusTp,
+        int bonusSp, int bonusTp, CancellationToken cancellationToken);
+
     ValueTask<int> SetProgressAsync(
         CharacterId characterId, int level, long experience, CancellationToken cancellationToken);
 
