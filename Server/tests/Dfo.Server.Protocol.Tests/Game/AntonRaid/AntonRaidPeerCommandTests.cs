@@ -87,7 +87,7 @@ public sealed class AntonRaidPeerCommandTests
                 ? new AntonRaidRules(2, 20, default, default, default, 0, 0, 0, 0, []) : null);
         var raidRules = new AntonRaidRuleService(content, new PartyModeRuleService());
         var activities = new Dfo.Server.Application.Activities.CharacterActivityStore(TestRequired.TransactionScope(), sessions);
-        var raids = new AntonRaidDomainService(sessions, town, parties, ChannelEntryOptions.Legacy, TimeProvider.System,
+        var raids = new AntonRaidDomainService(sessions, town, town, parties, ChannelEntryOptions.Legacy, TimeProvider.System,
             parties, raidRules, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, activities,
             TestRequired.Absent<IAntonRaidRewardSettlementDomainService>());
         var raid = raids.Create(new(leader, "Leader"u8.ToArray(), 0, 0, 0), "RaidLab"u8.ToArray());

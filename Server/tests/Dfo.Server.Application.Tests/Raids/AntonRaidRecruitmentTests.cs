@@ -790,7 +790,7 @@ public sealed class AntonRaidRecruitmentTests
             var materialRules = TestRequired.Absent<IMaterialConsumptionRuleService>((method, _) =>
                 method.Name == "IsConsumable" ? true : null);
             var materials = new TestMaterials(expectedPaid, () => MaterialAttempts++, firstClear);
-            Raids = new AntonRaidDomainService(sessions, locations, Parties, ChannelEntryOptions.Legacy, Clock,
+            Raids = new AntonRaidDomainService(sessions, locations, locations, Parties, ChannelEntryOptions.Legacy, Clock,
                 Parties, new AntonRaidRuleService(new TestContent(maximumMembers, phaseDungeonId, firstClear, secondClear), new Dfo.Server.Application.Parties.PartyModeRuleService()),
                 materials, inventory, materialRules, TestRequired.Absent<IDungeonDeadlineWake>(), Transactions,
                 TestRequired.Absent<IChannelEntryDomainService>(), TestRequired.Absent<IDungeonAdmissionDomainService>(),

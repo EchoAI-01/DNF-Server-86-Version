@@ -24,7 +24,9 @@ internal sealed class AntonRaidArrivalEntryParticipant(IAntonRaidDomainService r
         if (context.Channel.Kind == ChannelEntryKind.Raid)
             await context.Frames.NotifyAsync(new NotificationAudience.TheseSessions([session]),
                 new AntonRaidTownArrived(session, returning ? offer?.Number : null), cancellationToken).ConfigureAwait(false);
-        if (returning || offer is null) return;
+        // Ordinary arrivals still publish the session event. Its projection emits
+        // a channel offer only for a reservation that needs a channel change.
+        if (returning) return;
         await context.Frames.NotifyAsync(new NotificationAudience.TheseSessions([session]),
             new AntonRaidSessionArrived(session), cancellationToken).ConfigureAwait(false);
     }

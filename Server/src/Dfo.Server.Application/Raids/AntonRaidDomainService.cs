@@ -24,6 +24,7 @@ namespace Dfo.Server.Application.Raids;
 internal sealed partial class AntonRaidDomainService(
     ISelectedSessionDomainService sessions,
     ITownAreaDomainService towns,
+    ISameChannelDomainService sameChannel,
     IPartyService parties,
     ChannelEntryOptions channelOptions,
     TimeProvider clock,
@@ -66,7 +67,7 @@ internal sealed partial class AntonRaidDomainService(
             || (leaderOnly && raid.Leader.Session != speaker))
             return [];
         return raid.Members.Where(member => member.RejoinUntil is null
-                && member.Session.ListenerPort == speaker.ListenerPort && sessions.IsInWorld(member.Session))
+                && sessions.IsInWorld(member.Session) && sameChannel.AreOnSameChannel(speaker, member.Session))
             .Select(member => member.Session).ToArray();
     }
 
