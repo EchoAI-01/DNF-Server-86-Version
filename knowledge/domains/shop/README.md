@@ -118,6 +118,7 @@ updated: 2026-12-13
 - **命令流**：`BuyItemHandler → GameBuyItemCommand → INpcShopDomainService → NpcShopPurchaseCompleted`；`NpcShopRuleService` 先预演整笔扣材料与入包（允许利用已有同类堆叠剩余容量，但部分可容纳仍整笔拒绝），确认无误后在单事务内更新金币、材料、商品与 `npc_shop_purchase_counts`。
 - **限购与重置**：限购按 PVF 账号/角色范围计数，账号限购由账户排他命令串行化；仅在存在独立 `[reset daily purchase item]` 声明时按日界重置。
 - **玩法接入**：活动或专项玩法通过 `INpcShopParticipant`（准入）、`INpcShopCounterScope`（按期次隔离计数）和 `INpcShopPriceContribution`（替代货币）介入，不修改商店主干逻辑。
+- **按职业分页**：`[use category]` 声明商店如何划分商品页，`basic job` 与决斗场的 `pvp job` 都按职业 ID 分页（如决斗场商人爱莎的 `itemshop/chobung.shp`），`expert job` 按副职业与等级分页；`OfferedItems` 只向玩家开放其职业相符的页。未知的分类标签或售卖条件一律拒绝解析，避免退化成不受限的商品列表。
 
 ### 3. 地下城秘密商店与史诗碎片交易
 - **加百利秘密商店**：普通副本通关结算在 `NOTI 0x001F` 后发 `NOTI 0x0117`（指定 NPC，1000 德利拉 / 1002–1004 加百利），命中加百利时追加 `NOTI 0x0118` 商品列表（每条 22 字节）。客户端开闭窗上报 `CMD 0x0129`（仅遥测），购买走 `CMD 0x0128`（8 字节：`itemId + count`），服务端按副本实例与角色绑定的运行时货单校验库存与货币并在单写单元内结算。
