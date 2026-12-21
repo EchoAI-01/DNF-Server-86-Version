@@ -156,6 +156,12 @@ internal sealed class CharacterSkillDomainService(
                 return new(CharacterSkillLearningRejection.SkillUnavailable);
             var existing = target.GetValueOrDefault(change.SkillId);
             var level = (existing?.Level ?? 0) + change.Increment;
+            // The client grades the duel page against the duel revision level, so it asks for levels a
+            // low-level character cannot reach. Ordinary learning refuses such a batch outright; the duel
+            // page takes the reachable part instead, so a one-click max is not a silent no-op.
+            if (group == SkillGroup.Duel && change.Refund == 0
+                && rule.GetMaxLevel(facts.Career, learningLevel) is { } reachable && level > reachable)
+                level = reachable;
             if (level > byte.MaxValue)
                 return new(CharacterSkillLearningRejection.SkillUnavailable);
             var slot = existing?.Slot ?? rule.FindAvailableSlot(occupied);

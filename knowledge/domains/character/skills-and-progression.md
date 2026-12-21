@@ -72,7 +72,7 @@ updated: 2026-12-13
 - **SP/TP 账本（`SkillPointLedgerRules`）**：
   - `SkillPointLedgerAsync` 返回各页完整 `long` 余额（总预算 + 角色共享额外 `bonus_sp`/`bonus_tp` - 当前页投入），不持久化“退款余额”。
   - `ToProtocolMirror()` 仅在协议编码时将余额夹取到 `ushort`；选角、余额查询与新账本共用同一算术实现。
-  - 普通组与决斗组使用同一套预算与扣点规则；找不到费用定义的未知已学技能保留原事实、按零投入兼容处理，并在结果 `MissingSkillIds` / `IsComplete` 标记不完整与记警告。
+  - 普通组与决斗组使用同一套预算与扣点规则，均按角色等级结算；找不到费用定义的未知已学技能保留原事实、按零投入兼容处理，并在结果 `MissingSkillIds` / `IsComplete` 标记不完整与记警告。
 
 ### 2. 多套技能配置与双页切换
 
@@ -117,7 +117,7 @@ updated: 2026-12-13
 
 - **暗黑武士连招（`CMD-0x01FD`）**：城镇 PVE 连段编辑经 `DarkKnightComboEditDomainService` 写入 `IDarkKnightComboDomainStore`，选角入场从同一持久化行恢复。
 - **守护者盾牌栏**：由 `KnightShieldDeckDomainService` 与 `ChangeKnightShieldDeck` 维护；返回选人（`0x0007`）时对守护者先发五槽空盾牌栏。
-- **PVP 自由决斗技能**：决斗页在首次选角初始化后由领域服务独立管理，PVE 全重置不影响 PVP 技能投影。
+- **决斗技能组**：决斗页在首次选角初始化后由领域服务独立管理，PVE 全重置不影响 PVP 技能投影。学习条件按角色自身等级判定（契约加成照常计入），超出等级的请求整笔拒绝。决斗组退点免费：既不消耗退点道具，也不走 PVE 的遗忘契约（决斗场商人爱莎宣告决斗场 SP 初始化免费）。
 
 ---
 

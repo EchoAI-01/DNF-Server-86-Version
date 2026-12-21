@@ -105,8 +105,7 @@ internal sealed class CharacterSkillLearningDomainService(
         if (!CharacterSkillDomainService.IsValidLearningRequest(changes))
             return new(CharacterSkillLearningRejection.InvalidRequest);
         var group = selected.World.Channel.SkillGroup;
-        if (mode != 0 || (group == SkillGroup.Pve && onlineCharacters.StandingOf(session) is null)
-            || (group != SkillGroup.Pve && changes.Any(change => change.Refund != 0)))
+        if (mode != 0 || (group == SkillGroup.Pve && onlineCharacters.StandingOf(session) is null))
             return new(CharacterSkillLearningRejection.UnsupportedScenario);
         if (pageIndex < 0)
             return new(CharacterSkillLearningRejection.PageUnavailable);

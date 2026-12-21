@@ -572,6 +572,55 @@ public sealed class CharacterSkillLearningTests
         Assert.Equal(2, fixture.Scalar("SELECT COUNT(*) FROM character_skills WHERE character_id=71"));
         Assert.Equal(8, fixture.Scalar("SELECT level FROM character_skills WHERE character_id=72"));
     }
+
+    [Fact]
+    public async Task Duel_page_refunds_a_learned_skill_without_a_reset_item()
+    {
+        await using var fixture = new LearningFixture(skillGroup: SkillGroup.Duel);
+        await fixture.SeedAsync();
+        fixture.Sql("""
+            INSERT INTO character_pvp_skill_state(character_id,skills_initialized) VALUES(71,1);
+            INSERT INTO character_skills(character_id,mode,page_index,slot,skill_id,level)
+            VALUES(71,'pvp',0,2,1,3);
+            """);
+
+        // No reset item is seeded anywhere in this fixture, so a refund that succeeds is a free one.
+        var result = await fixture.LearnAsync([new(1, 1, 2)]);
+
+        Assert.Equal(CharacterSkillLearningRejection.None, result.Rejection);
+        Assert.Equal(1, Assert.Single(result.Receipt!.Skills).Level);
+        Assert.Equal(1, fixture.Scalar(
+            "SELECT level FROM character_skills WHERE character_id=71 AND mode='pvp' AND skill_id=1"));
+    }
+
+
+    [SkippableFact]
+    public async Task Duel_page_takes_the_reachable_part_of_an_over_level_request()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+            await using var fixture = new LearningFixture(skillGroup: SkillGroup.Duel, useArchive: true);
+            await fixture.SeedAsync();
+            fixture.Sql("""
+                UPDATE characters SET level=50, bonus_sp=0, bonus_tp=0 WHERE character_id=71;
+                DELETE FROM character_skills WHERE character_id=71;
+                INSERT INTO character_pvp_skill_state(character_id,skills_initialized) VALUES(71,1);
+                """);
+            var facts = (await fixture.State.ReadAsync(new(71), default, SkillGroup.Duel))!;
+            var candidate = fixture.Rules.GetAll(facts.Career.Job)
+                .Select(rule => (Rule: rule, Reachable: rule.GetMaxLevel(facts.Career, facts.Level)))
+                .First(entry => entry.Reachable is { } reachable && reachable is > 1 and < byte.MaxValue
+                    && entry.Rule.CanLearn(facts.Career, facts.Level, reachable, new Dictionary<int, int>()));
+
+            // The client asks for a level far past what a level-50 character may learn; the reachable
+            // part is taken instead of refusing the whole request.
+            var learned = await fixture.LearnAsync([new((ushort)candidate.Rule.SkillId, 0, byte.MaxValue)]);
+
+            Assert.Equal(CharacterSkillLearningRejection.None, learned.Rejection);
+            Assert.Equal(candidate.Reachable, Assert.Single(learned.Receipt!.Skills).Level);
+        });
+    }
 }
 
 internal sealed class LearningFixture : IAsyncDisposable

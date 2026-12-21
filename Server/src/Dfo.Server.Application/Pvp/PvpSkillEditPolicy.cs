@@ -19,9 +19,11 @@ internal sealed class PvpSkillEditPolicy(
         SelectedSessionIdentity session, CharacterSkillGroupEditOperation operation, CancellationToken cancellationToken)
     {
         var channel = await channels.ResolveAsync(session.ListenerPort, cancellationToken).ConfigureAwait(false);
-        // The A21 matchmaking lobby has confirmed learning; slot moves and build switches are verified in traditional lobbies.
+        // The A21 matchmaking and free-duel lobbies have confirmed learning; slot moves and build
+        // switches are verified in traditional lobbies.
         var supported = channel.Kind is ChannelEntryKind.TraditionalDuel
-            || (channel.SupportsMatchmaking && operation is CharacterSkillGroupEditOperation.Learn);
+            || ((channel.Kind is ChannelEntryKind.FreeDuel || channel.SupportsMatchmaking)
+                && operation is CharacterSkillGroupEditOperation.Learn);
         if (!supported)
             return CharacterSkillLearningRejection.UnsupportedScenario;
         var room = rooms.FindSeated(session.CharacterId);
