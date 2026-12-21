@@ -3,6 +3,7 @@ using System.Text.Json;
 using Dfo.Server.Abstractions.Administration;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Persistence.Database;
+using Microsoft.Data.Sqlite;
 
 namespace Dfo.Server.Persistence.Administration;
 
@@ -33,9 +34,28 @@ internal sealed class SqliteGmMailPersistence(SqliteDatabase database, TimeProvi
         command.Parameters.AddWithValue("@limit", filter.PageSize); command.Parameters.AddWithValue("@offset", (long)(filter.Page - 1) * filter.PageSize);
         command.CommandText = "SELECT c.character_id,c.account_id,c.name_bytes,c.level,c.job,c.grow_type " + from + " ORDER BY c.character_id LIMIT @limit OFFSET @offset;";
         var values = new List<GmMailRecipientRecord>(); await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) values.Add(new(reader.GetInt32(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : (byte[])reader.GetValue(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5)));
+        while (await reader.ReadAsync(ct)) values.Add(Recipient(reader));
         return new GmStoredPage<GmMailRecipientRecord>(values, total);
     }, token);
+    // The whole-server scan keys on character_id (the rowid primary key) instead of OFFSET: each page continues
+    // where the previous one stopped, so no row is skipped or repeated across one send's pages.
+    public ValueTask<IReadOnlyList<GmMailRecipientRecord>> AllRecipientsAsync(int afterCharacterId, int limit, CancellationToken token) => database.ReadAsync<IReadOnlyList<GmMailRecipientRecord>>(async (command, ct) =>
+    {
+        command.Parameters.AddWithValue("@after", afterCharacterId); command.Parameters.AddWithValue("@limit", limit);
+        command.CommandText = "SELECT c.character_id,c.account_id,c.name_bytes,c.level,c.job,c.grow_type FROM characters c JOIN accounts a ON a.account_id=c.account_id"
+            + " WHERE c.delete_flag=0 AND c.character_id>@after ORDER BY c.character_id LIMIT @limit;";
+        var values = new List<GmMailRecipientRecord>(); await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) values.Add(Recipient(reader));
+        return values;
+    }, token);
+    public ValueTask<long> RecipientCountAsync(CancellationToken token) => database.ReadAsync(async (command, ct) =>
+    {
+        command.CommandText = "SELECT COUNT(*) FROM characters c JOIN accounts a ON a.account_id=c.account_id WHERE c.delete_flag=0;";
+        return Convert.ToInt64(await command.ExecuteScalarAsync(ct));
+    }, token);
+    public ValueTask<GmMailOperation?> LastOperationAsync(long administrator, CancellationToken token) =>
+        database.ReadFirstAsync("SELECT payload_hash,receipt FROM gm_mail_operations WHERE administrator_id=@admin ORDER BY committed_at DESC,request_id DESC LIMIT 1;",
+            p => p.AddWithValue("@admin", administrator), r => new GmMailOperation(r.GetString(0), Read<GmMailReceipt>(r.GetString(1))), token);
     public ValueTask<GmMailOperation?> OperationAsync(long administrator, Guid id, CancellationToken token) =>
         database.ReadFirstAsync("SELECT payload_hash,receipt FROM gm_mail_operations WHERE administrator_id=@admin AND request_id=@id;",
             p => { p.AddWithValue("@admin", administrator); p.AddWithValue("@id", id.ToString("N")); }, r => new GmMailOperation(r.GetString(0), Read<GmMailReceipt>(r.GetString(1))), token);
@@ -50,6 +70,8 @@ internal sealed class SqliteGmMailPersistence(SqliteDatabase database, TimeProvi
     public async ValueTask SaveOperationAsync(long administrator, GmMailOperation operation, CancellationToken token) =>
         _ = await database.ExecuteAsync("INSERT INTO gm_mail_operations(administrator_id,request_id,payload_hash,committed_at,receipt) VALUES(@admin,@id,@hash,@time,@receipt);",
             p => { p.AddWithValue("@admin", administrator); p.AddWithValue("@id", operation.Receipt.RequestId.ToString("N")); p.AddWithValue("@hash", operation.PayloadHash); p.AddWithValue("@time", operation.Receipt.CommittedAt.ToUnixTimeMilliseconds()); p.AddWithValue("@receipt", JsonSerializer.Serialize(operation.Receipt)); }, token);
+    private static GmMailRecipientRecord Recipient(SqliteDataReader reader) => new(reader.GetInt32(0), reader.GetInt32(1),
+        reader.IsDBNull(2) ? null : (byte[])reader.GetValue(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5));
     private static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json) ?? throw new InvalidDataException("Invalid GM mail document.");
     private static bool ValidName(byte[]? bytes) { if (bytes is null) return false; try { _ = Utf8.GetString(bytes); return true; } catch (DecoderFallbackException) { return false; } }
 }

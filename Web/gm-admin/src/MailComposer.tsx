@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, InputNumber, Popconfirm, Select, Table } from 'antd';
-import { CloseOutlined, ExclamationCircleFilled, PlusOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons';
-import { api, type PlayerPage } from './api';
+import { Button, Checkbox, Input, InputNumber, Popconfirm, Select, Table } from 'antd';
+import { CloseOutlined, ExclamationCircleFilled, GlobalOutlined, PlusOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons';
+import { api, ApiError, type PlayerPage } from './api';
 import { useNav } from './AdminApp';
 import { AttachmentRows } from './AttachmentRows';
 import { careerName, DEFAULT_MAIL_BODY, mailDisplayText, nf, numberFormat, utf8Bytes } from './format';
 import { ItemPicker } from './ItemPicker';
 import { rememberDetails, useItemDetails } from './itemInfo';
 import { amplifyTypes, mergeItems, qualityTiers, usedSlots, type ItemCatalogDetails, type ItemInput } from './items';
-import { emptyMail, type MailDocument, type MailInput, type MailPreview, type MailPreviewItem, type MailRecipient } from './mail';
+import { emptyMail, type MailDocument, type MailInput, type MailPreview, type MailPreviewItem, type MailRecipient, type MailReceipt } from './mail';
 import { MailWindow, type MailSlot } from './MailWindow';
 import { useNotiBar } from './NotiBar';
 import { useGrants } from './pending';
@@ -79,6 +79,17 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
       setInput(structuredClone(value.input)); setRevision(value.revision); setDirty(false); setPreview(undefined); setStep(0); noti.success('已载入保存的草稿。');
     }), { title: '用草稿覆盖当前编辑？', content: '当前未保存的修改会丢掉。', ok: '载入草稿', cancel: '继续编辑' });
   }
+  /** The recipients come from the stored receipt, never from this page or the browser: a resent mail follows the last committed send. */
+  function reuseLast() {
+    void run(() => api<MailReceipt>('mail/operations/last'), value => {
+      setKnown(old => ({ ...old, ...Object.fromEntries(value.recipients.map(x => [x.character.characterId, x.character])) }));
+      update({ allPlayers: !!value.input.allPlayers, recipientIds: value.input.allPlayers ? [] : [...(value.input.recipientIds ?? [])] });
+      noti.success(value.input.allPlayers ? '已沿用上次的收件范围：全服玩家。' : `已沿用上次的 ${value.input.recipientIds?.length ?? 0} 个收件角色。`);
+    }, failure => {
+      if (failure instanceof ApiError && failure.status === 404) { noti.info('还没有成功发送的邮件，没有可沿用的收件人。'); return true; }
+      return false;
+    });
+  }
   function prepare() {
     void run(() => api<MailPreview>('mail/preview', structuredClone(input)), value => {
       requestId.current = crypto.randomUUID(); setPreview(value); setStep(2);
@@ -96,11 +107,11 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
   const slots = step === 2 && preview ? mailSlots(preview.input.items, items.details, Object.fromEntries(preview.items.map(x => [x.itemId, x.name ?? '']))) : mailSlots(input.items, items.details);
   const windowText = step === 2 && preview ? preview.displayText : text;
   const status = step === 0 ? (bytes > 511 ? '标题加正文超过 511 字节了' : !items.ready && input.items.length ? '正在核对附件规则…' : used > 10 ? '附件超过 10 格了' : countError ? '附件数量不对' : dirty ? '有修改还没存成草稿' : '和草稿一致')
-    : step === 1 ? (input.recipientIds.length ? `已选 ${input.recipientIds.length} 个角色` : '至少选 1 个收件角色') : '最后看一眼，没问题就发';
+    : step === 1 ? (input.allPlayers ? '全服每个角色各收一封' : input.recipientIds.length ? `已选 ${input.recipientIds.length} 个角色` : '至少选 1 个收件角色') : '最后看一眼，没问题就发';
   return <>
     <div className="page">
       <PageHead title="写邮件" info="系统官方来源 · 30 天有效 · 整批提交，任何目标或附件失败都会全部回滚。核对之后再改内容需要重新核对。">
-        <Steps labels={['写内容', '选收件人', '核对发送']} step={step} extra={[null, `${input.recipientIds.length}/100`, null]} />
+        <Steps labels={['写内容', '选收件人', '核对发送']} step={step} extra={[null, input.allPlayers ? '全服' : `${input.recipientIds.length}/100`, null]} />
         <Button size="small" icon={<CloseOutlined />} disabled={locked} onClick={leave}>关闭</Button>
       </PageHead>
       {grants.mail && <Banner kind="crit" icon={<ExclamationCircleFilled />} title="还有一封邮件结果未确认" actions={<Button size="small" danger onClick={() => nav.go('/grants')}>去处理</Button>}>
@@ -112,7 +123,8 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
               <Select size="small" aria-label="从模板填入" placeholder="从模板填入" style={{ width: 150 }} value={null} disabled={locked}
                 options={templates.data?.map(t => ({ value: t.id, label: t.name }))} onChange={id => {
                   const template = templates.data?.find(t => t.id === id);
-                  if (template) { update({ ...structuredClone(template.input), recipientIds: [...input.recipientIds] }); noti.success('模板内容填好了，收件人没动。'); }
+                  // A template holds content only, so both the picked characters and the whole-server scope stay as they are.
+                  if (template) { update({ ...structuredClone(template.input), recipientIds: [...input.recipientIds], allPlayers: !!input.allPlayers }); noti.success('模板内容填好了，收件人没动。'); }
                 }} />
               {draft.data && (draft.data.revision > 0) && <Button size="small" type="text" disabled={locked} onClick={loadDraft}>载入草稿</Button>}</>}>
               <MailFields input={input} update={update} prefix="mail" locked={locked} />
@@ -123,16 +135,21 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
             </Panel>
           </>}
           {step === 1 && <Recipients input={input} known={known} locked={locked} {...access} onSeen={rows => setKnown(old => ({ ...old, ...Object.fromEntries(rows.map(r => [r.characterId, r])) }))}
-            onChange={recipientIds => update({ recipientIds })} />}
+            onChange={recipientIds => update({ recipientIds })} onAllPlayers={allPlayers => update({ allPlayers, recipientIds: allPlayers ? [] : input.recipientIds })}
+            onReuseLast={reuseLast} />}
           {step === 2 && preview && <Panel title="核对">
             <div className="grid" style={{ gap: 12 }}>
               <Banner kind="attn" icon={<SafetyCertificateOutlined />} title="整批提交">要么全成功，要么全回滚。结果不明时，只能用这次的编号查询或按原内容重试。</Banner>
-              <KV rows={[['收件角色', <span key="r"><span className="mono">{preview.recipients.length}</span> 个</span>], ['每人金币', <span className="mono" key="g">{nf(preview.input.gold)}</span>],
+              <KV rows={[['收件角色', preview.allPlayersCount !== undefined
+                ? <span key="r">全服玩家 · <span className="mono">{nf(preview.allPlayersCount)}</span> 个角色</span>
+                : <span key="r"><span className="mono">{preview.recipients.length}</span> 个</span>], ['每人金币', <span className="mono" key="g">{nf(preview.input.gold)}</span>],
                 ['合计金币', <span className="mono" key="t">{nf(preview.totalGold)}</span>], ['合计物品', <span className="mono" key="i">{nf(preview.totalItems)}</span>],
                 ['文字长度', <span key="b"><span className="mono">{preview.utf8Bytes}</span> / 511 字节</span>]]} />
               {preview.items.length > 0 && <div className="tray" style={{ display: 'grid', gap: 4 }}>{preview.items.map((x, index) => <span key={index} className="small">
                 <b>{x.name ?? `物品 ${x.itemId}`}</b> <span className="id">{x.itemId}</span> × {x.count} / 人 · <span className="dim">{preparedText(x)}</span></span>)}</div>}
-              <div className="tray">{preview.recipients.map(r => <span className="chip" key={r.characterId}>{r.name} <span className="mono">{r.characterId}</span></span>)}</div>
+              <div className="tray">{preview.allPlayersCount !== undefined
+                ? <span className="chip"><GlobalOutlined /> 全服玩家 <span className="mono">{nf(preview.allPlayersCount)}</span></span>
+                : preview.recipients.map(r => <span className="chip" key={r.characterId}>{r.name} <span className="mono">{r.characterId}</span></span>)}</div>
             </div>
           </Panel>}
         </div>
@@ -149,8 +166,10 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
       {step < 2 && <Button disabled={locked || revision === undefined} onClick={saveDraft}>保存草稿</Button>}
       {step > 0 && <Button disabled={locked} onClick={() => { setPreview(undefined); setStep(step - 1); }}>上一步</Button>}
       {step === 0 && <Button type="primary" disabled={!contentOk || locked} onClick={() => setStep(1)}>下一步：选收件人</Button>}
-      {step === 1 && <Button type="primary" loading={busy} disabled={!input.recipientIds.length || sending || !!grants.mail} onClick={prepare}>预览并核对</Button>}
-      {step === 2 && <Popconfirm title="确认整批发送？" description={`${preview?.recipients.length ?? 0} 个角色，每人 ${used} 格附件。`} okText="发吧" cancelText="再看看" onConfirm={() => void send()}
+      {step === 1 && <Button type="primary" loading={busy} disabled={!input.recipientIds.length && !input.allPlayers || sending || !!grants.mail} onClick={prepare}>预览并核对</Button>}
+      {step === 2 && <Popconfirm title="确认整批发送？" description={preview?.allPlayersCount !== undefined
+        ? `全服 ${nf(preview.allPlayersCount)} 个角色，每人 ${used} 格附件。`
+        : `${preview?.recipients.length ?? 0} 个角色，每人 ${used} 格附件。`} okText="发吧" cancelText="再看看" onConfirm={() => void send()}
         disabled={!preview || busy || !!grants.mail}>
         <Button type="primary" loading={sending} disabled={!preview || busy || !!grants.mail} icon={<SendOutlined />}>确认整批发送</Button></Popconfirm>}
     </div>
@@ -165,8 +184,9 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
   </>;
 }
 
-function Recipients({ input, known, locked, onChange, onSeen, onExpired, onDenied }: Access & { input: MailInput; known: Record<number, MailRecipient>; locked: boolean;
-  onChange: (ids: number[]) => void; onSeen: (rows: MailRecipient[]) => void }) {
+function Recipients({ input, known, locked, onChange, onSeen, onAllPlayers, onReuseLast, onExpired, onDenied }: Access & {
+  input: MailInput; known: Record<number, MailRecipient>; locked: boolean; onChange: (ids: number[]) => void;
+  onSeen: (rows: MailRecipient[]) => void; onAllPlayers: (value: boolean) => void; onReuseLast: () => void }) {
   const [text, setText] = useState(''); const [filter, setFilter] = useState(''); const [page, setPage] = useState(1);
   const recipients = useGmRead<PlayerPage<MailRecipient>>(`mail/recipients?page=${page}&pageSize=20${filter}`, onExpired, onDenied);
   useEffect(() => { if (recipients.data) onSeen(recipients.data.items); }, [recipients.data]);
@@ -175,25 +195,32 @@ function Recipients({ input, known, locked, onChange, onSeen, onExpired, onDenie
     setFilter(/^\d{1,10}$/.test(q) && +q > 0 && +q <= 2147483647 ? `&characterId=${q}` : q ? `&q=${encodeURIComponent(q.slice(0, 128))}` : '');
   }
   const selected = input.recipientIds;
+  // The whole-server scope replaces the pick list: the server expands it page by page, so the page never lists the server.
   return <section className="panel" aria-label="收件角色">
-    <div className="toolbar"><strong style={{ fontSize: 13.5 }}>收件角色</strong><span className="mono faint small">{selected.length}/100</span>
-      <Input size="small" allowClear prefix={<SearchOutlined />} aria-label="收件角色搜索" placeholder="角色姓名，或输入数字按角色 ID 查" maxLength={128} value={text} disabled={locked}
-        onChange={event => { setText(event.target.value); if (!event.target.value) search(''); }} onPressEnter={() => search()} style={{ width: 260, marginInlineStart: 'auto' }} />
-      <Button size="small" disabled={locked} onClick={() => search()}>查找</Button></div>
-    {selected.length > 0 && <div className="tray" style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>{selected.map(id => <span className="chip" key={id}>
-      {known[id]?.name ?? '角色'} <span className="mono">{id}</span>
-      <button className="linkbtn" aria-label={`取消角色 ${id}`} disabled={locked} style={{ color: 'var(--ink-3)' }} onClick={() => onChange(selected.filter(x => x !== id))}><CloseOutlined /></button></span>)}</div>}
-    <Table<MailRecipient> className="ledger" size="small" rowKey="characterId" loading={recipients.busy} dataSource={recipients.data?.items ?? []} scroll={{ x: 520 }}
-      locale={{ emptyText: recipients.error ? '查询失败' : '没有符合条件的有效角色' }}
-      pagination={{ current: page, pageSize: 20, total: recipients.data?.total ?? 0, size: 'small', showSizeChanger: false, onChange: setPage }}
-      rowSelection={{ selectedRowKeys: selected, preserveSelectedRowKeys: true, hideSelectAll: true,
-        getCheckboxProps: r => ({ disabled: locked || !selected.includes(r.characterId) && selected.length >= 100, 'aria-label': `选择角色 ${r.characterId}` }),
-        onSelect: (r, checked) => onChange(checked ? [...selected, r.characterId].slice(0, 100) : selected.filter(x => x !== r.characterId)) }}
-      columns={[
-        { title: '角色', key: 'n', render: (_, r) => <span><span className="strong">{r.name}</span> <span className="id">{r.characterId}</span></span> },
-        { title: '职业', key: 'j', render: (_, r) => careerName(r.job, r.growType) },
-        { title: 'Lv', dataIndex: 'level', render: v => <span className="mono">{v}</span> },
-        { title: '姓名诊断', dataIndex: 'nameDecodeStatus', render: v => v === 'valid' ? <span className="faint">正常</span> : v === 'missing' ? '字节缺失' : '编码异常' },
-      ]} />
+    <div className="toolbar"><strong style={{ fontSize: 13.5 }}>收件角色</strong><span className="mono faint small">{input.allPlayers ? '全服' : `${selected.length}/100`}</span>
+      <Checkbox checked={!!input.allPlayers} disabled={locked} onChange={event => onAllPlayers(event.target.checked)}>全服玩家</Checkbox>
+      <Button size="small" disabled={locked} onClick={onReuseLast}>沿用上次收件人</Button>
+      {!input.allPlayers && <>
+        <Input size="small" allowClear prefix={<SearchOutlined />} aria-label="收件角色搜索" placeholder="角色姓名，或输入数字按角色 ID 查" maxLength={128} value={text} disabled={locked}
+          onChange={event => { setText(event.target.value); if (!event.target.value) search(''); }} onPressEnter={() => search()} style={{ width: 260, marginInlineStart: 'auto' }} />
+        <Button size="small" disabled={locked} onClick={() => search()}>查找</Button></>}
+    </div>
+    {input.allPlayers ? <div className="empty-line" role="status"><GlobalOutlined /> 全服每一个未删除的角色各收一封；具体人数以下一步的服务端预览为准。</div> : <>
+      {selected.length > 0 && <div className="tray" style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>{selected.map(id => <span className="chip" key={id}>
+        {known[id]?.name ?? '角色'} <span className="mono">{id}</span>
+        <button className="linkbtn" aria-label={`取消角色 ${id}`} disabled={locked} style={{ color: 'var(--ink-3)' }} onClick={() => onChange(selected.filter(x => x !== id))}><CloseOutlined /></button></span>)}</div>}
+      <Table<MailRecipient> className="ledger" size="small" rowKey="characterId" loading={recipients.busy} dataSource={recipients.data?.items ?? []} scroll={{ x: 520 }}
+        locale={{ emptyText: recipients.error ? '查询失败' : '没有符合条件的有效角色' }}
+        pagination={{ current: page, pageSize: 20, total: recipients.data?.total ?? 0, size: 'small', showSizeChanger: false, onChange: setPage }}
+        rowSelection={{ selectedRowKeys: selected, preserveSelectedRowKeys: true, hideSelectAll: true,
+          getCheckboxProps: r => ({ disabled: locked || !selected.includes(r.characterId) && selected.length >= 100, 'aria-label': `选择角色 ${r.characterId}` }),
+          onSelect: (r, checked) => onChange(checked ? [...selected, r.characterId].slice(0, 100) : selected.filter(x => x !== r.characterId)) }}
+        columns={[
+          { title: '角色', key: 'n', render: (_, r) => <span><span className="strong">{r.name}</span> <span className="id">{r.characterId}</span></span> },
+          { title: '职业', key: 'j', render: (_, r) => careerName(r.job, r.growType) },
+          { title: 'Lv', dataIndex: 'level', render: v => <span className="mono">{v}</span> },
+          { title: '姓名诊断', dataIndex: 'nameDecodeStatus', render: v => v === 'valid' ? <span className="faint">正常</span> : v === 'missing' ? '字节缺失' : '编码异常' },
+        ]} />
+    </>}
   </section>;
 }

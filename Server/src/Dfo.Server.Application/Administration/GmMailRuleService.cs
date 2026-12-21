@@ -29,8 +29,10 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
         var items = input.Items.Select(item => item with { Equipment = NormalizeOptions(item.Equipment) }).ToArray();
         if (items.Select(item => (item.ItemId, item.Equipment)).Distinct().Count() != items.Length)
             throw Invalid("相同物品和配置请合并数量；不同装备配置可以分别添加。");
-        var result = new GmMailInput(title, body, input.RecipientIds.Distinct().Order().ToArray(), items, input.Gold);
-        if (sending && (result.RecipientIds.Length == 0 || Utf8.GetByteCount(DisplayText(result)) > 511))
+        // A whole-server send and an explicit recipient list are mutually exclusive, so one payload never means both.
+        if (input.AllPlayers && input.RecipientIds.Length > 0) throw Invalid("全服玩家与指定收件角色不能同时选择。");
+        var result = new GmMailInput(title, body, input.RecipientIds.Distinct().Order().ToArray(), items, input.Gold, input.AllPlayers);
+        if (sending && (!result.AllPlayers && result.RecipientIds.Length == 0 || Utf8.GetByteCount(DisplayText(result)) > 511))
             throw Invalid("请选择收件人，实际显示内容最多 511 个 UTF-8 字节（含留空正文的默认文案）。");
         return result;
     }

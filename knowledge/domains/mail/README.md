@@ -52,7 +52,7 @@ evidence:
   - Document/Verification/H16-magic-box-no-room-20261001.md
   - eacd6d279731:Document/掉落重构与任务助手后续计划/mail.md
   - E:/Project/DNF/Backups/docs-retired-202612/workspace-document-root/Document/gm-mail-workflow-deployment-20261005.md
-updated: 2026-12-13
+updated: 2026-12-22
 ---
 
 # 邮箱系统总览
@@ -153,7 +153,7 @@ updated: 2026-12-13
 | **通用奖励与满包溢出投递** | `ItemDeliveryDomainService` → `ItemRewardMail.SendAsync` | 支持直接发信（`GrantByMailAsync`）或入包溢出转信（`GrantToInventoryAsync(..., mailOverflow: true)`）。按每封最多 **10 个物品附件**自动分批，金币随首封附带；通过 `SendPreparedAsync` 移交已创建的真实 `ItemRecord`。典型场景包括任务结算满包兜底、魔盒 N=2 预检通过后放不下的奖品与幸运加倍份数（不过期系统邮件）。 |
 | **任务助手每日人偶** | `QuestHelperPuppetDomainService` → `ItemDeliveryDomainService` / `RevokeSystemDeliveryAsync` | 4 种人偶合并为一封系统邮件，携带 `delivery_key = quest-helper:<periodStartUnixSeconds>` 并绑定至下一北京时间 `06:00`；跨日整理时调用 `RevokeSystemDeliveryAsync` 校验 `sender_character_id == 0` 与 `delivery_key` 匹配后原子软删上一期旧信。 |
 | **商城赠礼邮件** | `CeraShopDomainService` → `MailboxDomainService.SendCeraShopGiftAsync` | 禁止自赠；按 `CeraShopGiftMailPolicy.AttachmentsPerMail` 分批以赠礼角色名义发信，直接移交购买生成的 `ItemRecord`，由外层购买事务统一回滚控制（`rollbackByCaller: true`）。 |
-| **GM 官方邮件与玩家自助门户** | `GmOfficialMailDomainService` / `OfficialMailDelivery` / `PlayerPortalMailDomainService` | 统一复用 `GmMailRuleService` 与 `OfficialMailDelivery`：系统来源、提交起 30 天有效、每人最多 10 个展开物品附件 + 1 份金币、正文总长上限 511 UTF-8 字节（超限拒绝不截断）。支持永久普通装备的封装/强化/增幅/锻造/开孔与固定品级种子（0→`999999993` .. 4→`999999998`）；通过 UUID 请求号与载荷哈希保证幂等防重发，自助门户额外叠加总开关、角色归属与每日限额校验。所有邮件单物品附件数量受 **1000** 硬上限与 PVF 堆叠上限双重约束；GM 玩家后台页可在单物品规则中为具体物品调低单次上限（不能高于 1000），玩家页按该上限和堆叠上限限制输入。自助门户按商城目录识别商城道具与时装礼包，由独立的“商城道具 / 时装礼包”开关控制是否允许玩家自助领取；关闭时这些物品不进入物品检索、详情或发送路径。物品检索按显示名称合并同名的多个模板，单物品规则也按名称展示并一次设置全部同名变体。 |
+| **GM 官方邮件与玩家自助门户** | `GmOfficialMailDomainService` / `OfficialMailDelivery` / `PlayerPortalMailDomainService` | 统一复用 `GmMailRuleService` 与 `OfficialMailDelivery`：系统来源、提交起 30 天有效、每人最多 10 个展开物品附件 + 1 份金币、正文总长上限 511 UTF-8 字节（超限拒绝不截断）。GM 指定收件人单批最多 100 个角色，或改用「全服玩家」开关（`GmMailInput.AllPlayers`，不展开成角色列表）：规则服务判定两者互斥，领域服务在发送事务内按角色 ID 每批 200 个顺序展开，收据只记人数（`AllPlayersCount`）。支持永久普通装备的封装/强化/增幅/锻造/开孔与固定品级种子（0→`999999993` .. 4→`999999998`）；通过 UUID 请求号与载荷哈希保证幂等防重发，自助门户额外叠加总开关、角色归属与每日限额校验。所有邮件单物品附件数量受 **1000** 硬上限与 PVF 堆叠上限双重约束；GM 玩家后台页可在单物品规则中为具体物品调低单次上限（不能高于 1000），玩家页按该上限和堆叠上限限制输入。自助门户按商城目录识别商城道具与时装礼包，由独立的“商城道具 / 时装礼包”开关控制是否允许玩家自助领取；关闭时这些物品不进入物品检索、详情或发送路径。物品检索按显示名称合并同名的多个模板，单物品规则也按名称展示并一次设置全部同名变体。 |
 
 ---
 
@@ -250,7 +250,7 @@ updated: 2026-12-13
 - **线协议未闭环字段与实机验收边界**：
   - `NOTI-0x0063` 的 `u16` 字段已实机确认可驱动双向在线提示与重复提示，但未做改值差分证明其语义是累计数、新增数还是未读数。
   - `0x005E` / `0x013B` 末尾 `u32`（当前严格要求 `0`）、`NOTI-0x0061` 若干未知尾字节与长度块保持零基线。
-  - 时装/宠物复杂附件、非 ASCII 收件人姓名、GM 官方邮件全量前端/客户端矩阵（`MAIL-01`..`MAIL-14`）及过期/满包 GUI 表现仍以自动化或部分实机为证，尚未整体标为 `ClientVerified`。
+  - 时装/宠物复杂附件、非 ASCII 收件人姓名、GM 官方邮件全量前端/客户端矩阵（`MAIL-01`..`MAIL-16`）及过期/满包 GUI 表现仍以自动化或部分实机为证，尚未整体标为 `ClientVerified`。
 
 ---
 

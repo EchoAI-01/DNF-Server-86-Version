@@ -30,6 +30,7 @@ internal static class GmOfficialMailEndpoints
             async () => Results.Ok(await mail.ItemDetailsAsync(Secret(context), itemId, context.RequestAborted))))
             .WithMetadata(Permission, new OutsideGameplay("只读 SQLite 的查询：身份识别与物品目录"));
         Map("GET", "/operations/{id}", HttpRouteOperation.MailOperation, (HttpContext c, string id) => Query(c, GmMailQuery.Operation, Id(id)));
+        Map("GET", "/operations/last", HttpRouteOperation.MailLastOperation, (HttpContext c) => Query(c, GmMailQuery.LastOperation));
         Map("POST", "/preview", HttpRouteOperation.MailPreview, async (HttpContext c) => new QueryGmMailCommand(Secret(c), GmMailQuery.Preview, new(), Input: Input(await Read(c))));
         Edit("/draft", "PUT", GmMailEdit.Draft, HttpRouteOperation.MailSaveDraft);
         Edit("/templates", "POST", GmMailEdit.CreateTemplate, HttpRouteOperation.MailCreateTemplate);
@@ -63,7 +64,7 @@ internal static class GmOfficialMailEndpoints
     private static IResult Error(int status, string message, string? outcome = null) => Results.Json(new { message, outcome }, statusCode: status);
     private static string Secret(HttpContext context) => context.Request.Cookies[GmAccessBoundary.SessionCookie]!;
     private static Guid Id(string id) => Guid.TryParse(id, out var value) && value != Guid.Empty ? value : throw new GmMailException(GmMailRefusal.Invalid, "编号无效。");
-    private static GmMailInput Input(GmMailEditorRequest input) => new(input.Title, input.Body, input.RecipientIds, input.Items, input.Gold);
+    private static GmMailInput Input(GmMailEditorRequest input) => new(input.Title, input.Body, input.RecipientIds, input.Items, input.Gold, input.AllPlayers);
     private static async Task<GmMailEditorRequest> Read(HttpContext context)
     {
         if (!context.Request.HasJsonContentType() || context.Request.ContentLength is > 32768) throw new GmMailException(GmMailRefusal.Invalid, "邮件请求超过 32 KiB 或不是 JSON。");

@@ -7,7 +7,8 @@ const mocked = vi.mocked(api);
 const identity = { id: 1, loginName: '邮件管理员', permissions: ['SendMail'], expiresAt: '2030-01-01T00:00:00Z' };
 const empty = { title: '', body: '', recipientIds: [] as number[], items: [] as unknown[], gold: 0 };
 const recipient = { characterId: 1, name: '角色甲', nameDecodeStatus: 'valid', nameBytesHex: null, level: 86, job: 1, growType: 2 };
-const receipt = (requestId: string, input = { ...empty, body: '测试正文', recipientIds: [1] }) => ({ requestId, administratorId: 1, administratorName: '邮件管理员',
+type ReceiptInput = { title?: string; body?: string; recipientIds?: number[]; items?: unknown[]; gold?: number; allPlayers?: boolean };
+const receipt = (requestId: string, input: ReceiptInput = { ...empty, body: '测试正文', recipientIds: [1] }) => ({ requestId, administratorId: 1, administratorName: '邮件管理员',
   committedAt: '2026-10-02T00:00:00Z', expiresAt: '2026-11-01T00:00:00Z', input, recipients: [{ character: recipient, accountId: 1, mailId: 37, equipmentUids: [] }] });
 const key = 'dfo.gm.mail.pending.1';
 const open = (path = '/grants') => renderApp(path);
@@ -368,4 +369,90 @@ it('邮件预览连续触发同一物品错误时仅保留一条通知且可关�
   expect(screen.getByText(sameError)).toBeTruthy();
   expect(screen.getByText(otherItemError)).toBeTruthy();
   expect(screen.getByText(otherReasonError)).toBeTruthy();
+});
+
+it('全服玩家替换角色列表，预览与发送都按全服范围提交', async () => {
+  const original = mocked.getMockImplementation()!;
+  mocked.mockImplementation(async (path, payload) => {
+    if (path === 'mail/preview') return { input: payload, displayText: (payload as { body: string }).body, utf8Bytes: 12, recipients: [], items: [], totalGold: 4600, totalItems: 0, allPlayersCount: 46 };
+    if (path === 'mail/send') return { receipt: receipt((payload as { requestId: string }).requestId, payload as typeof empty), replayed: false, reminder: 'attempted' };
+    return original(path, payload);
+  });
+  open(); await compose(); fireEvent.change(screen.getByLabelText('邮件正文'), { target: { value: '全服正文' } }); await recipients();
+  expect((screen.getByRole('button', { name: '预览并核对' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: '全服玩家' }));
+  expect(screen.queryByLabelText('收件角色搜索')).toBeNull();
+  expect(screen.getByText(/全服每一个未删除的角色各收一封/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '预览并核对' }));
+  await screen.findByRole('button', { name: /确认整批发送/ });
+  expect(mocked).toHaveBeenCalledWith('mail/preview', expect.objectContaining({ allPlayers: true, recipientIds: [] }));
+  expect(screen.getByText(/全服玩家 ·/)).toBeTruthy();
+  await confirmSend(); await screen.findByText('整批邮件已提交。');
+  expect(mocked).toHaveBeenCalledWith('mail/send', expect.objectContaining({ allPlayers: true, recipientIds: [] }));
+});
+it('记录与回执把全服发送显示为人数，不列角色', async () => {
+  const stored = { ...receipt('8f2f1a4c-1c0b-4a1d-9b1f-000000000001', { ...empty, body: '全服正文', recipientIds: [] as number[], allPlayers: true }), recipients: [], allPlayersCount: 46 };
+  const original = mocked.getMockImplementation()!;
+  mocked.mockImplementation(async (path, payload) => path.startsWith('mail/operations?') ? { items: [stored], total: 1, page: 1, pageSize: 20 } : original(path, payload));
+  open(); await screen.findByRole('tab', { name: /邮件记录/ });
+  expect(screen.getByText('全服')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: '回执' }));
+  const drawer = await screen.findByRole('dialog', { name: '邮件发送回执' });
+  expect(within(drawer).getByText(/全服发送 · 共 46 个角色/)).toBeTruthy();
+  expect(within(drawer).queryByLabelText('收件角色')).toBeNull();
+});
+it('再发一封用服务端已存收据填入内容和收件人', async () => {
+  const id = '8f2f1a4c-1c0b-4a1d-9b1f-000000000002';
+  const stored = { ...receipt(id, { ...empty, body: '上次正文', recipientIds: [1, 21] }), recipients: [
+    { character: recipient, accountId: 1, mailId: 37, equipmentUids: [] }, { character: { ...recipient, characterId: 21, name: '角色乙' }, accountId: 2, mailId: 38, equipmentUids: [] }] };
+  const original = mocked.getMockImplementation()!;
+  mocked.mockImplementation(async (path, payload) => {
+    if (path.startsWith('mail/operations?')) return { items: [stored], total: 1, page: 1, pageSize: 20 };
+    if (path === `mail/operations/${id}`) return stored;
+    return original(path, payload);
+  });
+  open(); fireEvent.click(await screen.findByRole('button', { name: '再发一封' }));
+  expect((await screen.findByLabelText('邮件正文') as HTMLTextAreaElement).value).toBe('上次正文');
+  await recipients();
+  expect(within(screen.getByRole('button', { name: '取消角色 1' }).closest('.tray') as HTMLElement).getByText('角色甲')).toBeTruthy();
+  expect(within(screen.getByRole('button', { name: '取消角色 21' }).closest('.tray') as HTMLElement).getByText('角色乙')).toBeTruthy();
+  expect(mocked).toHaveBeenCalledWith(`mail/operations/${id}`);
+});
+it('再发一封沿用全服范围，而不是把全服展开成角色列表', async () => {
+  const id = '8f2f1a4c-1c0b-4a1d-9b1f-000000000003';
+  const stored = { ...receipt(id, { ...empty, body: '全服正文', recipientIds: [] as number[], allPlayers: true }), recipients: [], allPlayersCount: 46 };
+  const original = mocked.getMockImplementation()!;
+  mocked.mockImplementation(async (path, payload) => {
+    if (path.startsWith('mail/operations?')) return { items: [stored], total: 1, page: 1, pageSize: 20 };
+    if (path === `mail/operations/${id}`) return stored;
+    return original(path, payload);
+  });
+  open(); fireEvent.click(await screen.findByRole('button', { name: '再发一封' }));
+  await screen.findByLabelText('邮件正文');
+  fireEvent.click(screen.getByRole('button', { name: '下一步：选收件人' }));
+  expect((await screen.findByRole('checkbox', { name: '全服玩家' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText(/全服每一个未删除的角色各收一封/)).toBeTruthy();
+  expect(screen.queryByLabelText('收件角色搜索')).toBeNull();
+});
+it('沿用上次收件人读取最近一次成功发送的范围', async () => {
+  const last = receipt('8f2f1a4c-1c0b-4a1d-9b1f-000000000004', { ...empty, body: '不限', recipientIds: [1] });
+  const original = mocked.getMockImplementation()!;
+  mocked.mockImplementation(async (path, payload) => path === 'mail/operations/last' ? last : original(path, payload));
+  open(); await compose(); await recipients();
+  fireEvent.click(screen.getByRole('button', { name: '沿用上次收件人' }));
+  await screen.findByText('已沿用上次的 1 个收件角色。');
+  expect(screen.getByRole('button', { name: '取消角色 1' })).toBeTruthy();
+  expect(mocked).toHaveBeenCalledWith('mail/operations/last');
+});
+it('还没有成功发送记录时沿用收件人只提示，不改当前选择', async () => {
+  const original = mocked.getMockImplementation()!;
+  mocked.mockImplementation(async (path, payload) => {
+    if (path === 'mail/operations/last') throw new ApiError(404, '还没有成功发送的邮件，没有可沿用的收件人。');
+    return original(path, payload);
+  });
+  open(); await compose(); await recipients();
+  fireEvent.click(screen.getByRole('button', { name: '沿用上次收件人' }));
+  await screen.findByText('还没有成功发送的邮件，没有可沿用的收件人。');
+  expect(screen.queryByRole('button', { name: '取消角色 1' })).toBeNull();
+  expect(screen.getByLabelText('收件角色搜索')).toBeTruthy();
 });

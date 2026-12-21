@@ -19,6 +19,8 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
     TimeProvider clock) : IGmOfficialMailDomainService
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    /// <summary>How many characters one whole-server page holds; the page, not the server, bounds the send's memory.</summary>
+    private const int AllPlayersPageSize = 200;
     private static GmMailInput Empty => new("", "", [], [], 0);
     public async ValueTask<ItemCatalogPage> SearchItemsAsync(string secret, ItemCatalogFilter filter, CancellationToken token)
     {
@@ -44,6 +46,8 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
             case GmMailQuery.Operations: return new(await persistence.OperationsAsync(actor.Id, filter.Page, filter.PageSize, token));
             case GmMailQuery.Operation:
                 return new((await persistence.OperationAsync(actor.Id, RequireId(id), token))?.Receipt ?? throw Error(GmMailRefusal.NotFound, "未找到已提交的发送记录；请保留原编号查询或重试。"));
+            case GmMailQuery.LastOperation:
+                return new((await persistence.LastOperationAsync(actor.Id, token))?.Receipt ?? throw Error(GmMailRefusal.NotFound, "还没有成功发送的邮件，没有可沿用的收件人。"));
             case GmMailQuery.Prepare:
                 var normalized = rules.Normalize(input!, true); var key = RequireId(id);
                 var old = await persistence.OperationAsync(actor.Id, key, token);
@@ -52,15 +56,19 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
                     Match(old, normalized);
                     return new(new GmMailPreparation(key, normalized, old.Receipt.Recipients.Select(x => new AccountId(x.AccountId)).Distinct().ToArray()));
                 }
-                var targets = await TargetsAsync(normalized, token);
+                // A whole-server send expands page by page while delivering, so preparing it never lists every account.
+                IReadOnlyList<GmMailRecipientRecord> targets = normalized.AllPlayers ? [] : await TargetsAsync(normalized, token);
                 return new(new GmMailPreparation(key, normalized, targets.Select(x => new AccountId(x.AccountId)).Distinct().ToArray()));
             case GmMailQuery.Preview:
                 var content = rules.Normalize(input!, true);
-                var recipients = await TargetsAsync(content, token);
+                IReadOnlyList<GmMailRecipientRecord> picked = content.AllPlayers ? [] : await TargetsAsync(content, token);
+                // The whole-server audience is counted, never enumerated: the preview must not scale with the server.
+                var audience = content.AllPlayers ? await persistence.RecipientCountAsync(token) : picked.Count;
+                if (content.AllPlayers && audience == 0) throw Error(GmMailRefusal.Invalid, "全服没有可接收邮件的角色。");
                 var grants = await rules.PrepareItemsAsync(content, clock.GetUtcNow(), token);
                 var text = rules.DisplayText(content);
-                return new(new GmMailPreview(content, text, Utf8.GetByteCount(text), recipients.Select(Recipient).ToArray(), grants.Select(x => x.Preview).ToArray(),
-                    (long)content.Gold * recipients.Count, content.Items.Sum(x => (long)x.Count) * recipients.Count));
+                return new(new GmMailPreview(content, text, Utf8.GetByteCount(text), picked.Select(Recipient).ToArray(), grants.Select(x => x.Preview).ToArray(),
+                    content.Gold * audience, content.Items.Sum(x => (long)x.Count) * audience, content.AllPlayers ? (int)audience : null));
             default: throw Error(GmMailRefusal.Invalid, "不支持的邮件查询。");
         }
     }
@@ -70,7 +78,7 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
         var actor = await AuthorizeAsync(secret, token);
         var expectedRevision = request.ExpectedRevision ?? throw Error(GmMailRefusal.Invalid, "保存或删除必须提供版本号。");
         if (expectedRevision < 0) throw Error(GmMailRefusal.Invalid, "版本号无效。");
-        var input = rules.Normalize(new(request.Title, request.Body, request.RecipientIds, request.Items, request.Gold), false);
+        var input = rules.Normalize(new(request.Title, request.Body, request.RecipientIds, request.Items, request.Gold, request.AllPlayers), false);
         GmMailDocument result;
         if (kind == GmMailEdit.Draft)
         {
@@ -94,7 +102,7 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
                 if (name is not { Length: >= 1 and <= 64 }) throw Error(GmMailRefusal.Invalid, "模板名称须为 1..64 个字符。");
                 if (templates.Any(x => x.Name == name && x.Id != id) || kind == GmMailEdit.CreateTemplate && templates.Count >= 20)
                     throw Error(GmMailRefusal.Conflict, "模板名称重复或已达到 20 份上限。");
-                result = new(kind == GmMailEdit.CreateTemplate ? Guid.NewGuid() : id, name, checked((old?.Revision ?? 0) + 1), input with { RecipientIds = [] });
+                result = new(kind == GmMailEdit.CreateTemplate ? Guid.NewGuid() : id, name, checked((old?.Revision ?? 0) + 1), input with { RecipientIds = [], AllPlayers = false });
                 await persistence.SaveTemplateAsync(actor.Id, result, token);
             }
         }
@@ -109,22 +117,24 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
         var input = rules.Normalize(preparation.Input, true); var id = RequireId(preparation.RequestId);
         var old = await persistence.OperationAsync(actor.Id, id, token);
         if (old is not null) { Match(old, input); return new(old.Receipt, true); }
-        var targets = await TargetsAsync(input, token);
-        if (!targets.Select(x => new AccountId(x.AccountId)).Distinct().OrderBy(x => x.Value).SequenceEqual(preparation.Accounts.Distinct().OrderBy(x => x.Value)))
+        // A whole-server send addresses whoever exists when it commits, so it has no prepared account set to re-check.
+        IReadOnlyList<GmMailRecipientRecord>? targets = input.AllPlayers ? null : await TargetsAsync(input, token);
+        if (targets is not null && !targets.Select(x => new AccountId(x.AccountId)).Distinct().OrderBy(x => x.Value).SequenceEqual(preparation.Accounts.Distinct().OrderBy(x => x.Value)))
             throw Error(GmMailRefusal.Changed, "收件人的账号归属已改变，请重新预览。");
         var at = clock.GetUtcNow(); var expires = at + OfficialMailDelivery.Lifetime;
         var grants = await rules.PrepareItemsAsync(input, at, token);
         var sent = new List<GmMailSentRecipient>();
-        foreach (var target in targets)
-        {
-            var delivered = await delivery.DeliverAsync(new AccountId(target.AccountId), new CharacterId(target.CharacterId),
-                input.Title, input.Body, grants, input.Gold, expires, token);
-            sent.Add(new(Recipient(target), target.AccountId, delivered.MailId, delivered.EquipmentUids));
-        }
-        var receipt = new GmMailReceipt(id, actor.Id, actor.LoginName, at, expires, input, sent, grants.Select(item => item.Preview).ToArray());
+        var allPlayers = input.AllPlayers ? await DeliverAllPlayersAsync(input, grants, expires, token) : (int?)null;
+        if (targets is not null)
+            foreach (var target in targets)
+            {
+                var delivered = await DeliverAsync(input, target, grants, expires, token);
+                sent.Add(new(Recipient(target), target.AccountId, delivered.MailId, delivered.EquipmentUids));
+            }
+        var receipt = new GmMailReceipt(id, actor.Id, actor.LoginName, at, expires, input, sent, grants.Select(item => item.Preview).ToArray(), allPlayers);
         await persistence.SaveOperationAsync(actor.Id, new(rules.PayloadHash(input), receipt), token);
-        await audit.AppendAsync(new(Guid.NewGuid().ToString("N"), at, "SendOfficialMail", actor.Id, actor.LoginName,
-            id.ToString("N"), "Succeeded", $"已向 {sent.Count.ToString(CultureInfo.InvariantCulture)} 个角色发送"), token);
+        await audit.AppendAsync(new(Guid.NewGuid().ToString("N"), at, "SendOfficialMail", actor.Id, actor.LoginName, id.ToString("N"), "Succeeded",
+            allPlayers is { } whole ? $"全服发送：已向 {whole.ToString(CultureInfo.InvariantCulture)} 个角色发送" : $"已向 {sent.Count.ToString(CultureInfo.InvariantCulture)} 个角色发送"), token);
         return new(receipt, false);
     }
     public async ValueTask<bool> RecordFailureAsync(string secret, Guid requestId, string outcome, string reason, CancellationToken token)
@@ -141,6 +151,23 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
         if (!actor.Permissions.HasFlag(GmPermission.SendMail)) throw Error(GmMailRefusal.Forbidden, "没有发送官方邮件的权限。");
         return actor;
     }
+    /// <summary>Pages the whole server inside the command transaction: the batch stays all-or-nothing while memory stays bounded.</summary>
+    private async ValueTask<int> DeliverAllPlayersAsync(GmMailInput input, IReadOnlyList<GmMailPreparedItem> grants, DateTimeOffset expires, CancellationToken token)
+    {
+        int delivered = 0; var after = 0;
+        while (true)
+        {
+            var page = await persistence.AllRecipientsAsync(after, AllPlayersPageSize, token);
+            // Only the first page can be empty, and a send that reached nobody must not read as delivered.
+            if (page.Count == 0) throw Error(GmMailRefusal.Invalid, "全服没有可接收邮件的角色。");
+            foreach (var target in page) { await DeliverAsync(input, target, grants, expires, token); delivered++; }
+            if (page.Count < AllPlayersPageSize) return delivered;
+            after = page[^1].CharacterId;
+        }
+    }
+    private ValueTask<OfficialMailDelivered> DeliverAsync(GmMailInput input, GmMailRecipientRecord target,
+        IReadOnlyList<GmMailPreparedItem> grants, DateTimeOffset expires, CancellationToken token) =>
+        delivery.DeliverAsync(new AccountId(target.AccountId), new CharacterId(target.CharacterId), input.Title, input.Body, grants, input.Gold, expires, token);
     private async ValueTask<IReadOnlyList<GmMailRecipientRecord>> TargetsAsync(GmMailInput input, CancellationToken token)
     {
         var result = new List<GmMailRecipientRecord>();

@@ -9,7 +9,7 @@ public enum HttpRouteOperation
     Register, Login, GmLogin, Logout, Audit,
     Overview, Accounts, Characters, Account, Character,
     CeraAccounts, CeraOperations, CeraOperation, CeraPreview, CeraGrant,
-    MailDraft, MailTemplates, MailRecipients, MailOperations, MailOperation, MailPreview,
+    MailDraft, MailTemplates, MailRecipients, MailOperations, MailOperation, MailLastOperation, MailPreview,
     MailSaveDraft, MailCreateTemplate, MailUpdateTemplate, MailDeleteTemplate, MailSend,
     Initialization, InitializationAccount, InitializationCharacter, InitializationItems, InitializationItem,
     DailyRefill, DailyRefillChange, DailyRefillItems, DailyRefillItem,

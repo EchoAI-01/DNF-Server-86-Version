@@ -103,13 +103,13 @@ public sealed class GmGameplayRouteTests(ITestOutputHelper output)
         Assert.Equal(Exempt, routes.Where(route => route.Exempt is not null).Select(route => route.Route).Order(StringComparer.Ordinal));
         var commands = routes.Where(route => route.Command is not null).Select(route => route.Command!).ToArray();
         Assert.Equal(commands.Length, commands.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(55, commands.Count(command => command.StartsWith("gm:", StringComparison.Ordinal)));
+        Assert.Equal(56, commands.Count(command => command.StartsWith("gm:", StringComparison.Ordinal)));
         Assert.Equal(
             ["http:POST /api/gate/v1/login", "http:POST /api/gate/v1/register"],
             commands.Where(command => command.StartsWith("http:", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         var gameplay = endpoints.Where(endpoint => endpoint.Metadata.GetMetadata<OutsideGameplay>() is null
             && (endpoint.Metadata.GetMetadata<EnqueuesItself>() is not null || endpoint.Metadata.GetMetadata<GameplayCmdRoute>() is not null)).ToArray();
-        Assert.Equal(53, gameplay.Count(endpoint => endpoint.Metadata.GetMetadata<HttpGameplayOperation>() is not null));
+        Assert.Equal(54, gameplay.Count(endpoint => endpoint.Metadata.GetMetadata<HttpGameplayOperation>() is not null));
         Assert.Equal(4, gameplay.Count(endpoint => endpoint.Metadata.GetMetadata<EnqueuesItself>() is not null));
         Assert.Equal(Enum.GetValues<HttpRouteOperation>().Order(), gameplay.Select(endpoint =>
             endpoint.Metadata.GetMetadata<HttpGameplayOperation>()?.Operation ?? endpoint.Metadata.GetMetadata<EnqueuesItself>()!.Operation).Order());

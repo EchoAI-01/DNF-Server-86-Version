@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Drawer, Popconfirm, Table, Typography } from 'antd';
-import { CheckCircleFilled, EditOutlined, ExclamationCircleFilled, FileTextOutlined, PlusOutlined, WalletOutlined } from '@ant-design/icons';
-import { api } from './api';
+import { CheckCircleFilled, EditOutlined, ExclamationCircleFilled, FileTextOutlined, GlobalOutlined, PlusOutlined, WalletOutlined } from '@ant-design/icons';
+import { api, ApiError } from './api';
 import { useNav } from './AdminApp';
 import { currencyNames, type CeraHistory, type CeraReceipt } from './cera';
 import { balanceOf } from './CeraComposer';
@@ -18,7 +18,7 @@ import { useGmRead } from './useGmRead';
 import { Banner, KV, PageHead, Pill } from './ui';
 
 type Receipt = { kind: 'mail'; value: MailReceipt } | { kind: 'cera'; value: CeraReceipt };
-const hasContent = (input: MailInput) => !!(input.title || input.body || input.gold || input.items.length || input.recipientIds.length);
+const hasContent = (input: MailInput) => !!(input.title || input.body || input.gold || input.items.length || input.recipientIds.length || input.allPlayers);
 
 /** Item chips for history rows and templates; names come from the shared catalog cache. */
 function Bits({ input, onExpired, onDenied }: { input: Pick<MailInput, 'gold' | 'items'>; onExpired: () => void; onDenied: () => void }) {
@@ -42,7 +42,7 @@ export function GrantsView({ initialTab, onExpired, onDeniedMail, onDeniedCera }
   const draft = useGmRead<MailDocument>(canMail ? 'mail/draft' : null, onExpired, onDeniedMail);
   const [receipt, setReceipt] = useState<Receipt>();
   const [editing, setEditing] = useState<{ document?: MailDocument } | null>(null);
-  const templateAction = useGmAction(mailAccess); const draftAction = useGmAction(mailAccess);
+  const templateAction = useGmAction(mailAccess); const draftAction = useGmAction(mailAccess); const resendAction = useGmAction(mailAccess);
   useEffect(() => { if (grants.committed) { mailHistory.refresh(); ceraHistory.refresh(); } }, [grants.committed]);
   async function resolveMail(how: 'query' | 'retry') {
     const snapshot = grants.mail; if (!snapshot) return;
@@ -57,6 +57,14 @@ export function GrantsView({ initialTab, onExpired, onDeniedMail, onDeniedCera }
     const { outcome, result } = await grants.grantCera(snapshot);
     if (outcome === 'committed' && result) setReceipt({ kind: 'cera', value: result.receipt });
     else if (outcome === 'rejected') nav.composeCera({ ...snapshot.input });
+  }
+  /** A resend reuses the stored receipt: its content and its recipient scope, never what this page happens to hold. */
+  function resend(value: MailReceipt) {
+    void resendAction.run(() => api<MailReceipt>(`mail/operations/${value.requestId}`), stored => nav.composeMail({
+      input: { ...structuredClone(stored.input) }, recipients: stored.recipients.map(x => x.character) }), failure => {
+      if (failure instanceof ApiError && failure.status === 404) { noti.error('这条发送记录已经找不到了，请刷新后再试。'); return true; }
+      return false;
+    });
   }
   function discardDraft() {
     if (!draft.data) return;
@@ -77,7 +85,7 @@ export function GrantsView({ initialTab, onExpired, onDeniedMail, onDeniedCera }
       actions={<><Button size="small" loading={pendingBusy('mail')} onClick={() => void resolveMail('query')}>查询原编号结果</Button>
         <Button size="small" disabled={pendingBusy('mail')} onClick={() => void resolveMail('retry')}>按原内容安全重试</Button></>}>
       保留原编号和内容，查询或安全重试不会重复发放。编号 <Typography.Text copyable={{ text: grants.mail.requestId }} className="mono small">{grants.mail.requestId.slice(0, 8)}</Typography.Text>
-      {' '}· {grants.mail.input.recipientIds.length} 个角色</Banner>}
+      {' '}· {grants.mail.input.allPlayers ? '全服玩家' : `${grants.mail.input.recipientIds.length} 个角色`}</Banner>}
     {grants.cera && <Banner kind="crit" icon={<ExclamationCircleFilled />} title={`点券发放结果未确认：${currencyNames[grants.cera.input.currency]} +${nf(grants.cera.input.amount)}`}
       actions={<><Button size="small" loading={pendingBusy('cera')} onClick={() => void resolveCera('query')}>查询原编号结果</Button>
         <Button size="small" disabled={pendingBusy('cera')} onClick={() => void resolveCera('retry')}>按原内容安全重试</Button></>}>
@@ -103,12 +111,14 @@ export function GrantsView({ initialTab, onExpired, onDeniedMail, onDeniedCera }
         columns={[
           { title: '提交时间', dataIndex: 'committedAt', width: 140, render: v => <span className="mono small">{bjTime(v)}</span> },
           { title: '标题', key: 't', render: (_, r) => <span className="strong">{r.input.title || '无标题'}</span> },
-          { title: '收件', key: 'r', align: 'end', width: 60, render: (_, r) => <span className="mono">{r.recipients.length}</span> },
+          { title: '收件', key: 'r', align: 'end', width: 80, render: (_, r) => r.input.allPlayers
+            ? <span title="全服玩家"><GlobalOutlined /> 全服 <span className="mono">{nf(r.allPlayersCount ?? 0)}</span></span>
+            : <span className="mono">{r.recipients.length}</span> },
           { title: '每人发放', key: 'c', render: (_, r) => <Bits input={r.input} {...mailAccess} /> },
           { title: '结果', key: 's', width: 90, render: () => <Pill kind="ok">已提交</Pill> },
           { title: '', key: 'op', align: 'end', width: 130, fixed: 'right', render: (_, r) => <span style={{ display: 'inline-flex', gap: 10 }}>
             <button className="linkbtn" onClick={() => setReceipt({ kind: 'mail', value: r })}>回执</button>
-            <button className="linkbtn" disabled={!!grants.mail} onClick={() => nav.composeMail({ input: { ...structuredClone(r.input), recipientIds: [] } })}>再发一封</button></span> },
+            <button className="linkbtn" disabled={!!grants.mail || resendAction.busy} onClick={() => resend(r)}>再发一封</button></span> },
         ]} />}
       {tab === 'cera' && canCera && <Table<CeraReceipt> className="ledger" size="small" rowKey="requestId" dataSource={ceraHistory.data?.items ?? []} loading={ceraHistory.busy} scroll={{ x: 800 }}
         locale={{ emptyText: '还没发过点券' }} pagination={{ current: ceraPage, pageSize: 20, total: ceraHistory.data?.total ?? 0, size: 'small', showSizeChanger: false, onChange: setCeraPage }}
@@ -152,10 +162,12 @@ function MailReceiptView({ value, onExpired, onDenied }: { value: MailReceipt; o
         {value.items.map((x, index) => <span key={index}>{x.name ?? `物品 ${x.itemId}`} <span className="id">{x.itemId}</span> × {x.count} · <span className="dim small">{preparedText(x)}</span></span>)}</div>
         : <Bits key="i" input={value.input} onExpired={onExpired} onDenied={onDenied} />],
       ['提交', <span className="mono" key="c">{bjTime(value.committedAt, true)}</span>], ['到期', <span className="mono" key="e">{bjTime(value.expiresAt)}</span>]]} />
-    <Table className="ledger" size="small" rowKey={x => x.character.characterId} pagination={false} dataSource={value.recipients} columns={[
+    {value.input.allPlayers
+      ? <Banner icon={<GlobalOutlined />} title={`全服发送 · 共 ${nf(value.allPlayersCount ?? 0)} 个角色`}>每个未删除的角色各收到一封；全服发送按人数记录，不逐个列出角色和邮件 ID。</Banner>
+      : <Table className="ledger" size="small" rowKey={x => x.character.characterId} pagination={false} dataSource={value.recipients} columns={[
       { title: '收件角色', key: 'c', render: (_, r) => <span>{r.character.name} <span className="id">{r.character.characterId}</span></span> },
       { title: '邮件 ID', dataIndex: 'mailId', render: v => <span className="mono">{v}</span> },
-      { title: '装备 UID', key: 'u', render: (_, r) => r.equipmentUids.length ? <span className="mono small">{r.equipmentUids.join('、')}</span> : <span className="faint">无装备附件</span> }]} />
+        { title: '装备 UID', key: 'u', render: (_, r) => r.equipmentUids.length ? <span className="mono small">{r.equipmentUids.join('、')}</span> : <span className="faint">无装备附件</span> }]} />}
   </div>;
 }
 function CeraReceiptView({ value }: { value: CeraReceipt }) {

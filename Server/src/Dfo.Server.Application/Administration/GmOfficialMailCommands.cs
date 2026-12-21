@@ -19,7 +19,7 @@ internal sealed class GmOfficialMailCommandHandler(IGmOfficialMailDomainService 
     {
         HttpOperationWork.DemandOrigin(context, GameplayCallSource.Gm);
         if (command.Kind is not (GmMailQuery.Draft or GmMailQuery.Templates or GmMailQuery.Recipients
-            or GmMailQuery.Operations or GmMailQuery.Operation or GmMailQuery.Preview))
+            or GmMailQuery.Operations or GmMailQuery.Operation or GmMailQuery.LastOperation or GmMailQuery.Preview))
             throw new InvalidOperationException("The mail query is not a route operation.");
         return HttpOperationWork.ReplyAsync(context, async () => (await HttpOperationWork.WriteAsync(units, context, "query-gm-mail",
             t => mail.QueryAsync(command.Secret, command.Kind, command.Filter, command.Id, command.Input, t), token).ConfigureAwait(false)).Value);
@@ -46,7 +46,7 @@ internal sealed class GmOfficialMailCommandHandler(IGmOfficialMailDomainService 
         try
         {
             var prepared = (GmMailPreparation)(await HttpOperationWork.WriteAsync(units, c, "query-gm-mail-prepare", t => mail.QueryAsync(command.Secret, GmMailQuery.Prepare,
-                new(), input.RequestId, new(input.Title, input.Body, input.RecipientIds, input.Items, input.Gold), t), ct, CommandFailureAuditRole.Preparation)).Value;
+                new(), input.RequestId, new(input.Title, input.Body, input.RecipientIds, input.Items, input.Gold, input.AllPlayers), t), ct, CommandFailureAuditRole.Preparation)).Value;
             executing = true;
             return new(await HttpOperationWork.WriteAsync(units, c, "send-gm-mail", t => mail.SendAsync(command.Secret, prepared, t),
                 ct, CommandFailureAuditRole.Execution));
