@@ -16,7 +16,7 @@ namespace Dfo.Server.Application.Administration;
 internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence, IGmAccessDomainService access,
     IGmMailRuleService rules, IItemCatalogDomainService catalog, OfficialMailDelivery delivery,
     ICharacterTable characters, IGmAuditDomainService audit, IDomainTransactionAccessor transactions,
-    TimeProvider clock) : IGmOfficialMailDomainService
+    IGmMailGrantSettingsDomainService grantSettings, TimeProvider clock) : IGmOfficialMailDomainService
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     /// <summary>How many characters one whole-server page holds; the page, not the server, bounds the send's memory.</summary>
@@ -65,7 +65,7 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
                 // The whole-server audience is counted, never enumerated: the preview must not scale with the server.
                 var audience = content.AllPlayers ? await persistence.RecipientCountAsync(token) : picked.Count;
                 if (content.AllPlayers && audience == 0) throw Error(GmMailRefusal.Invalid, "全服没有可接收邮件的角色。");
-                var grants = await rules.PrepareItemsAsync(content, clock.GetUtcNow(), token);
+                var grants = await rules.PrepareItemsAsync(content, clock.GetUtcNow(), await grantSettings.EffectiveAsync(token), token);
                 var text = rules.DisplayText(content);
                 return new(new GmMailPreview(content, text, Utf8.GetByteCount(text), picked.Select(Recipient).ToArray(), grants.Select(x => x.Preview).ToArray(),
                     content.Gold * audience, content.Items.Sum(x => (long)x.Count) * audience, content.AllPlayers ? (int)audience : null));
@@ -122,7 +122,8 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
         if (targets is not null && !targets.Select(x => new AccountId(x.AccountId)).Distinct().OrderBy(x => x.Value).SequenceEqual(preparation.Accounts.Distinct().OrderBy(x => x.Value)))
             throw Error(GmMailRefusal.Changed, "收件人的账号归属已改变，请重新预览。");
         var at = clock.GetUtcNow(); var expires = at + OfficialMailDelivery.Lifetime;
-        var grants = await rules.PrepareItemsAsync(input, at, token);
+        // The ceilings are read inside the sending transaction, so one send never mixes two revisions of them.
+        var grants = await rules.PrepareItemsAsync(input, at, await grantSettings.EffectiveAsync(token), token);
         var sent = new List<GmMailSentRecipient>();
         var allPlayers = input.AllPlayers ? await DeliverAllPlayersAsync(input, grants, expires, token) : (int?)null;
         if (targets is not null)

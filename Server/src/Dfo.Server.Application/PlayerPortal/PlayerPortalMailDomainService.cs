@@ -96,7 +96,8 @@ internal sealed class PlayerPortalMailDomainService(IPlayerPortalPersistence por
 
         var mallItems = await cashShop.ItemIdsAsync(token);
         IReadOnlyList<GmMailPreparedItem> grants;
-        try { grants = await mailRules.PrepareItemsAsync(input, now, token); }
+        // A player mail keeps the shared ceiling and its own per-item rules; a GM ceiling never widens it.
+        try { grants = await mailRules.PrepareItemsAsync(input, now, GmMailGrantSettings.Empty, token); }
         catch (GmMailException refusal) { throw new PlayerPortalException(PlayerPortalRefusal.Invalid, refusal.Message); }
         foreach (var grant in grants)
         {

@@ -31,7 +31,10 @@ public sealed class ItemCatalogHttpTests
         public GmMailInput Normalize(GmMailInput input,bool sending) => throw new InvalidOperationException("Mail must not be invoked.");
         public string DisplayText(GmMailInput input) => throw new InvalidOperationException("Mail must not be invoked.");
         public string PayloadHash(GmMailInput input) => throw new InvalidOperationException("Mail must not be invoked.");
-        public ValueTask<IReadOnlyList<GmMailPreparedItem>> PrepareItemsAsync(GmMailInput input,DateTimeOffset at,CancellationToken ct) =>
+        public GmMailGrantSettings NormalizeGrantSettings(GmMailGrantSettings settings) => throw new InvalidOperationException("Mail must not be invoked.");
+        public ValueTask<IReadOnlyList<GmMailGrantLimitReport>> DescribeGrantLimitsAsync(GmMailGrantSettings settings,CancellationToken ct) =>
+            throw new InvalidOperationException("Mail must not be invoked.");
+        public ValueTask<IReadOnlyList<GmMailPreparedItem>> PrepareItemsAsync(GmMailInput input,DateTimeOffset at,GmMailGrantSettings limits,CancellationToken ct) =>
             throw new InvalidOperationException("Catalog searches must not prepare mail.");
     }
 

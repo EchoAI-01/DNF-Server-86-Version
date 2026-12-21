@@ -37,10 +37,48 @@ public sealed record GmMailSendResult(GmMailReceipt Receipt, bool Replayed);
 public sealed record GmMailPreparation(Guid RequestId, GmMailInput Input, IReadOnlyList<AccountId> Accounts);
 public sealed record GmMailPreparedItem(GmMailItem Requested, GmMailItemPreview Preview, ItemSnapshot Snapshot);
 
+/// <summary>One operator-set ceiling: how many copies of one item a single grant may carry.</summary>
+public sealed record GmMailGrantLimit(int ItemId, int MaximumCount);
+
+/// <summary>
+/// The per-item single-grant ceilings of the GM official mail. An item without an entry keeps the default
+/// <see cref="GmMailLimits.MaximumSingleGrant"/>; a configured entry replaces that default. Either way one attachment
+/// is one pile, so the item's own stack limit still bounds what a grant may carry.
+/// </summary>
+public sealed record GmMailGrantSettings(IReadOnlyList<GmMailGrantLimit> Limits)
+{
+    public static GmMailGrantSettings Empty { get; } = new([]);
+
+    /// <summary>The configured ceiling of one item, or null when the item follows the default.</summary>
+    public int? ConfiguredMaximum(int itemId)
+    {
+        foreach (var limit in Limits) if (limit.ItemId == itemId) return limit.MaximumCount;
+        return null;
+    }
+}
+
+/// <summary>One configured ceiling as the rule service resolves it against the item's own constraints.</summary>
+public sealed record GmMailGrantLimitReport(int ItemId, int MaximumCount, int EffectiveMaximumCount, bool Equipment);
+
+/// <summary>The per-item ceilings as an administrator reads them; the revision is the one a save must quote.</summary>
+public sealed record GmMailGrantSettingsView(long Revision, IReadOnlyList<GmMailGrantLimitReport> Items,
+    DateTimeOffset? UpdatedAt, string? UpdatedBy);
+
+/// <summary>Replaces the whole per-item ceiling list: one document, one writer, one revision.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GmMailGrantSettingsChange(IReadOnlyList<GmMailGrantLimit> Limits, long ExpectedRevision);
+
+/// <summary>The one settings row as persistence keeps it; the JSON is validated when read.</summary>
+public sealed record GmMailGrantSettingsDocument(long Revision, string Input, DateTimeOffset UpdatedAt, string UpdatedBy);
+
 /// <summary>The hard ceiling shared by every mail-grant path; item stack limits may lower it.</summary>
 public static class GmMailLimits
 {
     public const int MaximumSingleGrant = 1000;
+    /// <summary>The largest ceiling an operator may configure; the item's stack limit may still lower a real grant.</summary>
+    public const int MaximumConfiguredGrant = 1_000_000;
+    /// <summary>How many per-item ceilings one document holds; the list is read, edited and stored whole.</summary>
+    public const int MaximumGrantLimits = 500;
 }
 public sealed record GmMailQueryResult(object Value);
 public enum GmMailQuery { Draft, Templates, Recipients, Preview, Prepare, Operations, Operation, LastOperation }

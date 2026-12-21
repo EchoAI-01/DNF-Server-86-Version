@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Drawer, Input, Popover, Segmented, Tooltip, type InputRef } from 'antd';
-import { AuditOutlined, BgColorsOutlined, CalendarOutlined, DashboardOutlined, ExclamationCircleOutlined, GiftOutlined, LogoutOutlined, MenuOutlined, SearchOutlined, SendOutlined, SettingOutlined, ShopOutlined, TeamOutlined, UserSwitchOutlined } from '@ant-design/icons';
+import { AuditOutlined, BgColorsOutlined, CalendarOutlined, DashboardOutlined, ExclamationCircleOutlined, GiftOutlined, LogoutOutlined, MenuOutlined, SearchOutlined, SendOutlined, SettingOutlined, ShopOutlined, SlidersOutlined, TeamOutlined, UserSwitchOutlined } from '@ant-design/icons';
 import { api, ApiError, type Identity, type Overview, type Permission, type ServerInfo } from './api';
 import { greeting } from './format';
 import { quietApi } from './quietApi';
@@ -15,6 +15,7 @@ import { OverviewView } from './OverviewView';
 import { PlayersView } from './PlayersView';
 import { GrantsView } from './GrantsView';
 import { MailComposer, type MailSeed } from './MailComposer';
+import { MailLimitsView } from './MailLimitsView';
 import { CeraComposer, type CeraSeed } from './CeraComposer';
 import { InitializationView } from './InitializationView';
 import { DailyRefillView } from './DailyRefillView';
@@ -33,6 +34,7 @@ const pages: Page[] = [
   { key: '/daily-refill', label: '每日补给', group: '游戏配置', icon: <GiftOutlined />, need: 'All' },
   { key: '/events', label: '活动管理', group: '游戏配置', icon: <CalendarOutlined />, need: 'All' },
   { key: '/auction', label: '拍卖行', group: '游戏配置', icon: <ShopOutlined />, need: 'All' },
+  { key: '/mail-limits', label: '邮件发放限额', group: '游戏配置', icon: <SlidersOutlined />, need: 'All' },
   { key: '/player-portal', label: '玩家后台', group: '游戏配置', icon: <UserSwitchOutlined />, need: 'All' },
   { key: '/operations', label: '操作记录', group: '审计', icon: <AuditOutlined />, need: 'ViewAudit' },
 ];
@@ -145,6 +147,7 @@ export function AdminApp({ player }: { player?: PlayerLoginOption } = {}) {
   else if (location.pathname === '/daily-refill') content = <DailyRefillView key={key} {...access} onDenied={configDenied} />;
   else if (location.pathname === '/events') content = <EventsView key={key} {...access} onDenied={configDenied} />;
   else if (location.pathname === '/auction') content = <AuctionAdminView key={key} {...access} onDenied={configDenied} />;
+  else if (location.pathname === '/mail-limits') content = <MailLimitsView key={key} {...access} onDenied={configDenied} />;
   else if (location.pathname === '/player-portal') content = <PlayerPortalAdminView key={key} {...access} onDenied={configDenied} />;
   else content = <AuditView key={key} {...access} onDenied={deny('ViewAudit')} />;
   const nav: Nav = {

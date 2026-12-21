@@ -30,6 +30,7 @@ function groupRecords(records: AuditRecord[]): Group[] {
   return [...groups.values()];
 }
 const linkOf = (action: string) => action.includes('Joust') || action === 'ChangeEvent' ? '/events' : action === 'ChangeDailyRefill' ? '/daily-refill'
+  : action === 'ChangeMailGrantLimits' ? '/mail-limits'
   : action === 'SaveInitialization' ? '/initialization' : action.includes('Auction') ? '/auction'
   : ['SendOfficialMail', 'GrantCera', 'EditMailTemplate', 'SaveMailDraft'].includes(action) ? '/grants' : '/operations';
 

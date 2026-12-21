@@ -38,7 +38,34 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
     }
     public string DisplayText(GmMailInput input) => input.Title.Length == 0 || input.Title == input.Body ? input.Body : input.Title + "\n" + input.Body;
     public string PayloadHash(GmMailInput input) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input)));
-    public async ValueTask<IReadOnlyList<GmMailPreparedItem>> PrepareItemsAsync(GmMailInput input, DateTimeOffset now, CancellationToken token)
+    public GmMailGrantSettings NormalizeGrantSettings(GmMailGrantSettings settings)
+    {
+        if (settings?.Limits is null) throw Invalid("单物品发放上限配置缺失。");
+        if (settings.Limits.Count > GmMailLimits.MaximumGrantLimits)
+            throw Invalid($"单物品发放上限最多配置 {GmMailLimits.MaximumGrantLimits} 条。");
+        if (settings.Limits.Any(limit => limit is null || limit.ItemId <= 0
+            || limit.MaximumCount is < 1 or > GmMailLimits.MaximumConfiguredGrant))
+            throw Invalid($"单物品发放上限的物品 ID 必须为正整数，上限须为 1..{GmMailLimits.MaximumConfiguredGrant}。");
+        var ordered = settings.Limits.OrderBy(limit => limit.ItemId).ToArray();
+        if (ordered.Select(limit => limit.ItemId).Distinct().Count() != ordered.Length)
+            throw Invalid("同一物品只能配置一条发放上限。");
+        return new(ordered);
+    }
+    public async ValueTask<IReadOnlyList<GmMailGrantLimitReport>> DescribeGrantLimitsAsync(GmMailGrantSettings settings, CancellationToken token)
+    {
+        var output = new List<GmMailGrantLimitReport>();
+        foreach (var limit in settings.Limits)
+        {
+            var placement = await placements.PlacementForAsync(limit.ItemId, token);
+            // Content that places no such item grants nothing at all, so its ceiling allows nothing either.
+            output.Add(placement is null ? new(limit.ItemId, limit.MaximumCount, 0, false)
+                : new(limit.ItemId, limit.MaximumCount, SingleGrantLimit(limit.ItemId, placement.StackLimit, settings),
+                    placement.WorldClass == ItemWorldClass.Equipment));
+        }
+        return output;
+    }
+    public async ValueTask<IReadOnlyList<GmMailPreparedItem>> PrepareItemsAsync(GmMailInput input, DateTimeOffset now,
+        GmMailGrantSettings limits, CancellationToken token)
     {
         if (input.Items.Length == 0) return [];
         // Achievement titles belong exclusively to title book unlock slots; granting real bag copies
@@ -73,8 +100,7 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
                 throw Invalid($"物品 {requested.ItemId} 不属于支持的永久普通装备或堆叠物。");
             // Equipment expands into one attachment per piece. Only a stack occupies a single slot for the whole count.
             var equipment = placement.WorldClass == ItemWorldClass.Equipment;
-            var stackLimit = !equipment && placement.StackLimit > 0 ? placement.StackLimit : GmMailLimits.MaximumSingleGrant;
-            var singleGrantLimit = Math.Min(GmMailLimits.MaximumSingleGrant, stackLimit);
+            var singleGrantLimit = SingleGrantLimit(requested.ItemId, placement.StackLimit, limits);
             if (requested.Count > singleGrantLimit)
                 throw Invalid($"物品 {requested.ItemId} 单次最多发放 {singleGrantLimit} 个。");
             expanded = checked(expanded + (equipment ? Math.Min(requested.Count, 11) : 1));
@@ -103,6 +129,14 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
         }
         return output;
     }
+    /// <summary>
+    /// One attachment is one pile, so an item's own stack limit always bounds a single grant; an item that declares
+    /// no stack limit takes the default ceiling. A configured ceiling replaces that default instead of adding to it,
+    /// which is what lets one item be capped far below, or allowed far above, the shared ceiling.
+    /// </summary>
+    private static int SingleGrantLimit(int itemId, int declaredStackLimit, GmMailGrantSettings limits) =>
+        Math.Min(limits.ConfiguredMaximum(itemId) ?? GmMailLimits.MaximumSingleGrant,
+            declaredStackLimit > 0 ? declaredStackLimit : GmMailLimits.MaximumSingleGrant);
     private static string Text(string value)
     {
         var text = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');

@@ -26,6 +26,8 @@ public static class GmAdministrationCommandRegistration
         services.AddInternalCommandHandler<QueryGmMailCommand, HttpRouteReply, GmOfficialMailCommandHandler>();
         services.AddInternalCommandHandler<EditGmMailCommand, HttpRouteReply, GmOfficialMailCommandHandler>();
         services.AddInternalCommandHandler<SendGmMailCommand, HttpRouteReply, GmOfficialMailCommandHandler>(failureAudit: CommandFailureAuditCapability.AuditedFailure);
+        services.AddInternalCommandHandler<QueryGmMailGrantLimitsCommand, HttpRouteReply, GmMailGrantSettingsCommandHandler>();
+        services.AddInternalCommandHandler<SaveGmMailGrantLimitsCommand, HttpRouteReply, GmMailGrantSettingsCommandHandler>();
 
         services.AddInternalCommandHandler<QueryGmInitializationCommand, HttpRouteReply, GmInitializationCommandHandler>();
         services.AddInternalCommandHandler<SaveGmAccountInitializationCommand, HttpRouteReply, GmInitializationCommandHandler>();

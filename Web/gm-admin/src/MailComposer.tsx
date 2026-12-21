@@ -129,7 +129,9 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
               {draft.data && (draft.data.revision > 0) && <Button size="small" type="text" disabled={locked} onClick={loadDraft}>载入草稿</Button>}</>}>
               <MailFields input={input} update={update} prefix="mail" locked={locked} />
             </Panel>
-            <Panel title="附件" count={`${items.ready ? used : '…'}/10 格`} flush tools={<Button size="small" icon={<PlusOutlined />} disabled={locked} onClick={() => setPicker(true)}>添加物品</Button>}>
+            <Panel title="附件" count={`${items.ready ? used : '…'}/10 格`} flush tools={<>
+              {nav.can('All') && <Button size="small" type="text" disabled={locked} onClick={() => nav.go('/mail-limits')}>单物品上限</Button>}
+              <Button size="small" icon={<PlusOutlined />} disabled={locked} onClick={() => setPicker(true)}>添加物品</Button></>}>
               <AttachmentRows items={input.items} details={items.details} failed={items.failed} onRetry={items.retry} locked={locked} onChange={rows => update({ items: rows })}
                 empty="背包空空如也，点右上角“添加物品”" />
             </Panel>

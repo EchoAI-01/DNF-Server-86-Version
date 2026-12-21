@@ -11,6 +11,19 @@ public sealed record QueryGmMailCommand(string Secret, GmMailQuery Kind, GmPlaye
 public sealed record EditGmMailCommand(string Secret, GmMailEdit Kind, Guid Id, GmMailEditorRequest Request) : HttpOperationCommand;
 public sealed record SendGmMailCommand(string Secret, GmMailEditorRequest Request) : HttpOperationCommand;
 
+/// <summary>Reads the per-item single-grant ceilings; saving them is a configuration write, not a mail operation.</summary>
+public sealed record QueryGmMailGrantLimitsCommand(string Secret) : HttpOperationCommand;
+public sealed record SaveGmMailGrantLimitsCommand(string Secret, GmMailGrantSettingsChange Change) : HttpOperationCommand;
+
+internal sealed class GmMailGrantSettingsCommandHandler(IGmMailGrantSettingsDomainService settings, ICommandWorkUnits units)
+    : ICommandHandler<QueryGmMailGrantLimitsCommand, HttpRouteReply>, ICommandHandler<SaveGmMailGrantLimitsCommand, HttpRouteReply>
+{
+    public ValueTask<HttpRouteReply> HandleAsync(CommandExecutionContext context, QueryGmMailGrantLimitsCommand command, CancellationToken token) =>
+        GmSettingsWork.Read(units, context, "query-gm-mail-grant-limits", t => settings.ReadAsync(command.Secret, t), token);
+    public ValueTask<HttpRouteReply> HandleAsync(CommandExecutionContext context, SaveGmMailGrantLimitsCommand command, CancellationToken token) =>
+        GmSettingsWork.Write(units, context, "save-gm-mail-grant-limits", t => settings.SaveAsync(command.Secret, command.Change, t), token);
+}
+
 internal sealed class GmOfficialMailCommandHandler(IGmOfficialMailDomainService mail, ICommandWorkUnits units, ICommandFailureAudit failureAudit)
     : ICommandHandler<QueryGmMailCommand, HttpRouteReply>, ICommandHandler<EditGmMailCommand, HttpRouteReply>,
       ICommandHandler<SendGmMailCommand, HttpRouteReply>

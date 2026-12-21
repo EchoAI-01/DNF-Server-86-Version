@@ -89,7 +89,7 @@ public sealed class GmMailEquipmentOptionsTests
         Assert.True(mailRules.Allows(TitleDef(26132, "(旧) 怪兽猎杀者")));
 
         var refusal = await Assert.ThrowsAsync<GmMailException>(async () =>
-            await mailRules.PrepareItemsAsync(Input(new GmMailItem(26698, 1)), DateTimeOffset.UtcNow, default));
+            await mailRules.PrepareItemsAsync(Input(new GmMailItem(26698, 1)), DateTimeOffset.UtcNow, GmMailGrantSettings.Empty, default));
         Assert.Equal(GmMailRefusal.Invalid, refusal.Reason);
         Assert.Contains("成就称号", refusal.Message, StringComparison.Ordinal);
     }
@@ -143,7 +143,7 @@ public sealed class GmMailEquipmentOptionsTests
         Assert.False(mailRules.Allows(CatalogDef(periodReward)));
         Assert.False(mailRules.Allows(CatalogDef(absoluteReward)));
 
-        var prepared = Assert.Single(await mailRules.PrepareItemsAsync(Input(new GmMailItem(10147358, 3)), now, default));
+        var prepared = Assert.Single(await mailRules.PrepareItemsAsync(Input(new GmMailItem(10147358, 3)), now, GmMailGrantSettings.Empty, default));
         Assert.Equal(10147358, prepared.Snapshot.ItemId);
         Assert.Equal(3, prepared.Snapshot.Count);
         Assert.Equal(nextReset, prepared.Snapshot.ExpireTime);
@@ -152,7 +152,7 @@ public sealed class GmMailEquipmentOptionsTests
         foreach (var rejectedId in new[] { 10147359, 10147360 })
         {
             var refusal = await Assert.ThrowsAsync<GmMailException>(async () =>
-                await mailRules.PrepareItemsAsync(Input(new GmMailItem(rejectedId, 1)), now, default));
+                await mailRules.PrepareItemsAsync(Input(new GmMailItem(rejectedId, 1)), now, GmMailGrantSettings.Empty, default));
             Assert.Equal(GmMailRefusal.Invalid, refusal.Reason);
         }
     }

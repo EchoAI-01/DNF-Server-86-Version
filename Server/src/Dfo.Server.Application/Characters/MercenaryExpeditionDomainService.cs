@@ -77,7 +77,7 @@ internal sealed class MercenaryExpeditionDomainService(ICharacterTable rosterTab
         IReadOnlyList<GmMailPreparedItem> grants;
         try
         {
-            grants = await mailRules.PrepareItemsAsync(input, now, ct).ConfigureAwait(false);
+            grants = await mailRules.PrepareItemsAsync(input, now, GmMailGrantSettings.Empty, ct).ConfigureAwait(false);
         }
         catch (GmMailException error) when (item is not null && error.Reason == GmMailRefusal.Invalid)
         {

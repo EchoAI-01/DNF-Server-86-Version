@@ -11,6 +11,7 @@ public enum HttpRouteOperation
     CeraAccounts, CeraOperations, CeraOperation, CeraPreview, CeraGrant,
     MailDraft, MailTemplates, MailRecipients, MailOperations, MailOperation, MailLastOperation, MailPreview,
     MailSaveDraft, MailCreateTemplate, MailUpdateTemplate, MailDeleteTemplate, MailSend,
+    MailGrantLimits, MailGrantLimitsChange,
     Initialization, InitializationAccount, InitializationCharacter, InitializationItems, InitializationItem,
     DailyRefill, DailyRefillChange, DailyRefillItems, DailyRefillItem,
     Events, WeeklyAttendance, JoustSettings, JoustRound, JoustChampion, JoustChange, EventsChange,

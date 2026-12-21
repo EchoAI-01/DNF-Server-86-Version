@@ -31,7 +31,8 @@ dotnet run --project Server/src/Dfo.Server.Host -c Release --no-build -- --GmWeb
 | `/gm/players` | 账号与角色：列表 + 右侧详情；输入纯数字按 ID 查，否则按姓名 / 登录名字面搜索；可勾选账号批量发点券 | QueryPlayers |
 | `/gm/grants` | 发放：邮件记录（每行可「再发一封」，连该条记录的收件人一起填入）、点券记录、邮件模板、草稿，以及待确认发放的「查询原编号 / 按原内容安全重试」 | SendMail 或 GrantCera |
 | `/gm/grants/mail`、`/gm/grants/cera` | 写邮件 / 发点券三步页面；写邮件右侧是仿游戏「查看邮件」窗口的预览，核对步骤以服务端预览为准 | SendMail / GrantCera |
-| `/gm/initialization`、`/gm/daily-refill`、`/gm/events` | 初始化配置、每日补给、活动管理 | 全部权限 |
+| `/gm/initialization`、`/gm/daily-refill`、`/gm/events`、`/gm/auction` | 初始化配置、每日补给、活动管理、拍卖行 | 全部权限 |
+| `/gm/mail-limits` | 邮件发放限额：按物品配置一封官方邮件最多发多少个（1..1000000），显示配置上限与生效上限；增删改都带读到的版本号整份提交，版本冲突或结果未确认时锁定写入，重新读取后才能继续 | 全部权限 |
 | `/gm/player-portal` | 玩家后台：总开关与两个子开关（切换即保存，限额取已保存的值）、六项限额（0 = 不限，点保存才提交）、在线会话与踢下线；版本冲突或结果未确认时锁定写入，重新读取后才能继续 | 全部权限 |
 | `/gm/operations` | 操作记录，按结果、操作类型和操作者（管理员 / 玩家自助）筛选；玩家记录的操作者显示登录名、"玩家"标记与账号 ID | ViewAudit |
 
