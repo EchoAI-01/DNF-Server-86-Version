@@ -31,7 +31,13 @@ public enum AuctionRestockItemCategory : byte
     Consumable,
 }
 
-/// <summary>One PVF template the auction house may stock, with its content facts only.</summary>
+/// <summary>
+/// One PVF template the auction house may stock, with its content facts only.
+/// </summary>
+/// <remarks>
+/// <paramref name="Facets"/> carries the same job/weapon/material/slot facets the client's
+/// category tree filters on, so the restock can spread its shelf along the axes a shopper browses.
+/// </remarks>
 public sealed record AuctionRestockItemTemplate(
     int ItemId,
     string Name,
@@ -52,7 +58,8 @@ public sealed record AuctionRestockItemTemplate(
     bool Timed,
     int CashPrice,
     MailItemAttachType AttachType,
-    int? TradeLimitMax);
+    int? TradeLimitMax,
+    AuctionItemCategory Facets = default);
 
 /// <summary>Content facts for the auction house's house-owned restock catalog.</summary>
 public interface IAuctionRestockItemSource

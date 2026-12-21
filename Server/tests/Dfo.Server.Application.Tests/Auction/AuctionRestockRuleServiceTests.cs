@@ -252,6 +252,57 @@ public sealed class AuctionRestockRuleServiceTests
         }
     }
 
+    [Fact]
+    public async Task Scarce_normal_rows_go_to_the_thinnest_slot_before_any_others()
+    {
+        // Two magic-sealed weapons fund a 14-row normal budget, while the archive offers thirty more
+        // weapon templates against three wrist templates. Filling in template order spent the whole
+        // budget on weapons and the auction house never had a bracelet to sell.
+        var templates = new List<AuctionRestockItemTemplate>();
+        for (var id = 1; id <= 2; id++)
+            templates.Add(Equip(id, 3, magic: true, category: Facets(AuctionEquipmentSlot.Weapon, AuctionJobGroup.Swordman)));
+        for (var id = 10; id < 40; id++)
+            templates.Add(Equip(id, 2, category: Facets(AuctionEquipmentSlot.Weapon, AuctionJobGroup.Swordman)));
+        for (var id = 100; id < 103; id++)
+            templates.Add(Equip(id, 2, family: AuctionItemFamily.Accessory, category: Facets(AuctionEquipmentSlot.Wrist)));
+
+        var plan = await Service(templates, []).PlanAsync(Midday, Config() with { Gold = GoldRule(0) }, false,
+            Empty(), Empty(), Empty(), default);
+
+        var equipment = plan.Listings.Where(x => x.Category == AuctionRestockItemCategory.Equipment).ToArray();
+        var stocked = equipment.Select(x => x.ItemId).Distinct().ToArray();
+        Assert.All(Enumerable.Range(100, 3), id => Assert.Contains(id, stocked));
+        Assert.DoesNotContain(stocked, id => id is >= 10 and < 40);
+        Assert.True(equipment.Length <= 2 * 8 + 2 * 8 * 9 / 10, $"the shelf holds {equipment.Length} rows");
+    }
+
+    [Fact]
+    public async Task Normal_rows_rotate_over_job_groups_instead_of_filling_one_bucket()
+    {
+        var templates = new List<AuctionRestockItemTemplate>
+        {
+            Equip(1, 3, magic: true, category: Facets(AuctionEquipmentSlot.Weapon, AuctionJobGroup.Swordman)),
+            Equip(2, 3, magic: true, category: Facets(AuctionEquipmentSlot.Weapon, AuctionJobGroup.Mage)),
+        };
+        for (var id = 10; id < 20; id++)
+            templates.Add(Equip(id, 2, category: Facets(AuctionEquipmentSlot.Weapon, AuctionJobGroup.Swordman)));
+        for (var id = 20; id < 30; id++)
+            templates.Add(Equip(id, 2, category: Facets(AuctionEquipmentSlot.Weapon, AuctionJobGroup.Mage)));
+
+        var plan = await Service(templates, []).PlanAsync(Midday, Config() with { Gold = GoldRule(0) }, false,
+            Empty(), Empty(), Empty(), default);
+
+        var normalWeapons = plan.Listings.Where(x => x.Category == AuctionRestockItemCategory.Equipment && x.ItemId >= 10)
+            .Select(x => x.ItemId).Distinct().ToArray();
+        Assert.Contains(normalWeapons, id => id is >= 10 and < 20);
+        Assert.Contains(normalWeapons, id => id is >= 20 and < 30);
+        Assert.True(normalWeapons.Length * 4 <= 2 * 8 * 9 / 10);
+    }
+
+    private static AuctionItemCategory Facets(AuctionEquipmentSlot slot, AuctionJobGroup jobs = AuctionJobGroup.None,
+        AuctionArmorMaterial material = AuctionArmorMaterial.None) =>
+        new(jobs, AuctionWeaponKind.None, material, slot);
+
     private static AuctionRestockRuleService Service(IReadOnlyList<AuctionRestockItemTemplate> templates,
         IReadOnlyList<AuctionConsignmentTier> tiers) =>
         new(new Source(templates), new Rules(tiers), new Transfers(),
@@ -290,9 +341,10 @@ public sealed class AuctionRestockRuleServiceTests
     private static Dictionary<int, int> Empty() => [];
 
     private static AuctionRestockItemTemplate Equip(int id, byte rarity, bool magic = false, bool timed = false,
-        int cash = 0, bool packagable = true, MailItemAttachType attach = MailItemAttachType.Sealing) =>
+        int cash = 0, bool packagable = true, MailItemAttachType attach = MailItemAttachType.Sealing,
+        AuctionItemFamily family = AuctionItemFamily.Weapon, AuctionItemCategory category = default) =>
         new(id, "装备" + id, AuctionRestockItemCategory.Equipment, 1, ItemTraits.Equipment, ItemWorldClass.Equipment,
-            AuctionItemFamily.Weapon, rarity, 20, "weapon", null, 30, 1, magic, 0, packagable, timed, cash, attach, null);
+            family, rarity, 20, "weapon", null, 30, 1, magic, 0, packagable, timed, cash, attach, null, category);
 
     private static AuctionRestockItemTemplate Stack(int id, AuctionRestockItemCategory category, byte kind,
         int stackLimit, MailItemAttachType attach = MailItemAttachType.Free, string? stackableType = null,

@@ -77,6 +77,67 @@ public sealed class AuctionRestockRealPvfTests
             shop.Scalar("SELECT carried_gold FROM character_stats WHERE character_id=1"));
     }
 
+    /// <summary>
+    /// Real-PVF proof that one restock puts every part of a set on the shelf, spread over slots,
+    /// jobs and rarities instead of over the archive's own template counts.
+    /// </summary>
+    [SkippableFact]
+    public async Task Real_pvf_restock_spreads_equipment_over_slots_jobs_and_rarities()
+    {
+        Skip.If(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PVF_ARCHIVE_PATH")),
+            "PVF_ARCHIVE_PATH is not available.");
+        using var shop = new ShopFixture(services =>
+            services.AddSingleton<IItemPlacementDefinitionSource, PvfItemPlacementDefinitionSource>(), useArchive: true);
+        var rules = shop.Services.GetRequiredService<IAuctionRestockRuleService>();
+        var configuration = AuctionRestockConfiguration.Default with { Enabled = true };
+        var catalog = await rules.CatalogAsync(default);
+        var plan = await rules.PlanAsync(shop.Clock.GetUtcNow(), configuration, false,
+            new Dictionary<int, int>(), new Dictionary<int, int>(), new Dictionary<int, int>(), default);
+
+        var byId = catalog.Equipment.ToDictionary(item => item.ItemId);
+        var equipment = plan.Listings.Where(x => x.Category == AuctionRestockItemCategory.Equipment).ToArray();
+        var stocked = equipment.Select(x => byId[x.ItemId]).Distinct().ToArray();
+        var rarities = Enumerable.Range(configuration.Equipment.MinimumRarity,
+            configuration.Equipment.MaximumRarity - configuration.Equipment.MinimumRarity + 1)
+            .Select(rarity => (byte)rarity).ToArray();
+        var stockable = catalog.Equipment.Where(item => rarities.Contains(item.Rarity)).ToArray();
+        Assert.NotEmpty(stocked);
+
+        // Every slot the archive can sell is on the shelf: a shopper can fill each part of a set.
+        var missingSlots = stockable.Select(item => item.Category.Slot).Distinct()
+            .Where(slot => stocked.All(item => item.Category.Slot != slot)).ToArray();
+        Assert.Empty(missingSlots);
+
+        // No part of a set is crowded out by the archive holding far more weapon templates.
+        var rowsBySlot = equipment.GroupBy(x => byId[x.ItemId].Category.Slot)
+            .ToDictionary(group => group.Key, group => group.Count());
+        Assert.True(rowsBySlot.Values.Max() * 3 <= equipment.Length,
+            $"the widest slot holds {rowsBySlot.Values.Max()} of {equipment.Length} equipment rows");
+        Assert.True(rowsBySlot.Values.Min() * 40 >= equipment.Length,
+            $"the thinnest slot holds {rowsBySlot.Values.Min()} of {equipment.Length} equipment rows");
+
+        // Every job a weapon is made for is offered, whichever one the shopper plays.
+        var jobs = stockable.Where(item => item.Family == AuctionItemFamily.Weapon)
+            .SelectMany(item => Enum.GetValues<AuctionJobGroup>()
+                .Where(job => job != AuctionJobGroup.None && item.Category.Jobs.HasFlag(job)))
+            .Distinct().ToArray();
+        var offeredJobs = stocked.Where(item => item.Family == AuctionItemFamily.Weapon)
+            .SelectMany(item => Enum.GetValues<AuctionJobGroup>()
+                .Where(job => job != AuctionJobGroup.None && item.Category.Jobs.HasFlag(job)))
+            .Distinct().ToArray();
+        Assert.DoesNotContain(jobs, job => !offeredJobs.Contains(job));
+
+        // So is every armour material per slot, and every rarity the preset allows per slot.
+        var armors = stockable.Where(item => item.Family == AuctionItemFamily.Armor).ToArray();
+        foreach (var pair in armors.Select(item => (item.Category.Slot, item.Category.Material)).Distinct())
+            Assert.Contains(stocked, item => item.Family == AuctionItemFamily.Armor
+                && item.Category.Slot == pair.Slot && item.Category.Material == pair.Material);
+        foreach (var slot in stockable.Select(item => item.Category.Slot).Distinct())
+            foreach (var rarity in new byte[] { 2, 3 })
+                if (stockable.Any(item => item.Category.Slot == slot && item.Rarity == rarity))
+                    Assert.Contains(stocked, item => item.Category.Slot == slot && item.Rarity == rarity);
+    }
+
     private static async Task InTransactionAsync(ShopFixture shop,
         Func<IItemDomainStoreSession, IAuctionDomainStore, Task> body)
     {

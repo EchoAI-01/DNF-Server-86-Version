@@ -38,6 +38,7 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
         internal static readonly PvfField<int> Value = PvfField.Int32("[value]", optional: true);
         internal static readonly PvfField<int> Price = PvfField.Int32("[price]", optional: true);
         internal static readonly PvfField<string> AttachType = PvfField.String("[attach type]", optional: true);
+        internal static readonly PvfField<IReadOnlyList<string>> UsableJob = PvfField.Strings("[usable job]", optional: true);
     }
 
     private readonly Lock gate = new();
@@ -106,6 +107,7 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
             if (!TryRead(document, Fields.MinimumLevel, out var minimumLevel)) minimumLevel = 0;
             var magicSealed = TryRead(document, Fields.RandomOption, out var randomOption) && randomOption > 0;
             var basePrice = ReadPrice(document);
+            var usableJobs = TryRead(document, Fields.UsableJob, out var jobs) ? jobs : null;
             result.Add(new(
                 entry.Id, name, AuctionRestockItemCategory.Equipment,
                 ItemKind: 1,
@@ -124,7 +126,9 @@ internal sealed class PvfAuctionRestockItemSource(PvfArchiveProvider provider)
                 Timed: Timed(document),
                 CashPrice: Cash(document),
                 AttachType: attach,
-                TradeLimitMax: TryRead(document, Fields.TradeLimitMax, out var limit) ? limit : null));
+                TradeLimitMax: TryRead(document, Fields.TradeLimitMax, out var limit) ? limit : null,
+                // Same derivation the search index uses, so the shelf is spread along the axes the client filters on.
+                Facets: PvfAuctionItemDefinitionSource.CategoryOf(entry.RelativePath, usableJobs)));
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException or IndexOutOfRangeException or EndOfStreamException)
         {

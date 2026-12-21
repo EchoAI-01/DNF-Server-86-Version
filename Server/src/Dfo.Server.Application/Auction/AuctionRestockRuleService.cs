@@ -52,9 +52,11 @@ internal interface IAuctionRestockRuleService
     ValueTask<AuctionRestockCatalog> CatalogAsync(CancellationToken cancellationToken);
 }
 
+internal readonly record struct RestockEquipment(AuctionRestockEquipmentItem Item, int TargetRows);
+
 internal sealed record AuctionRestockEquipmentItem(
     int ItemId, string Name, byte Rarity, byte MinimumLevel, ushort Durability, string EquipmentType,
-    AuctionItemFamily Family, bool MagicSealed, bool Sealed);
+    AuctionItemFamily Family, bool MagicSealed, bool Sealed, AuctionItemCategory Category);
 
 internal sealed record AuctionRestockStackableItem(
     int ItemId, string Name, byte Rarity, byte MinimumLevel, int StackLimit, bool Sealed, MailItemAttachType AttachType,
@@ -284,8 +286,7 @@ internal sealed class AuctionRestockRuleService(
         IReadOnlyDictionary<int, AuctionRestockItemRule> itemRules,
         IReadOnlyDictionary<(AuctionRestockCategory, byte), AuctionRestockRarityRule> rarityRules, Random rng)
     {
-        var magic = new List<(AuctionRestockEquipmentItem Item, int TargetRows)>();
-        var normal = new List<(AuctionRestockEquipmentItem Item, int TargetRows, bool Forced)>();
+        var admitted = new List<(AuctionRestockEquipmentItem Item, int TargetRows, bool Magic, bool Forced)>();
         foreach (var item in source)
         {
             var rule = configuration.Equipment;
@@ -305,23 +306,110 @@ internal sealed class AuctionRestockRuleService(
             var target = TargetRange(AuctionRestockCategory.Equipment, item.Rarity, itemRule, rarityRules,
                 rule.TargetRowsMin, rule.TargetRowsMax);
             var rows = target.Min >= target.Max ? target.Min : rng.Next(target.Min, target.Max + 1);
-            if (rows <= 0) continue;
-            if (item.MagicSealed) magic.Add((item, rows));
-            else normal.Add((item, rows, forced));
+            if (rows > 0) admitted.Add((item, rows, item.MagicSealed, forced));
         }
 
-        var magicRows = magic.Sum(row => row.TargetRows);
+        var magicRows = admitted.Where(row => row.Magic).Sum(row => row.TargetRows);
         var normalBudget = magicRows == 0 ? int.MaxValue : magicRows * configuration.Equipment.NormalToMagicPercent / 100;
-        var chosenNormal = new List<(AuctionRestockEquipmentItem Item, int TargetRows)>();
+        var chosen = new List<(AuctionRestockEquipmentItem Item, int TargetRows)>();
+        var filled = new Dictionary<AuctionEquipmentSlot, int>();
         var normalRows = 0;
-        foreach (var row in normal.Where(row => row.Forced).Concat(normal.Where(row => !row.Forced)
-                     .OrderBy(row => NormalOrder(row.Item.ItemId)).ThenBy(row => row.Item.ItemId)))
+
+        // A pinned item is an operator's explicit choice, so it stocks whatever the mix budget says.
+        foreach (var row in admitted.Where(row => row.Forced))
         {
-            if (!row.Forced && normalRows + row.TargetRows > normalBudget) continue;
-            chosenNormal.Add((row.Item, row.TargetRows));
-            normalRows += row.TargetRows;
+            chosen.Add((row.Item, row.TargetRows));
+            filled[row.Item.Category.Slot] = filled.GetValueOrDefault(row.Item.Category.Slot) + row.TargetRows;
+            if (!row.Magic) normalRows += row.TargetRows;
         }
-        return magic.Concat(chosenNormal).ToArray();
+
+        // Magic-sealed equipment is outside the mix budget, so it all goes on the shelf and decides
+        // how deep each slot starts.
+        foreach (var row in admitted.Where(row => row.Magic && !row.Forced))
+        {
+            chosen.Add((row.Item, row.TargetRows));
+            filled[row.Item.Category.Slot] = filled.GetValueOrDefault(row.Item.Category.Slot) + row.TargetRows;
+        }
+
+        var slots = GroupBySlot(admitted.Where(row => !row.Magic && !row.Forced));
+        var cursors = slots.Keys.ToDictionary(slot => slot, _ => 0);
+        while (normalRows < normalBudget)
+        {
+            // Always serve the thinnest slot: the archive holds twenty times more weapon templates
+            // than wrist templates, and filling in template order let that ratio decide the shelf.
+            AuctionEquipmentSlot? thinnest = null;
+            var thinnestRows = 0;
+            foreach (var candidate in slots.Keys)
+            {
+                if (slots[candidate].All(bucket => bucket.Count == 0)) continue;
+                var rows = filled.GetValueOrDefault(candidate);
+                if (thinnest is null || rows < thinnestRows)
+                {
+                    thinnest = candidate;
+                    thinnestRows = rows;
+                }
+            }
+            if (thinnest is not { } served) break;
+            var cursor = cursors[served];
+            var row = Take(slots[served], ref cursor);
+            cursors[served] = cursor;
+            if (normalRows + row.TargetRows > normalBudget) continue;
+            normalRows += row.TargetRows;
+            chosen.Add((row.Item, row.TargetRows));
+            filled[served] = thinnestRows + row.TargetRows;
+        }
+        return chosen;
+    }
+
+    /// <summary>
+    /// One queue per (job group or armour material, rarity) inside one slot, in a stable order.
+    /// </summary>
+    /// <remarks>
+    /// Rotating over the queues is what keeps every job, material and rarity on the shelf even when
+    /// a slot's budget runs out. The order is a hash rather than item id so that a truncated queue is
+    /// an arbitrary slice of the archive instead of its lowest ids, and it must stay stable across
+    /// plans: a rotating selection would let successive runs stock every template the budget meant to
+    /// leave out.
+    /// </remarks>
+    private static SortedDictionary<AuctionEquipmentSlot, List<Queue<RestockEquipment>>> GroupBySlot(
+        IEnumerable<(AuctionRestockEquipmentItem Item, int TargetRows, bool Magic, bool Forced)> admitted)
+    {
+        var buckets = new Dictionary<AuctionEquipmentSlot, Dictionary<int, List<RestockEquipment>>>();
+        foreach (var row in admitted)
+        {
+            var slot = row.Item.Category.Slot;
+            if (!buckets.TryGetValue(slot, out var groups)) buckets[slot] = groups = [];
+            var key = BucketOf(row.Item);
+            if (!groups.TryGetValue(key, out var group)) groups[key] = group = [];
+            group.Add(new(row.Item, row.TargetRows));
+        }
+        var slots = new SortedDictionary<AuctionEquipmentSlot, List<Queue<RestockEquipment>>>();
+        foreach (var (slot, groups) in buckets)
+            slots[slot] = groups.OrderBy(group => group.Key)
+                .Select(group => new Queue<RestockEquipment>(
+                    group.Value.OrderBy(row => StableOrder(row.Item.ItemId))))
+                .ToList();
+        return slots;
+    }
+
+    private static RestockEquipment Take(List<Queue<RestockEquipment>> buckets, ref int cursor)
+    {
+        while (buckets[cursor].Count == 0) cursor = (cursor + 1) % buckets.Count;
+        var row = buckets[cursor].Dequeue();
+        cursor = (cursor + 1) % buckets.Count;
+        return row;
+    }
+
+    /// <summary>Weapons spread over job groups and armour over materials, which is how the client splits them.</summary>
+    private static int BucketOf(AuctionRestockEquipmentItem item)
+    {
+        var group = item.Family switch
+        {
+            AuctionItemFamily.Weapon => 0x1_0000 | (int)item.Category.Jobs,
+            AuctionItemFamily.Armor => 0x2_0000 | (int)item.Category.Material,
+            _ => 0,
+        };
+        return group << 8 | item.Rarity;
     }
 
     private static bool Included(AuctionRestockCategory category, byte rarity, byte minimumLevel,
@@ -472,8 +560,8 @@ internal sealed class AuctionRestockRuleService(
         return $"阿拉德商人{Math.Max(1, index + 1):0000}";
     }
 
-    private static string NormalOrder(int itemId) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("normal:" + itemId)));
+    private static string StableOrder(int itemId) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("restock:" + itemId)));
 
     private static AuctionRestockEquipmentFamily? FamilyOf(AuctionItemFamily family) => family switch
     {
@@ -517,7 +605,9 @@ internal sealed class AuctionRestockRuleService(
             if (!template.Packagable || template.Timed || template.CashPrice != 0) continue;
             if (template.Category == AuctionRestockItemCategory.Equipment)
             {
-                if (template.Rarity > 4 || template.Family is AuctionItemFamily.Avatar
+                // Rarity is the preset's gate, not the catalog's: the archive keeps sealed epic
+                // templates that only an operator-raised MaximumRarity may put on the shelf.
+                if (template.Family is AuctionItemFamily.Avatar
                         or AuctionItemFamily.Stackable or AuctionItemFamily.Other
                     || template.WorldClass != ItemWorldClass.Equipment || template.ItemKind != 1
                     || !template.Traits.HasFlag(ItemTraits.Equipment) || template.EquipmentType is null
@@ -534,7 +624,7 @@ internal sealed class AuctionRestockRuleService(
                 if (!await EligibleAsync(probe, entitlement, cancellationToken).ConfigureAwait(false)) continue;
                 equipment.Add(new(template.ItemId, template.Name, template.Rarity, template.MinimumLevel,
                     template.Durability, template.EquipmentType, template.Family, template.MagicSealed,
-                    template.AttachType == MailItemAttachType.Sealing));
+                    template.AttachType == MailItemAttachType.Sealing, template.Facets));
                 continue;
             }
 

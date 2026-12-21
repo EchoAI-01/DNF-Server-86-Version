@@ -127,7 +127,9 @@ public sealed class GmAuctionHttpTests
     private sealed class FakeRules : IAuctionRestockRuleService
     {
         private static readonly AuctionRestockEquipmentItem Equipment = new(27312, "测试武器", 2, 80, 1000, "weapon",
-            AuctionItemFamily.Weapon, true, false);
+            AuctionItemFamily.Weapon, true, false,
+            new AuctionItemCategory(AuctionJobGroup.Swordman, AuctionWeaponKind.Greatsword, AuctionArmorMaterial.None,
+                AuctionEquipmentSlot.Weapon));
 
         internal static void Register(IServiceCollection services)
         {
