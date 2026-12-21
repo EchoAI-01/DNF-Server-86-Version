@@ -38,11 +38,7 @@ public sealed class SpecialConsumableEffectTests
     [Theory]
     [InlineData(8)]
     [InlineData(1085)]
-    [InlineData(2600018)]
-    [InlineData(2600020)]
-    [InlineData(2600021)]
-    [InlineData(2600027)]
-    public async Task Legacy_client_recoveries_stay_ordinary_consumables_without_effect_tags(int itemId)
+    public async Task Verified_client_recoveries_stay_ordinary_consumables_without_effect_tags(int itemId)
     {
         // Both templates recover locally on A21 and carry no recovery tag for the server to match.
         var declaration = ItemUseRules.Potion() with { CooldownMilliseconds = 0, RootTags = [] };
@@ -56,7 +52,7 @@ public sealed class SpecialConsumableEffectTests
     }
 
     [Fact]
-    public async Task Client_side_town_protection_potion_is_consumable()
+    public async Task Client_side_town_protection_potion_without_protection_declaration_is_refused()
     {
         var declaration = ItemUseRules.Potion() with { StackableType = "[expert town potion]", RootTags = [] };
         var rules = new ItemUseEffectRuleService(
@@ -64,7 +60,7 @@ public sealed class SpecialConsumableEffectTests
             TestRequired.Absent<IStackableActionDefinitionSource>(),
             TestRequired.Absent<Dfo.Server.Abstractions.Configuration.IDailyResetRuleService>());
 
-        Assert.Equal(declaration, await rules.OrdinaryUseRuleAsync(2600010, default));
+        Assert.Null(await rules.OrdinaryUseRuleAsync(2600010, default));
     }
 
     [Theory]
