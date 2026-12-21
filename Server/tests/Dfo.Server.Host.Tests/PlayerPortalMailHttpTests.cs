@@ -7,10 +7,13 @@ using Dfo.Server.Abstractions.Configuration;
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Mail;
 using Dfo.Server.Abstractions.Notifications;
+using Dfo.Server.Abstractions.PlayerPortal;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Application.DomainEvents;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Data.Characters;
+using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Data.Content;
 using Microsoft.Extensions.DependencyInjection;
 using static Dfo.Server.Host.Tests.PlayerPortalTestSupport;
 
@@ -30,6 +33,7 @@ public sealed class PlayerPortalMailHttpTests
         await SeedCharacterAsync(host, A1, 1, "小明"); await SeedCharacterAsync(host, A2Deleted, 1, "旧角色", deleted: true);
         await SeedCharacterAsync(host, A3, 1, "小红"); await SeedCharacterAsync(host, B1, 2, "鲍勃");
         await SetPortalAsync(host);
+        await host.ExecuteAsync("UPDATE player_portal_settings SET equipment_enabled=1;");
         var player = new PlayerClient(host);
         return (host, player, await player.SignInAsync(alice));
     }
@@ -180,6 +184,79 @@ public sealed class PlayerPortalMailHttpTests
         Assert.Equal("发给 小明：正文", (await SentAsync(await player.SendMailAsync(csrf, A1, body: "只有正文"))).GetProperty("receipt").GetProperty("summary").GetString());
     }
 
+    /// <summary>A GM per-item cap lowers the default 1000; the shared mail rule still enforces the hard 1000.</summary>
+    [Fact]
+    public async Task Per_item_and_hard_single_mail_caps_refuse_oversized_attachments()
+    {
+        var (host, player, csrf) = await StartAsync();
+        await using var _ = host; using var __ = player;
+        await host.ExecuteAsync("""UPDATE player_portal_settings SET item_overrides='[{"itemId":3,"allowed":true,"maxPerMail":5}]',revision=revision+1;""");
+        var over = await AssertRefusedAsync(await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 6 }]),
+            HttpStatusCode.Conflict, "limit_exceeded");
+        Assert.Equal("物品 3 单次最多 5 个。", over.GetProperty("message").GetString());
+        var hard = await player.SendMailAsync(csrf, A1, items: [new { itemId = 3037, count = 1001 }]);
+        Assert.Equal(HttpStatusCode.BadRequest, hard.StatusCode);
+        Assert.Equal("物品 3037 单次最多发放 1000 个。", (await JsonAsync(hard)).GetProperty("message").GetString());
+        Assert.Equal("0:0:0", await MailboxAsync(host));
+        using var accepted = await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 5 }]);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(["5"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments WHERE item_template_id=3;"));
+    }
+
+    /// <summary>Cash-shop items and avatar packages follow the portal's own mall switch.</summary>
+    [Fact]
+    public async Task Cash_shop_items_are_refused_until_the_mall_switch_is_on()
+    {
+        var (host, player, csrf) = await StartAsync(configureServices: services =>
+        {
+            services.AddSingleton<ICeraShopDefinitionSource>(new MallCatalog());
+        });
+        await using var _ = host; using var __ = player;
+        using (var search = await player.Client.GetAsync("/api/player/v1/mail/items?q=测试"))
+        {
+            Assert.Equal(HttpStatusCode.OK, search.StatusCode);
+            var items = (await JsonAsync(search)).GetProperty("items").EnumerateArray().Select(item => item.GetProperty("itemId").GetInt32());
+            Assert.DoesNotContain(3, items);
+        }
+        using (var details = await player.Client.GetAsync("/api/player/v1/mail/items/3"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, details.StatusCode);
+            Assert.Contains("商城", (await JsonAsync(details)).GetProperty("message").GetString());
+        }
+        using (var send = await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 1 }]))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, send.StatusCode);
+            Assert.Contains("商城", (await JsonAsync(send)).GetProperty("message").GetString());
+        }
+        Assert.Equal("0:0:0", await MailboxAsync(host));
+
+        await host.ExecuteAsync("UPDATE player_portal_settings SET mall_enabled=1,revision=revision+1;");
+        using (var search = await player.Client.GetAsync("/api/player/v1/mail/items?q=测试"))
+        {
+            Assert.Equal(HttpStatusCode.OK, search.StatusCode);
+            var items = (await JsonAsync(search)).GetProperty("items").EnumerateArray().Select(item => item.GetProperty("itemId").GetInt32());
+            Assert.Contains(3, items);
+        }
+        using (var details = await player.Client.GetAsync("/api/player/v1/mail/items/3"))
+            Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+        using (var send = await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 1 }]))
+            Assert.Equal(HttpStatusCode.OK, send.StatusCode);
+        Assert.Equal("1:1:0", await MailboxAsync(host));
+    }
+
+    private sealed class MallCatalog : ICeraShopDefinitionSource
+    {
+        public int AvatarGiftType(int itemId) => 0;
+        public ValueTask<CeraShopProductDefinition?> GetProductAsync(int productId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<CeraShopProductDefinition?>(null);
+        public ValueTask<CeraShopItemDefinition?> GetItemAsync(int itemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(itemId == 3
+                ? new CeraShopItemDefinition(3, "test", CeraShopItemKind.Package, 0, false, null, [], [], null, null, [])
+                : null);
+        public ValueTask<IReadOnlySet<int>> ItemIdsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlySet<int>>(new HashSet<int> { 3 });
+    }
+
     /// <summary>AC-005: someone else's, a deleted and a missing character are refused alike, and nothing anywhere changes.</summary>
     [Fact]
     public async Task Another_accounts_a_deleted_and_a_missing_character_are_refused_alike()
@@ -290,9 +367,7 @@ public sealed class PlayerPortalMailHttpTests
         await AssertRefusedAsync(await pending, HttpStatusCode.Forbidden, code);
         Assert.Equal("0:0:0", await MailboxAsync(host));
         Assert.Equal(["0"], await OperationCountAsync(host));
-        // A closed portal ended the session: nobody to audit under. A closed mail switch is the player's audited refusal.
-        if (enabled) Assert.Equal(["Rejected:player:1:alice:-:角色 11"], await AuditAsync(host));
-        else Assert.Empty(await AuditAsync(host));
+        Assert.Equal(["Rejected:player:1:alice:-:角色 11"], await AuditAsync(host));
     }
 
     /// <summary>AC-008(c): with one of two daily mails sent, two concurrent mails: exactly one is delivered.</summary>

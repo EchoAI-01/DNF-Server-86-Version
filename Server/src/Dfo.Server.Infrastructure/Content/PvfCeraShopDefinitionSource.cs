@@ -127,6 +127,21 @@ internal sealed class PvfCeraShopDefinitionSource(PvfArchiveProvider provider) :
         }
     }
 
+    public ValueTask<IReadOnlySet<int>> ItemIdsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            Load();
+            // Row zero is the product id; row one is the item the product delivers.
+            var itemIds = rows.Values
+                .Where(row => row.Values.Length > 1 && row.Values[1].Kind == PvfTokenKind.Int32 && row.Values[1].Value > 0)
+                .Select(row => row.Values[1].Value)
+                .ToHashSet();
+            return ValueTask.FromResult<IReadOnlySet<int>>(itemIds);
+        }
+    }
+
     public int AvatarGiftType(int itemId)
     {
         lock (gate)

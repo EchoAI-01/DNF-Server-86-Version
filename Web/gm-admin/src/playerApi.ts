@@ -8,9 +8,12 @@ export const RATE_LIMITED = '请求过于频繁，请稍后重试。';
 
 export type PlayerIdentity = { accountId: number; loginName: string; expiresAt: string };
 export type PlayerLimits = { ceraPerGrant: number; ceraPerDay: number; tokenCeraPerGrant: number; tokenCeraPerDay: number; mailGoldPerMail: number; mailsPerDay: number };
+export type PlayerItemCategoryPolicy = { equipment: boolean; material: boolean; consumable: boolean; quest: boolean; other: boolean; mall: boolean };
+export type PlayerItemRule = { itemId: number; allowed: boolean; maxPerMail?: number | null };
+export type PlayerItemPolicy = PlayerItemCategoryPolicy & { overrides: PlayerItemRule[] };
 export type PlayerCharacter = { characterId: number; name: string; job: number; level: number; isOnline: boolean };
 export type PlayerMe = { accountId: number; loginName: string; balances: { cera: number; tokenCera: number }; characters: PlayerCharacter[];
-  portal: { ceraEnabled: boolean; mailEnabled: boolean; limits: PlayerLimits; today: { cera: number; tokenCera: number; mails: number } } };
+  portal: { ceraEnabled: boolean; goldEnabled: boolean; mailEnabled: boolean; limits: PlayerLimits; itemCategories: PlayerItemCategoryPolicy; itemLimits?: { itemId: number; maxPerMail: number }[]; today: { cera: number; tokenCera: number; mails: number } } };
 export type PlayerCurrency = 'Cera' | 'TokenCera';
 export type PlayerReceipt = { requestId: string; kind: 'cera' | 'mail'; committedAt: string; summary: string; result: string;
   currency?: PlayerCurrency; amount?: number; before?: { cera: number; tokenCera: number }; after?: { cera: number; tokenCera: number };
@@ -19,7 +22,7 @@ export type PlayerReceipt = { requestId: string; kind: 'cera' | 'mail'; committe
 export type PlayerCeraResult = { receipt: PlayerReceipt; replayed: boolean; reminder: string };
 export type PlayerMailResult = { receipt: PlayerReceipt; replayed: boolean };
 export type PlayerOperationsPage = { items: PlayerReceipt[]; total: number; page: number; pageSize: number };
-export type PlayerPortalSettings = { enabled: boolean; ceraEnabled: boolean; mailEnabled: boolean; limits: PlayerLimits; revision: number };
+export type PlayerPortalSettings = { enabled: boolean; goldEnabled: boolean; ceraEnabled: boolean; mailEnabled: boolean; limits: PlayerLimits; itemPolicy: PlayerItemPolicy; revision: number };
 export type PlayerPortalSessionEntry = { accountId: number; loginName: string; createdAt: string; expiresAt: string };
 
 async function send(path: string, init: RequestInit) {

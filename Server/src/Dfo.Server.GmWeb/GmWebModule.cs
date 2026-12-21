@@ -57,7 +57,7 @@ public sealed class GmWebModule(IConfiguration configuration) : IHttpApiFeature
     {
         // Every GM route is a GM CMD unless it is marked OutsideGameplay with its spec appendix B row.
         var group = endpoints.MapGroup("").WithMetadata(new HttpListenerScope(options.ListenUrl!.Port))
-            .RunsOnGameplay(GameplayCallSource.Gm, bodyLimit: 32768);
+            .RunsOnGameplay(GameplayCallSource.Gm, bodyLimit: 65536);
         group.MapGet("/api/gm/v1/health", () => Results.Ok(new { status = "ready" }))
             .WithMetadata(new GmPublicEndpoint(), new OutsideGameplay("不碰玩法状态的 HTTP 路由：常量"));
         GmAuthenticationEndpoints.Map(group);

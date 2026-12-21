@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Button, Input, InputNumber } from 'antd';
 import { CloseOutlined, PlusOutlined } from '@ant-design/icons';
@@ -11,7 +11,7 @@ import { PendingBanner, usePlayer, useSubmission } from './PlayerApp';
 import type { PlayerMailResult } from './playerApi';
 import { Banner, Field, Panel, Pill } from './ui';
 
-/* 玩家发邮件：物品检索内联在附件面板（与 GM 邮件同一目录接口与件数规则：装备每件一格，共 10 格）。
+/* 玩家发邮件：物品检索内联在附件面板（与 GM 邮件同一目录接口与件数规则；可发放分类由 GM 后台的玩家后台设置控制）。
    物品只带 itemId 与 count；装备选项不可配置（RQ-011）。 */
 const MAX = 2147483647;
 type MailBody = { characterId: number; title: string; body: string; items: { itemId: number; count: number }[]; gold: number };
@@ -28,20 +28,31 @@ export function PlayerMailView() {
   const [title, setTitle] = useState(''); const [body, setBody] = useState('');
   const [tried, setTried] = useState(false); const [done, setDone] = useState<string>();
   const enabled = me?.portal.mailEnabled === true;
+  useEffect(() => { if (me && !me.portal.goldEnabled) setGold(0); }, [me?.portal.goldEnabled]);
   const access = { onExpired: () => {}, onDenied: () => void refreshMe() };
   // After a remount a locked mail shows the pending content, so its items are what the names and slots come from.
   const details = useItemDetails('mail', enabled ? (pending?.body.items ?? attachments).map(item => item.itemId) : [], access, source);
   if (!me) return null;
+  const allowedCategories = Object.entries(me.portal.itemCategories).filter(([, allowed]) => allowed).map(([key]) => key);
+  const configuredLimits = new Map((me.portal.itemLimits ?? []).map(limit => [limit.itemId, limit.maxPerMail]));
+  const goldEnabled = me.portal.goldEnabled;
+  const effectiveGold = goldEnabled ? (gold ?? 0) : 0;
   const kindOf = (itemId: number) => details.details[itemId]?.kind ?? kinds[itemId];
   const slotsOf = (list: ItemInput[]) => list.reduce((total, item) => total + (kindOf(item.itemId) === 'equipment' ? item.count : 1), 0);
-  const shown: MailBody = pending?.body ?? { characterId: characterId ?? 0, title, body, items: attachments.map(({ itemId, count }) => ({ itemId, count })), gold: gold ?? 0 };
+  const shown: MailBody = pending?.body ?? { characterId: characterId ?? 0, title, body, items: attachments.map(({ itemId, count }) => ({ itemId, count })), gold: effectiveGold };
   const slots = slotsOf(shown.items);
   const locked = !enabled || !!pending || busy;
   const perMail = me.portal.limits.mailGoldPerMail; const perDay = me.portal.limits.mailsPerDay;
-  const goldError = gold === null ? '请输入金币' : perMail > 0 && gold > perMail ? `单封上限 ${nf(perMail)}` : undefined;
-  const countError = (item: ItemInput) => item.count < 1 ? '数量至少 1' : slots > 10 ? '超过 10 格' : undefined;
-  const empty = !body.trim() && attachments.length === 0 && !(gold && gold > 0);
-  const missing = characterId === undefined ? '请选择收件角色' : empty ? '正文、附件、金币至少填一项' : undefined;
+  const goldError = !goldEnabled ? undefined : gold === null ? '请输入金币' : perMail > 0 && gold > perMail ? `单封上限 ${nf(perMail)}` : undefined;
+  const maxCount = (itemId: number) => {
+    if (kindOf(itemId) === 'equipment') return 10;
+    const stack = details.details[itemId]?.stackLimit ?? 0;
+    return Math.max(1, Math.min(1000, configuredLimits.get(itemId) ?? 1000, stack > 0 ? stack : 1000));
+  };
+  const countError = (item: ItemInput) => item.count < 1 ? '数量至少 1' : item.count > maxCount(item.itemId)
+    ? `单次最多 ${nf(maxCount(item.itemId))} 个` : slots > 10 ? '超过 10 格' : undefined;
+  const empty = !body.trim() && attachments.length === 0 && !(shown.gold > 0);
+  const missing = characterId === undefined ? '请选择收件角色' : empty ? (goldEnabled ? '正文、附件、金币至少填一项' : '正文或附件至少填一项') : undefined;
   const ready = !goldError && attachments.every(item => !countError(item)) && details.ready;
   function added(entry: ItemCatalogEntry) {
     try { return mergeItems(attachments, [{ itemId: entry.itemId, count: 1 }]); } catch { return null; }
@@ -75,7 +86,7 @@ export function PlayerMailView() {
         </Panel>
         <Panel title="附件" count={`${slots} / 10`}>
           <div className="grid">
-            {enabled && !pending && <div className="item-search"><ItemSearch purpose="mail" requireQuery {...access}
+            {enabled && !pending && <div className="item-search"><ItemSearch purpose="mail" requireQuery allowedCategories={allowedCategories} {...access}
               emptyText={({ busy: reading, error }) => reading ? '' : error ? '目录读取失败' : '没有符合条件的物品'}
               queued={entry => attachments.some(item => item.itemId === entry.itemId)}
               tags={entry => { const count = attachments.find(item => item.itemId === entry.itemId)?.count; return count ? <span className="chip accent">已加 {nf(count)}</span> : null; }}
@@ -84,14 +95,14 @@ export function PlayerMailView() {
               return <div className="p-att" key={item.itemId}>
                 <ItemIcon itemId={item.itemId} brief={brief(item.itemId)} size="sm" />
                 <div className="nm"><ItemName itemId={item.itemId} brief={brief(item.itemId)} />{error && <span className="err small">{error}</span>}</div>
-                <InputNumber<number> aria-label={`数量 ${index + 1}`} size="small" min={1} max={kindOf(item.itemId) === 'equipment' ? 10 : MAX} precision={0} disabled={locked}
+                <InputNumber<number> aria-label={`数量 ${index + 1}`} size="small" min={1} max={maxCount(item.itemId)} precision={0} disabled={locked}
                   value={item.count} onChange={value => setAttachments(old => old.map(row => row.itemId === item.itemId ? { ...row, count: value ?? 0 } : row))} />
                 <Button size="small" type="text" danger aria-label={`移除附件 ${index + 1}`} icon={<CloseOutlined />} disabled={locked}
                   onClick={() => setAttachments(old => old.filter(row => row.itemId !== item.itemId))} />
               </div>; })}</div>}
-            <Field label="金币" htmlFor="mail-gold" err={goldError}>
+            {goldEnabled && <Field label="金币" htmlFor="mail-gold" err={goldError}>
               <InputNumber<number> id="mail-gold" min={0} max={MAX} precision={0} style={{ width: 220, maxWidth: '100%' }} disabled={locked} {...numberFormat}
-                value={pending ? pending.body.gold : gold} onChange={value => { setGold(value); setDone(undefined); }} /></Field>
+                value={pending ? pending.body.gold : gold} onChange={value => { setGold(value); setDone(undefined); }} /></Field>}
           </div>
         </Panel>
         <Panel title="内容">

@@ -2,12 +2,13 @@
 export type ItemEquipmentOptions = { seal: 'default' | 'unsealed'; growth: 'none' | 'reinforcement' | 'amplification'; level: number; amplifyType: number;
   forge?: number; socket?: boolean; quality?: number | null };
 export type ItemInput = { itemId: number; count: number; equipment?: ItemEquipmentOptions | null };
-export type ItemCatalogEntry = { itemId: number; name: string; category: string; equipmentType: string | null; level: number | null; rarity: number | null };
+export type ItemCatalogEntry = { itemId: number; name: string; category: string; equipmentType: string | null; level: number | null; rarity: number | null;
+  groupItemIds?: number[] | null };
 export type ItemCatalogPage = { items: ItemCatalogEntry[]; page: number; pageSize: number; hasMore: boolean };
 export type ItemEquipmentCapabilities = { maxReinforcementLevel: number; maxAmplificationLevel: number; canAmplify: boolean;
   reinforcementReason: string | null; amplificationReason: string | null; amplifyValues: Record<string, number>;
   maxForgeLevel?: number; socketCount?: number; socketClass?: string | null };
-export type ItemCatalogDetails = { item: ItemCatalogEntry; kind: string; defaultSealed: boolean; durability: number; equipment: ItemEquipmentCapabilities | null };
+export type ItemCatalogDetails = { item: ItemCatalogEntry; kind: string; defaultSealed: boolean; durability: number; equipment: ItemEquipmentCapabilities | null; stackLimit?: number };
 
 /** Editor state for one equipment piece; every field present. quality 4 (最上级) is the default tier. */
 export type EquipState = { seal: 'default' | 'unsealed'; growth: 'none' | 'reinforcement' | 'amplification'; level: number; amplifyType: number;

@@ -78,6 +78,30 @@ public sealed class PlayerPortalMailRuleTests
     }
 
     [Fact]
+    public void A_per_item_rule_may_lower_the_single_mail_cap_and_never_raise_it()
+    {
+        var policy = PlayerPortalItemPolicy.Default with { Overrides = [new(3, true, 5), new(3037, true)] };
+        Assert.Equal(5, policy.MaxPerMailFor(3));
+        Assert.Null(policy.MaxPerMailFor(3037));
+        Assert.Equal(PlayerPortalItemPolicy.DefaultMaxPerMail, 1000);
+        var change = new PlayerSettingsChange(true, true, true, PlayerPortalLimits.None, 0, policy, true);
+        var normalized = rules.Validate(change);
+        Assert.Equal(5, normalized.ItemPolicy.MaxPerMailFor(3));
+        Assert.Throws<ArgumentException>(() => rules.Validate(change with { ItemPolicy = policy with { Overrides = [new(3, true, 0)] } }));
+        Assert.Throws<ArgumentException>(() => rules.Validate(change with { ItemPolicy = policy with { Overrides = [new(3, true, 1001)] } }));
+    }
+
+    [Fact]
+    public void Mall_switch_covers_cash_shop_items_before_the_category_switch()
+    {
+        var policy = PlayerPortalItemPolicy.Default with { Consumable = false, Mall = true };
+        Assert.False(policy.Allows("consumable", 3));
+        Assert.True(policy.Allows("consumable", 3, mall: true));
+        Assert.False((policy with { Mall = false }).Allows("consumable", 3, mall: true));
+        Assert.True((policy with { Mall = false, Overrides = [new(3, true)] }).Allows("consumable", 3, mall: true));
+    }
+
+    [Fact]
     public void Zero_limits_never_refuse()
     {
         rules.CheckMailLimits(PlayerPortalLimits.None, int.MaxValue, long.MaxValue - 1);

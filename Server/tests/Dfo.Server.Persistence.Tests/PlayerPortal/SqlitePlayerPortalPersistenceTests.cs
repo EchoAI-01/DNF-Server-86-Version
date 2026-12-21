@@ -21,14 +21,18 @@ public sealed class SqlitePlayerPortalPersistenceTests
             Assert.False(PlayerPortalSettings.Default.Enabled);
             Assert.True(PlayerPortalSettings.Default.CeraEnabled && PlayerPortalSettings.Default.MailEnabled);
 
-            var first = new PlayerPortalSettings(true, false, true, new PlayerPortalLimits(1000, 1500, 200, 300, 5000, 3), 99);
+            var policy = new PlayerPortalItemPolicy(true, false, true, false, true, true,
+                [new(27312, false), new(3037, true, 25)]);
+            var first = new PlayerPortalSettings(true, false, false, true, new PlayerPortalLimits(1000, 1500, 200, 300, 5000, 3), policy, 99);
             await using (var transaction = scope.Begin())
             {
                 Assert.True(await store.SaveSettingsAsync(first, 0, default));
                 Assert.False(await store.SaveSettingsAsync(first with { Enabled = false }, 0, default));
                 await transaction.CommitAsync(default);
             }
-            Assert.Equal(first with { Revision = 1 }, await store.ReadSettingsAsync(default));
+            var readFirst = await store.ReadSettingsAsync(default);
+            Assert.Equal(first with { Revision = 1, ItemPolicy = first.ItemPolicy with { Overrides = readFirst.ItemPolicy.Overrides } }, readFirst);
+            Assert.True(readFirst.ItemPolicy.Mall);
 
             var second = first with { MailEnabled = false, Limits = PlayerPortalLimits.None };
             await using (var transaction = scope.Begin())
@@ -37,7 +41,8 @@ public sealed class SqlitePlayerPortalPersistenceTests
                 Assert.True(await store.SaveSettingsAsync(second, 1, default));
                 await transaction.CommitAsync(default);
             }
-            Assert.Equal(second with { Revision = 2 }, await store.ReadSettingsAsync(default));
+            var readSecond = await store.ReadSettingsAsync(default);
+            Assert.Equal(second with { Revision = 2, ItemPolicy = second.ItemPolicy with { Overrides = readSecond.ItemPolicy.Overrides } }, readSecond);
         });
     }
 
@@ -161,6 +166,24 @@ public sealed class SqlitePlayerPortalPersistenceTests
             var cera = await store.OperationsAsync(7, PlayerPortalOperationKind.Cera, 1, 20, default);
             Assert.Equal([ops[4], ops[2], ops[0]], cera.Items);
             Assert.Equal(0, (await store.OperationsAsync(9, null, 1, 20, default)).Total);
+        });
+    }
+
+    [Fact]
+    public async Task Per_item_mail_limits_survive_save_and_read()
+    {
+        await WithStore(async (store, scope) =>
+        {
+            var policy = PlayerPortalItemPolicy.Default with { Overrides = [new(3037, true, 25)] };
+            var settings = PlayerPortalSettings.Default with { Enabled = true, ItemPolicy = policy };
+            await using (var transaction = scope.Begin())
+            {
+                Assert.True(await store.SaveSettingsAsync(settings, 0, default));
+                await transaction.CommitAsync(default);
+            }
+            var read = await store.ReadSettingsAsync(default);
+            Assert.Equal(25, read.ItemPolicy.MaxPerMailFor(3037));
+            Assert.True(read.ItemPolicy.Allows("material", 3037));
         });
     }
 

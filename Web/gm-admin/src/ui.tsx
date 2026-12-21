@@ -29,8 +29,8 @@ export function Banner({ kind = 'info', icon, title, children, actions }: { kind
   return <div className={`banner ${kind}`} role={kind === 'crit' ? 'alert' : 'status'}>{icon && <span className="b-icon">{icon}</span>}
     <div className="b-text"><b>{title}</b>{children && <span>{children}</span>}</div>{actions && <div className="b-actions">{actions}</div>}</div>;
 }
-export function Field({ label, htmlFor, hint, err, children }: { label: ReactNode; htmlFor?: string; hint?: ReactNode; err?: ReactNode; children: ReactNode }) {
-  return <div className="field">{htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span className="label">{label}</span>}{children}
+export function Field({ label, htmlFor, hint, err, className, children }: { label: ReactNode; htmlFor?: string; hint?: ReactNode; err?: ReactNode; className?: string; children: ReactNode }) {
+  return <div className={`field${className ? ' ' + className : ''}`}>{htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span className="label">{label}</span>}{children}
     {err ? <span className="err">{err}</span> : hint && <span className="hint">{hint}</span>}</div>;
 }
 export function Steps({ labels, step, extra }: { labels: string[]; step: number; extra?: (ReactNode | null)[] }) {

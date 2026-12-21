@@ -105,7 +105,7 @@ MonsterDeathSlice / GameMonsterDeathCommandHandler
   - 所有玩家写接口与 `/me` 一律从会话取 `AccountId`，请求体中出现未声明字段（包括 `accountId` 或装备强化/锻造等高级选项）直接拒绝；涉及角色时校验 `character.account_id == session.account_id && !deleted`。
 - **管理员即时开关与限额**：
   - 持久化三表：`player_portal_settings`（单行 + 乐观 `revision`，默认 `Enabled = false`、`CeraEnabled = true`、`MailEnabled = true`，含 6 项每账号单次/每日限额 `0` 表示不限）、`player_portal_sessions`（仅存 `token_hash`）、`player_portal_operations`（按 `(account_id, request_id)` 幂等、记录游戏日 `period_day` 用于每日限额统计与操作历史）。
-  - 管理员通过 `/api/gm/v1/player-portal`（要求 `GmPermission.All`）读写设置（`GET/POST /settings`，旧 `revision` 返回 `409`）、查看在线会话（`GET /sessions`）与踢下线（`POST /sessions/kick`、`/sessions/kick-all`）；关闭总开关时同事务清空全部玩家会话并立即生效。
+  - 管理员通过 `/api/gm/v1/player-portal`（要求 `GmPermission.All`）读写设置（`GET/POST /settings`，旧 `revision` 返回 `409`）、查看在线会话（`GET /sessions`）与踢下线（`POST /sessions/kick`、`/sessions/kick-all`）；关闭总开关时同事务清空全部玩家会话并立即生效。道具类别含独立的“商城道具 / 时装礼包”开关；物品检索按显示名称合并同名模板，单物品规则按名称成组展示并一次修改全部同名变体。
 - **玩家端路由**：`GET /auth/status`、`GET /auth/csrf`、`POST /auth/login`、`GET /auth/session`、`POST /auth/logout`、`GET /me`、`POST /cera/grant`、`POST /mail/send`、`GET /operations`，以及只读物品目录/图标/说明代理（`GET /mail/items`、`GET /mail/items/{itemId}`、`GET /items/icon-pack`、`GET /items/{itemId}/icon`、`GET /items/{itemId}/tooltip`）。
 
 ## 六、CRAP 变更风险测量工具链（`Tool/CrapMeter`）

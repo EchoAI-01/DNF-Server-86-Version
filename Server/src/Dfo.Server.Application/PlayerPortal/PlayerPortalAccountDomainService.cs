@@ -34,8 +34,13 @@ internal sealed class PlayerPortalAccountDomainService(IPlayerPortalAccessDomain
             await PlayerPortalDailyUsage.CeraAsync(portal, identity.AccountId, PlayerPortalRuleService.Cera, day, token),
             await PlayerPortalDailyUsage.CeraAsync(portal, identity.AccountId, PlayerPortalRuleService.TokenCera, day, token),
             await PlayerPortalDailyUsage.MailsAsync(portal, identity.AccountId, day, token));
+        var policy = settings.ItemPolicy;
+        var categories = new PlayerPortalItemCategories(policy.Equipment, policy.Material, policy.Consumable, policy.Quest,
+            policy.Other, policy.Mall);
+        var itemLimits = policy.Overrides.Where(rule => rule.MaxPerMail is not null)
+            .Select(rule => new PlayerPortalItemLimit(rule.ItemId, rule.MaxPerMail!.Value)).ToArray();
         return new(identity.AccountId, identity.LoginName, new(account.Balances.Cera, account.Balances.TokenCera), characters,
-            new(settings.CeraEnabled, settings.MailEnabled, settings.Limits, today));
+            new(settings.CeraEnabled, settings.GoldEnabled, settings.MailEnabled, settings.Limits, categories, itemLimits, today));
     }
 
     /// <remarks>Only the switch and the session gate the records: a closed feature still lets the player look (RQ-021).</remarks>

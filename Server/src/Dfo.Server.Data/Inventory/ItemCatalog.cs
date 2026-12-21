@@ -3,15 +3,16 @@ namespace Dfo.Server.Data.Inventory;
 
 public sealed record ItemCatalogFilter(string? Q = null, int? ItemId = null, string? Category = null,
     string? EquipmentType = null, int? MinimumLevel = null, int? MaximumLevel = null, int? Rarity = null,
-    int Page = 1, int PageSize = 20, bool StackableOnly = false);
+    int Page = 1, int PageSize = 20, bool StackableOnly = false, bool GroupByName = false);
 public sealed record ItemCatalogEntry(int ItemId, string Name, string Category, string? EquipmentType,
-    int? Level, int? Rarity);
+    int? Level, int? Rarity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? GroupItemIds = null);
 public sealed record ItemCatalogPage(IReadOnlyList<ItemCatalogEntry> Items, int Page, int PageSize, bool HasMore);
 public sealed record ItemEquipmentCapabilities(int MaxReinforcementLevel, int MaxAmplificationLevel,
     bool CanAmplify, string? ReinforcementReason, string? AmplificationReason,
     IReadOnlyDictionary<byte, ushort> AmplifyValues, int MaxForgeLevel = 0, int SocketCount = 0, string? SocketClass = null);
 public sealed record ItemCatalogDetails(ItemCatalogEntry Item, string Kind, bool DefaultSealed, ushort Durability,
-    ItemEquipmentCapabilities? Equipment);
+    ItemEquipmentCapabilities? Equipment, int StackLimit = 0);
 
 /// <summary>Client equipment quality tiers: 0 最下级, 1 下级, 2 中级, 3 上级, 4 最上级.</summary>
 public static class EquipmentQualityTiers { public const int Lowest = 0; public const int Highest = 4; }

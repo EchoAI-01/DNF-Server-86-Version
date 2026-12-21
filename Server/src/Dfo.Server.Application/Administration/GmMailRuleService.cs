@@ -69,6 +69,10 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
                 || placement.Destination.Space == BusinessInventorySpace.VirtualResource
                 || placement.WorldClass is not (ItemWorldClass.Equipment or ItemWorldClass.Interchangeable))
                 throw Invalid($"物品 {requested.ItemId} 不属于支持的永久普通装备或堆叠物。");
+            var stackLimit = placement.StackLimit > 0 ? placement.StackLimit : GmMailLimits.MaximumSingleGrant;
+            var singleGrantLimit = Math.Min(GmMailLimits.MaximumSingleGrant, stackLimit);
+            if (requested.Count > singleGrantLimit)
+                throw Invalid($"物品 {requested.ItemId} 单次最多发放 {singleGrantLimit} 个。");
             var equipment = placement.WorldClass == ItemWorldClass.Equipment;
             expanded = checked(expanded + (equipment ? Math.Min(requested.Count, 11) : 1));
             if (equipment && requested.Count > 10 || expanded > 10) throw Invalid("每人最多 10 个展开物品附件。");

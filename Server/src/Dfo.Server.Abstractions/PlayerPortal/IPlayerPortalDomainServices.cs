@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.PlayerPortal;
 
@@ -64,6 +65,20 @@ public interface IPlayerPortalMailDomainService
 
     /// <summary>A failed mail's audit, under the identity found when the CMD began; the session is not read again (SD-1a).</summary>
     ValueTask RecordFailureAsync(PlayerIdentity identity, Guid requestId, int characterId, string outcome, string reason, CancellationToken token);
+}
+
+/// <summary>The portal's item rule: which templates the mall switch and the GM mail rules admit.</summary>
+public interface IPlayerPortalMallItemRuleService
+{
+    /// <summary>The templates the cash shop sells, the fact that marks a template as mall content.</summary>
+    ValueTask<IReadOnlySet<int>> ItemIdsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the saved policy admits this template, applying the mall wrapper exception or the GM
+    /// mail rules according to where the template is sold. The policy is a fact supplied by the
+    /// caller; the rule service holds no settings.
+    /// </summary>
+    bool Allows(PlayerPortalItemPolicy policy, IReadOnlySet<int> mallItemIds, ItemCatalogDefinition definition);
 }
 
 /// <summary>The administrator's controls of the player portal; each call authorizes a full-permission GM session.</summary>

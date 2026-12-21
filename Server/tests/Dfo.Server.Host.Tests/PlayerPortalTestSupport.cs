@@ -24,7 +24,7 @@ internal static class PlayerPortalTestSupport
 
     /// <summary>Writes the settings row directly: the boundary and every CMD read it per request.</summary>
     internal static Task SetPortalAsync(GmTestHost host, bool enabled = true, bool cera = true, bool mail = true) =>
-        host.ExecuteAsync($"INSERT INTO player_portal_settings(id,enabled,cera_enabled,mail_enabled,cera_per_grant,cera_per_day,token_cera_per_grant,token_cera_per_day,mail_gold_per_mail,mails_per_day,revision) VALUES(1,{B(enabled)},{B(cera)},{B(mail)},0,0,0,0,0,0,1) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,cera_enabled=excluded.cera_enabled,mail_enabled=excluded.mail_enabled,revision=revision+1;");
+        host.ExecuteAsync($"INSERT INTO player_portal_settings(id,enabled,cera_enabled,mail_enabled,cera_per_grant,cera_per_day,token_cera_per_grant,token_cera_per_day,mail_gold_per_mail,mails_per_day,revision,equipment_enabled) VALUES(1,{B(enabled)},{B(cera)},{B(mail)},0,0,0,0,0,0,1,1) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,cera_enabled=excluded.cera_enabled,mail_enabled=excluded.mail_enabled,revision=revision+1;");
     private static int B(bool value) => value ? 1 : 0;
 
     /// <summary>Sets the cera limits on the settings row <see cref="SetPortalAsync"/> wrote.</summary>

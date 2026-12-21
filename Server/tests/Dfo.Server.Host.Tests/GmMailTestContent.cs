@@ -2,6 +2,7 @@ using Dfo.Server.Abstractions.Achievements;
 using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Events;
 using Dfo.Server.Data.Administration;
+using Dfo.Server.Data.Content;
 using Dfo.Server.Data.Inventory;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -40,7 +41,17 @@ internal sealed class GmMailTestContent : IPackageOpeningDefinitionSource, IItem
         services.AddSingleton<IItemSocketDefinitionSource>(content);
         services.AddSingleton<IFarmContentSource>(content);
         services.AddSingleton<ITitleBookDefinitionSource>(content);
+        services.AddSingleton<ICeraShopDefinitionSource>(new NoCashShop());
         services.AddSingleton<IDungeonExperienceProgressionPolicySource, Dfo.Server.Application.Tests.Support.TestProgressionSource>();
+    }
+
+    private sealed class NoCashShop : ICeraShopDefinitionSource
+    {
+        public int AvatarGiftType(int itemId) => 0;
+        public ValueTask<CeraShopProductDefinition?> GetProductAsync(int productId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<CeraShopProductDefinition?>(null);
+        public ValueTask<CeraShopItemDefinition?> GetItemAsync(int itemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<CeraShopItemDefinition?>(null);
     }
 
     IReadOnlyList<TitleBookCategoryDefinition> ITitleBookDefinitionSource.Load() => [];

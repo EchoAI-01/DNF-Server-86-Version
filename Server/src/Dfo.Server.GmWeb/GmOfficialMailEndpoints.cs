@@ -84,14 +84,17 @@ internal static class GmOfficialMailEndpoints
     {
         refuse ??= message => new GmMailException(GmMailRefusal.Invalid, message);
         var query = context.Request.Query;
-        foreach (var name in new[] { "q", "itemId", "category", "equipmentType", "minimumLevel", "maximumLevel", "rarity", "page", "pageSize" })
+        foreach (var name in new[] { "q", "itemId", "category", "equipmentType", "minimumLevel", "maximumLevel", "rarity", "page", "pageSize", "groupByName" })
             if (query.TryGetValue(name, out var values) && values.Count != 1)
                 throw refuse("查询参数重复。");
         int? Number(string name) => !query.ContainsKey(name) ? null
             : int.TryParse(query[name], NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number
             : throw refuse("查询参数无效。");
+        bool Flag(string name) => !query.ContainsKey(name) ? false
+            : bool.TryParse(query[name], out var flag) ? flag
+            : throw refuse("查询参数无效。");
         string? Text(string name) => string.IsNullOrWhiteSpace(query[name]) ? null : query[name].ToString().Trim();
         return new(Text("q"), Number("itemId"), Text("category"), Text("equipmentType"), Number("minimumLevel"),
-            Number("maximumLevel"), Number("rarity"), Number("page") ?? 1, Number("pageSize") ?? 20);
+            Number("maximumLevel"), Number("rarity"), Number("page") ?? 1, Number("pageSize") ?? 20, GroupByName: Flag("groupByName"));
     }
 }
