@@ -109,12 +109,12 @@ public sealed partial class SendChatCommandTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(7)]
-    public async Task Whisper_reaches_only_its_target_with_the_speakers_name(byte mode)
+    [InlineData(1, FirstChannel)]
+    [InlineData(7, DuelChannel)]
+    public async Task Whisper_names_the_speaker_to_the_target_and_echoes_by_uid_only_to_the_speaker(byte mode, int channel)
     {
         using var w = new ChatWorld();
-        var b = w.Add(2, FirstChannel, OtherArea);
+        var b = w.Add(2, channel, OtherArea);
         var c = w.Add(3, FirstChannel, SpeakerArea);
 
         await w.SendAsync(w.Speaker, Chat(mode, "psst", target: "chat2"));
@@ -123,7 +123,10 @@ public sealed partial class SendChatCommandTests
         Assert.Equal(mode, whisper.Mode);
         Assert.Equal("shop1"u8.ToArray(), whisper.SenderName);
         Assert.Equal("psst"u8.ToArray(), whisper.Text);
-        Assert.Empty(w.MessagesFor(w.Speaker));
+        Assert.Equal(new byte[] { 0, 0x41, 0 }, Assert.Single(w.FramesFor(b))[..3]);
+        var echo = Assert.Single(w.FramesFor(w.Speaker));
+        Assert.Equal(new byte[] { 0, 0x0C, 0 }, echo[..3]);
+        Assert.Equal([mode, .. BitConverter.GetBytes(w.Speaker.WireUserId), 0, 4, 0, 0, 0, .. "psst"u8], echo[15..]);
         Assert.Empty(w.MessagesFor(c));
     }
 

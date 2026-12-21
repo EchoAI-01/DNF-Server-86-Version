@@ -50,22 +50,53 @@ public sealed partial class SendChatCommandTests
         Assert.Equal((ushort)22, await w.Fixture.Durability(InventoryContainerType.Main, LinkBagSlot));
     }
 
-    [Fact]
-    public async Task Whisper_projects_the_speaker_name_across_channels_only_to_the_target()
+    [Theory]
+    [InlineData(1, DuelChannel)]
+    [InlineData(7, FirstChannel)]
+    public async Task Whisper_link_echoes_the_same_projected_text_and_preview_by_uid(byte mode, int channel)
     {
         using var w = LinkWorld();
-        var target = w.Add(2, DuelChannel, OtherArea);
+        var target = w.Add(2, channel, OtherArea);
         var outsider = w.Add(3, FirstChannel, SpeakerArea);
         await w.Fixture.SeedCore(LinkBagSlot, LinkGear().ToCore());
 
-        await w.SendRawAsync(w.Speaker, 0x01A9, LinkBody(1, "chat2"));
+        await w.SendRawAsync(w.Speaker, 0x01A9, LinkBody(mode, "chat2"));
 
-        Assert.Empty(w.MessagesFor(w.Speaker));
         Assert.Empty(w.MessagesFor(outsider));
         var line = Assert.IsType<NamedItemLinkChatLine>(Assert.Single(w.MessagesFor(target)));
         Assert.Equal("shop1"u8.ToArray(), line.Line.SenderName);
         Assert.Equal(LinkItemName, Assert.Single(line.Items).Name);
-        Assert.Equal(new byte[] { 0, 0x74, 1 }, Assert.Single(w.FramesFor(target))[..3]);
+        var received = Assert.Single(w.FramesFor(target));
+        Assert.Equal(new byte[] { 0, 0x74, 1 }, received[..3]);
+        var echo = Assert.Single(w.FramesFor(w.Speaker));
+        Assert.Equal(new byte[] { 0, 0x73, 1 }, echo[..3]);
+        Assert.Equal([mode, .. BitConverter.GetBytes(w.Speaker.WireUserId), 0, .. BitConverter.GetBytes(line.Line.Text.Length),
+            .. line.Line.Text, .. received[^141..]], echo[15..]);
+    }
+
+    [Fact]
+    public async Task Whisper_link_to_a_blocking_target_is_silent_on_both_sides()
+    {
+        using var w = LinkWorld();
+        var target = w.Add(2, DuelChannel, OtherArea);
+        await w.Fixture.SeedCore(LinkBagSlot, LinkGear().ToCore());
+        await BlacklistAsync(w, target, w.Speaker);
+
+        await w.SendRawAsync(w.Speaker, 0x01A9, LinkBody(1, "chat2"));
+
+        Assert.Empty(w.AllMessages);
+    }
+
+    [Fact]
+    public async Task Whisper_with_a_missing_item_only_returns_the_refusal()
+    {
+        using var w = LinkWorld();
+        var target = w.Add(2, FirstChannel, SpeakerArea);
+
+        await w.SendRawAsync(w.Speaker, 0x01A9, LinkBody(7, "chat2"));
+
+        w.AssertRefused(0x01A9);
+        Assert.Empty(w.MessagesFor(target));
     }
 
     [Theory]

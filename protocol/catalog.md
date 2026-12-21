@@ -1069,7 +1069,7 @@ CurrentImplementation：`Game/Blacklist/` 切片。CMD 0x0076 按名拉黑，成
 ## 2026-11-12 聊天单入口路由第一批（#61，CurrentImplementation，待实机）
 
 CurrentImplementation：CMD 0x0011 一个入口按 mode 分流——区域 3/45/46、队伍 2/9 回推 NOTI 0x000C（含发言者，
-因客户端发言后不本地显示，ClientStatic / Confirmed），私聊 1/7 用 NOTI 0x0041 只投给对方，频道喇叭 13 与服务器喇叭
+因客户端发言后不本地显示，ClientStatic / Confirmed），私聊 1/7 给对方推 NOTI 0x0041，给发言者回显 NOTI 0x000C，频道喇叭 13 与服务器喇叭
 11/12/57 扣物品后用 NOTI 0x0076，公会 6 用 NOTI 0x0041 发送带发言者名的消息，1:1 会话 43 用 NOTI 0x016F 只投会话对方（见下段）；其余 mode（含本地窗口的
 33／37）回 `[0, 0x11]`，成功不回应答。布局均为 ClientStatic，0x0076 含义 High；已更正 0x0011 的 u32（喇叭槽位／
 会话 id）。无 WireCaptured、无 ClientVerified；reason 0x11 的显示、私聊发送方那一行、喇叭数量显示待实机。
@@ -1103,8 +1103,8 @@ ClientStatic（Confirmed／High 分列各页）；70Reference 证实 70 未实�
 |---|---|---|---|---|
 | `0x01` | `0x01A9` | `ItemLinkChatDecoder` / `GameItemLinkChatCommand` | 同区、队伍、私聊、公会、既有喇叭 | [0x01A9](game/client-to-server/0x01A9.md) |
 | `0x01` CMD | `0x01A9` | `ItemLinkChatRefusal` | 仅拒绝，自动编码验证 | [0x01A9](game/client-to-server/0x01A9.md) |
-| `0x00` NOTI | `0x0173` | `ItemLinkChatLine` | 同区、队伍，最大 body 684B | [0x0173](game/server-to-client/NOTI-0x0173.md) |
-| `0x00` NOTI | `0x0174` | `NamedItemLinkChatLine` | 私聊、公会，最大 body 717B | [0x0174](game/server-to-client/NOTI-0x0174.md) |
+| `0x00` NOTI | `0x0173` | `ItemLinkChatLine` | 同区、队伍、私聊发送端回显（待实机），最大 body 684B | [0x0173](game/server-to-client/NOTI-0x0173.md) |
+| `0x00` NOTI | `0x0174` | `NamedItemLinkChatLine` | 私聊接收端、公会，最大 body 717B | [0x0174](game/server-to-client/NOTI-0x0174.md) |
 | `0x00` NOTI | `0x0175` | `ItemLinkMegaphone` | 喇叭，最大 body 975B | [0x0175](game/server-to-client/NOTI-0x0175.md) |
 
 ## 2026-11-11 辅助装备／魔法石开槽任务（#308，ClientVerified）
