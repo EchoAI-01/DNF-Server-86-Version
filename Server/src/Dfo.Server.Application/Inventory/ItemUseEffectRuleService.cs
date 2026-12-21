@@ -126,9 +126,12 @@ internal sealed class ItemUseEffectRuleService(IItemUseRuleService judgement, IS
         if (rule.RootTags.Contains("[monster summons]") || rule.RootTags.Contains("[event monster summons]"))
             return isConsumable && rule.RootTags.All(tag => OrdinaryItemTags.Contains(tag)
                 || tag is "[monster summons]" or "[event monster summons]" or "[hp recovery]" or "[mp recovery]") ? rule : null;
-        // A21 applies the original Remi's Touch recovery even though its PVF has no recovery tags.
-        var isLegacyRemi = itemId == 8 && isConsumable;
-        if (!hasExperienceEffect && rule.OneMatchBuff is null && !isLegacyRemi && !rule.RootTags.Any(ClientPotionEffectTags.Contains))
+        // A21 applies these two potion effects locally even though their PVF declares no server
+        // effect tags. 8 (Remi's Touch) is recorded in Document/tasks/consumable-use-374/effect-matrix.md;
+        // 1085 is the mana juice this change fixes. The server settles only the debit and cooldown;
+        // other client-only potions stay refused until their client evidence is recorded.
+        var isLegacyClientPotion = itemId is (8 or 1085) && isConsumable;
+        if (!hasExperienceEffect && rule.OneMatchBuff is null && !isLegacyClientPotion && !rule.RootTags.Any(ClientPotionEffectTags.Contains))
             return null;
         // A21 applies recovery locally on foods carrying [medal].
         var isRecoveryFood = isConsumable
