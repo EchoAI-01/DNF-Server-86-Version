@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Benefits;
 using Dfo.Server.Application.Benefits;
 using Dfo.Server.Abstractions.Activities;
 using Dfo.Server.Abstractions.Characters;
@@ -49,10 +50,16 @@ internal sealed class WeaknessDomainService(
             logger.LogWarning(exception, "Weakness application deferred character={CharacterId}; retained for retry", id);
             return false;
         }
+        // A prevent-weakness potion holds an active session benefit for its duration. A penalty that
+        // lands inside that window is consumed without ever reaching the character, which is what the
+        // potion sells; storing an entry anyway would make it a no-op.
+        var prevented = online.BenefitsOf(id)?.Read().Active is { } held
+            && held.Any(entry => entry.Benefit.Effects.OfType<PreventWeakness>().Any());
         lock (gate)
         {
             if (!pending.TryGetValue(id, out var current) || current != penalty) return false;
             pending.Remove(id);
+            if (prevented) return false;
             if (initial is { } value)
             {
                 if (value == 100) entries.Remove(id);
