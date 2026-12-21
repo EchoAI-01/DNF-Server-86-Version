@@ -12,6 +12,7 @@ internal sealed class LimitedCubeDomainService(
     ISelectedSessionDomainService sessions,
     IBusinessInventorySlotDomainService slots,
     IItemPlacementRuleService placements,
+    IItemSlotRuleService slotRules,
     IItemLifecycleDomainService lifecycle,
     IMaterialConsumptionDomainService materials,
     IAccountMaterialRuleService accounts,
@@ -41,11 +42,14 @@ internal sealed class LimitedCubeDomainService(
             return new(LimitedCubeRejection.ItemUnavailable);
         var cube = await cubeBound.Container.GetAsync(cubeBound.Slot.Index, cancellationToken).ConfigureAwait(false);
         var target = await targetBound.Container.GetAsync(targetBound.Slot.Index, cancellationToken).ConfigureAwait(false);
+        // Only one target piece is replaced. A stack larger than one is refused before any debit.
         if (cube is not { IsPile: true, Count: > 0 } || target is not { Count: 1 }
             || target.ItemId != expectedTargetItemId)
             return new(LimitedCubeRejection.ItemUnavailable);
+        var now = clock.GetUtcNow();
         if (cube.Snapshot.EquipmentLockId != 0 || cube.Snapshot.SortLockFlag != 0
-            || target.Snapshot.EquipmentLockId != 0 || target.Snapshot.SortLockFlag != 0)
+            || target.Snapshot.EquipmentLockId != 0 || target.Snapshot.SortLockFlag != 0
+            || cube.Snapshot.Lifetime.IsExpired(now) || target.Snapshot.Lifetime.IsExpired(now))
             return new(LimitedCubeRejection.ItemUnavailable);
 
         var definition = await cubeRules.DefinitionAsync(cube.ItemId, cancellationToken).ConfigureAwait(false);
@@ -56,7 +60,10 @@ internal sealed class LimitedCubeDomainService(
         // Resolve the outcome before any debit: a declared result without a placement definition must
         // refuse without consuming the cube or its materials.
         var placement = await placements.PlacementForAsync(result.ItemId, cancellationToken).ConfigureAwait(false);
-        if (placement is null) return new(LimitedCubeRejection.UnsupportedContent);
+        var destination = await placements.PlacementForAsync(result.ItemId, targetSlot.Space, cancellationToken)
+            .ConfigureAwait(false);
+        if (placement is null || destination is null || !slotRules.CanOccupySlot(targetSlot, destination))
+            return new(LimitedCubeRejection.UnsupportedContent);
         var replaced = target.Snapshot with
         {
             ItemId = result.ItemId,
