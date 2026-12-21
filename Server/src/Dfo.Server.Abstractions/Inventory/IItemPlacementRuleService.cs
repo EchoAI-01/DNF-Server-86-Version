@@ -50,6 +50,19 @@ public interface IItemPlacementRuleService
         await WornSlotForAsync(itemId, cancellationToken).ConfigureAwait(false) == slot;
 
     /// <summary>
+    /// Whether this item is an aura the archive files under the ordinary avatar slot but that may
+    /// also occupy the transmog slot.
+    /// </summary>
+    /// <remarks>
+    /// What a stored row may hold, not whether this character may put it there: the aura transmog
+    /// slot also requires the character to have opened it with a ticket, which the move path asks
+    /// its own state for. This is the one definition both the storage admission and the move
+    /// admission compose.
+    /// </remarks>
+    ValueTask<bool> MayOccupyAuraTransmogSlotAsync(int itemId, BusinessSlot slot, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(false);
+
+    /// <summary>
     /// What sort of thing this template is: a pile, or an individual piece of one of three kinds.
     /// </summary>
     /// <remarks>

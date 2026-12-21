@@ -51,9 +51,23 @@ internal sealed class ItemPlacementRuleService(
     public ValueTask<BusinessSlot?> WornSlotForAsync(int itemId, CancellationToken cancellationToken) =>
         equipmentSlots.GetAsync(itemId, cancellationToken);
 
-    public async ValueTask<bool> MayOccupyWornSlotAsync(int itemId, BusinessSlot slot, CancellationToken cancellationToken) =>
-        await equipmentSlots.GetAsync(itemId, cancellationToken).ConfigureAwait(false) == slot
-        || (await equipmentSlots.GetSupportWeaponAsync(itemId, cancellationToken).ConfigureAwait(false))?.Slot == slot;
+    public async ValueTask<bool> MayOccupyWornSlotAsync(int itemId, BusinessSlot slot, CancellationToken cancellationToken)
+    {
+        var normal = await equipmentSlots.GetAsync(itemId, cancellationToken).ConfigureAwait(false);
+        return normal == slot
+            || (await equipmentSlots.GetSupportWeaponAsync(itemId, cancellationToken).ConfigureAwait(false))?.Slot == slot
+            || await MayOccupyAuraTransmogSlotAsync(itemId, slot, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask<bool> MayOccupyAuraTransmogSlotAsync(int itemId, BusinessSlot slot,
+        CancellationToken cancellationToken)
+    {
+        // The archive gives every aura the ordinary avatar slot 9; slot 11 is the transmog slot.
+        // Whether this character has opened slot 11 is a separate fact the move path checks.
+        return slot == new BusinessSlot(BusinessInventorySpace.WornAvatar, 11)
+            && await equipmentSlots.GetAsync(itemId, cancellationToken).ConfigureAwait(false)
+            == new BusinessSlot(BusinessInventorySpace.WornAvatar, 9);
+    }
 
     /// <summary>
     /// The single place a thing is classified.

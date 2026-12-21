@@ -92,6 +92,22 @@ public sealed class AvatarAppearanceTests
     }
 
     [SkippableFact]
+    public async Task Aura_transmog_slot_accepts_an_aura_only_after_the_slot_is_open()
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH unavailable.");
+        using var f = Fixture();
+        await f.SeedCore(0, StackableItemCore.Create(8, 101590011, 123), InventoryContainerType.Avatar);
+
+        Assert.Equal(ItemMoveStatus.ItemCannotOccupySlot,
+            (await Move(f, new(BusinessInventorySpace.Avatar, 0), new(BusinessInventorySpace.WornAvatar, 11))).Status);
+
+        f.Sql("UPDATE characters SET aura_skin_slot=1");
+        Assert.Equal(ItemMoveStatus.Moved,
+            (await Move(f, new(BusinessInventorySpace.Avatar, 0), new(BusinessInventorySpace.WornAvatar, 11))).Status);
+        Assert.Equal(1, f.Scalar("SELECT COUNT(*) FROM item_slots WHERE owner_id=1 AND list_type=3 AND slot_index=11"));
+    }
+
+    [SkippableFact]
     public async Task Real_PVF_wear_and_reverse_swap_copy_the_previous_appearance_and_empty_equip_persists_zero()
     {
         Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH unavailable.");

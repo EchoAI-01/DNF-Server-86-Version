@@ -186,7 +186,7 @@ public sealed class SecondWeaponTests(ArchiveContentFixture archive) : IClassFix
                     new ItemPlacementRuleService(archive.Placements, archive.EquipmentSlots),
                     new ItemSlotRuleService(),
                     new CareerWearing(new CharacterCareer(FemaleSwordman, growType), rules),
-                    mirrors: TestRequired.Absent<IItemMirrorDomainService>()),
+                    mirrors: TestRequired.Absent<IItemMirrorDomainService>(), entries: TestRequired.Absent<Dfo.Server.Abstractions.Persistence.ICharacterEntryTable>()),
                 creatures: TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureRuntimeDomainService>(),
                 sessions: TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService>(),
                 cargo: TestRequired.Absent<ICargoTransferDomainService>()),

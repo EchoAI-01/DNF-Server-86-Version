@@ -225,7 +225,7 @@ public sealed class CreatureGoesBackOnTests
                 move: new InventoryMoveDomainService(
                     TestRequired.SlotsOver(containers),
                     new ItemMovementDomainService(
-                        rules, new ItemSlotRuleService(), new CreatureGoesBackOnTestsWearEligibility(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>()), creatures: TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureRuntimeDomainService>(), sessions: TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService>(), cargo: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.ICargoTransferDomainService>()),
+                        rules, new ItemSlotRuleService(), new CreatureGoesBackOnTestsWearEligibility(), mirrors: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemMirrorDomainService>(), entries: TestRequired.Absent<Dfo.Server.Abstractions.Persistence.ICharacterEntryTable>()), creatures: TestRequired.Absent<Dfo.Server.Abstractions.Creatures.ICreatureRuntimeDomainService>(), sessions: TestRequired.Absent<Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService>(), cargo: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.ICargoTransferDomainService>()),
                 scope: this.scope);
         }
 

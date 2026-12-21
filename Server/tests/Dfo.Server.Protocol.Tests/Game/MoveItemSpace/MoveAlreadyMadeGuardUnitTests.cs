@@ -158,7 +158,7 @@ public sealed class MoveAlreadyMadeGuardUnitTests
                 new ItemPlacementRuleService(new EquipmentPlacementSource(), new NoWearables()),
                 new ItemSlotRuleService(),
                 new AlwaysWearable(),
-                mirrors: TestRequired.Absent<IItemMirrorDomainService>());
+                mirrors: TestRequired.Absent<IItemMirrorDomainService>(), entries: TestRequired.Absent<Dfo.Server.Abstractions.Persistence.ICharacterEntryTable>());
             var domain = new InventoryMoveDomainService(
                 slots,
                 movement,
