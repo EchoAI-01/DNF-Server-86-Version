@@ -33,8 +33,8 @@ public sealed record GameSendChatCommand(NetworkDispatchContext Dispatch, SendCh
 /// <summary>The one entry every chat line takes: wire mode to scope, scope to recipients, one line to each.</summary>
 /// <remarks>
 /// A line that went through, or that reached no one, is not answered: the A21 client does not wait
-/// for an answer to a chat line. Nor does it show its own line when sending, so every scope but a
-/// whisper includes the speaker. A whisper reaches only its target, as on the 70 server.
+/// for an answer to a chat line. The main chat window needs its own line back. For whispers the
+/// named line goes to the target and the speaker gets a separate echo only if the target is eligible.
 /// <para>
 /// A line in a 1:1 conversation window is the exception on both counts: the client writes it into
 /// its own window as it sends it, so it goes only to the other member, and it is never refused --
@@ -176,6 +176,13 @@ internal sealed partial class GameSendChatCommandHandler(
             await projections.ProjectAsync(new NotificationAudience.TheseCharacters(members),
                 new ChatMessagePosted(line, speaker.CharacterId, followUp), ct)
                 .ConfigureAwait(false);
+            if (route.Kind == ChatKind.Whisper)
+            {
+                // The target may be on another channel, but the speaker can resolve its own local UID.
+                var echo = new ChatLineMessage(request.Mode, speaker.WireUserId, request.Text);
+                await outbox.RegisterSessionNotiAsync(speaker, items is null ? echo : new ItemLinkChatLine(echo, items), ct)
+                    .ConfigureAwait(false);
+            }
         }
         else if (followUp.Count != 0)
             await outbox.RegisterExplicitAsync(connection.ConnectionId, new(followUp, []), ct).ConfigureAwait(false);

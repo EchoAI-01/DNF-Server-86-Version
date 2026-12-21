@@ -31,6 +31,27 @@ public sealed class ChatWireTests
     }
 
     [PvfFact]
+    public async Task A_whisper_echoes_once_by_uid_and_arrives_once_by_name()
+    {
+        using var timeout = new CancellationTokenSource(CharacterizationCollection.Budget);
+        await using var server = await CharacterizationHost.StartAsync(null, timeout.Token);
+        using var a = await server.EnterWorldAsync("a", "whisper-a", "WhisperA", timeout.Token);
+        using var b = await server.EnterWorldAsync("b", "whisper-b", "WhisperB", timeout.Token);
+
+        await a.SendAsync(0x0011, [.. Line(1, "psst"u8), .. Counted("WhisperB"u8), 1], timeout.Token);
+        await a.FenceAsync(timeout.Token);
+        await b.FenceAsync(timeout.Token);
+
+        static bool IsChat(WireFrame frame) => frame.Is(0x00, 0x000C) || frame.Is(0x00, 0x0041);
+        var echo = Assert.Single(a.Frames, IsChat);
+        var incoming = Assert.Single(b.Frames, IsChat);
+        Assert.True(echo.Is(0x00, 0x000C));
+        Assert.Equal([1, .. BitConverter.GetBytes(a.WireUserId), 0, .. Counted("psst"u8)], echo.Body.ToArray());
+        Assert.True(incoming.Is(0x00, 0x0041));
+        Assert.Equal([1, 0, .. Counted("WhisperA"u8), 0, .. Counted("psst"u8)], incoming.Body.ToArray());
+    }
+
+    [PvfFact]
     public async Task A_link_carries_current_equipment_and_the_archive_name_to_another_client()
     {
         using var timeout = new CancellationTokenSource(CharacterizationCollection.Budget);

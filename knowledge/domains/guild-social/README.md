@@ -247,7 +247,8 @@ updated: 2026-12-19
 
 - **统一发言入口**：客户端所有聊天与喇叭均走 `CMD 0x0011`（物品链接走 `0x01A9`），按 `mode` 分流：
   - 区域/普通（mode 3/45/46）、队伍（mode 2/9）：推 `NOTI-0x000C`（物品链接推 `NOTI-0x0173`）。
-  - 私聊（mode 1/7/36/37/38）与公会（mode 6）：推 `NOTI-0x0041`（带发送者角色名，支持跨频道正确显示；物品链接推 `NOTI-0x0174`）。
+  - [私聊](../../../protocol/game/client-to-server/0x0011.md)（mode 1/7）仅在目标在线、非本人且未拉黑发送者时向发送者回显一次。接收端按发送者角色名显示，支持跨频道。带装备的私聊双方共用同一份[物品预览](../../../protocol/game/client-to-server/0x01A9.md)。
+  - 公会（mode 6）推 `NOTI-0x0041`，物品链接推 `NOTI-0x0174`。
   - 服务器/频道/GM/特殊喇叭（mode 11/12/13/14/15/34/50/56/57）：校验并扣除对应背包槽位喇叭道具，推 `NOTI-0x0076`（物品链接推 `NOTI-0x0175`）。
 - **1:1 独立会话（`OneToOneChat`）**：由 `ChatConversationDomainService` 管理开窗（`0x01A3` → `NOTI-0x016A`）、离窗（`0x01A5` → `NOTI-0x016E`）、状态上报（`0x01A6`）与消息（`0x0011` mode 43/48 → `NOTI-0x016F`），断线与切角由 `ConversationDepartureParticipant` 清理，开窗与发言均受黑名单拦截。
 - **快捷聊天（`SaveQuickChat`）**：`0x0170` 持久化账号级快捷短语至 `account_settings`（`quickchat_bank0`/`quickchat_bank1`）。
