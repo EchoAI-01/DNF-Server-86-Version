@@ -375,6 +375,17 @@ internal sealed class OnlineStateRegistry(IDomainTransactionAccessor transaction
         }
     }
 
+    internal bool HasLocalRelayGrant(GameSessionIdentity session, Guid listener)
+    {
+        lock (sync)
+            return relayIdentities.TryGetValue(session, out var identity)
+                && relayGrants.TryGetValue(identity, out var grant) && grant == (session, listener)
+                && byId.TryGetValue(session.OnlineUserId, out var user)
+                && user.Connection.ConnectionId == session.ConnectionId
+                && user.Connection.RemoteAddress is { } address
+                && System.Net.IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
+    }
+
     internal GameSessionIdentity? ResolveRelayIdentity(int identity, Guid listener, System.Net.IPAddress address)
     {
         lock (sync)

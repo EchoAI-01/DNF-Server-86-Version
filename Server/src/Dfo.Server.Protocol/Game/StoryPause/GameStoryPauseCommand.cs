@@ -1,5 +1,6 @@
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.Sessions;
+using Dfo.Server.Abstractions.Raids;
 using Dfo.Server.Data.Networking;
 using Microsoft.Extensions.Logging;
 using Dfo.Server.Application.Commands;
@@ -15,6 +16,9 @@ public sealed record GameStoryPauseCommand(NetworkDispatchContext Dispatch, Stor
 public sealed class GameStoryPauseCommandHandler(
     ISelectedSessionDomainService selectedSessions,
     IGameCommandOutbox sender,
+    IAntonRaidDomainService raids,
+    IAntonRaidRewardSettlementDomainService settlements,
+    TimeProvider clock,
     ILogger<StoryPauseHandler> logger) : ICommandHandler<GameStoryPauseCommand, bool>
 {
     public async ValueTask<bool> HandleAsync(CommandExecutionContext execution,
@@ -45,6 +49,10 @@ public sealed class GameStoryPauseCommandHandler(
                 [new StoryPauseNotification(session.WireUserId, message.PauseFlag, message.RequestType)],
                 []),
             cancellationToken).ConfigureAwait(false);
+        if (message is { RequestType: 1, PauseFlag: 0 or 1 } && raids.SettlementOf(session) is { } phase)
+            settlements.ObserveMovie(phase.Instance, phase.Phase, session.CharacterId,
+                message.PauseFlag == 0 ? AntonRaidMovieEvent.WindowOpened : AntonRaidMovieEvent.WindowClosed,
+                clock.GetUtcNow());
         return true;
     }
 }

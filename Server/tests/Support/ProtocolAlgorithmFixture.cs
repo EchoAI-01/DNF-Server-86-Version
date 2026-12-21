@@ -368,6 +368,8 @@ internal static class ProtocolAlgorithmFixture
             return TestRequired.Absent<IAntonConquestDomainService>();
         if (type == typeof(Dfo.Server.Protocol.Game.AntonRaid.AntonRaidSquadProjection))
             return Create<Dfo.Server.Protocol.Game.AntonRaid.AntonRaidSquadProjection>();
+        if (type == typeof(Dfo.Server.Protocol.Game.AntonRaid.AntonRaidObserverRosters))
+            return Create<Dfo.Server.Protocol.Game.AntonRaid.AntonRaidObserverRosters>();
         if (type == typeof(StreetAssaultBattleProjection))
             return Create<StreetAssaultBattleProjection>(
                 new StreetAssaultResultNotices(TimeProvider.System),

@@ -112,11 +112,6 @@ internal sealed record AntonRaidChangedNotice(uint Number, AntonRaidRecruitmentS
     public ServerMessageType MessageType => ServerMessageType.GameAntonRaidChanged;
 }
 
-internal sealed record AntonRaidApprovalNotice(ushort Sender, int PeerValue) : IGameNotiMessage
-{
-    public ServerMessageType MessageType => ServerMessageType.GamePartyInviteRequest;
-}
-
 internal sealed class AntonRaidTownLoadedEncoder : GameNotiMessageEncoder<AntonRaidTownLoaded>
 {
     protected override IReadOnlyList<GameMessagePayload> EncodePayloads(AntonRaidTownLoaded message) =>
@@ -162,33 +157,34 @@ internal sealed class AntonRaidChangedEncoder : GameNotiMessageEncoder<AntonRaid
     }
 }
 
-internal sealed class AntonRaidApprovalEncoder : GameNotiMessageEncoder<AntonRaidApprovalNotice>
-{
-    protected override IReadOnlyList<GameMessagePayload> EncodePayloads(AntonRaidApprovalNotice message)
-    {
-        var body = new byte[13];
-        BinaryPrimitives.WriteUInt16LittleEndian(body, message.Sender);
-        body[2] = 10;
-        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(3), message.PeerValue);
-        return OnePayload(message, body);
-    }
-}
-
 internal static class AntonRaidFrameFields
 {
+    internal static void WriteStage(BinaryWriter writer, AntonRaidStage stage, byte phase)
+    {
+        (byte state, byte argument) = stage switch
+        {
+            AntonRaidStage.Recruiting => ((byte)0, (byte)0),
+            AntonRaidStage.Attacking => ((byte)2, phase),
+            AntonRaidStage.Settling => ((byte)3, (byte)0),
+            AntonRaidStage.Completed => ((byte)4, (byte)0),
+            AntonRaidStage.Failed => ((byte)4, (byte)1),
+            AntonRaidStage.Break => ((byte)5, (byte)0),
+            _ => throw new ArgumentOutOfRangeException(nameof(stage)),
+        };
+        writer.Write(state);
+        writer.Write(argument);
+    }
+
     internal static void WriteRaid(BinaryWriter writer, AntonRaidRecruitmentSnapshot raid)
     {
         writer.Write(raid.Number);
         writer.Write(raid.Title.Length);
         writer.Write(raid.Title.Span);
         writer.Write((byte)0);
-        writer.Write(raid.Stage switch
-        {
-            AntonRaidStage.Preparing => raid.PreparingFromIntermission ? (byte)5 : (byte)0,
-            AntonRaidStage.Failed => (byte)4,
-            _ => (byte)raid.Stage,
-        });
-        writer.Write(raid.Stage == AntonRaidStage.Attacking ? raid.Phase : raid.Stage == AntonRaidStage.Failed ? (byte)1 : (byte)0);
+        var stage = raid.Stage == AntonRaidStage.Preparing
+            ? raid.PreparingFromIntermission ? AntonRaidStage.Break : AntonRaidStage.Recruiting
+            : raid.Stage;
+        WriteStage(writer, stage, raid.Phase);
         writer.Write(0u);
         WriteMember(writer, raid.Leader);
     }

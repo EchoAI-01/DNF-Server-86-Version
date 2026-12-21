@@ -15,12 +15,29 @@ internal sealed record AntonRaidRuntimeNotice(ServerMessageType MessageType, Rea
         return new(type, stream.ToArray());
     }
 
-    internal static AntonRaidRuntimeNotice State(AntonRaidStage stage, byte phase) =>
-        Write(ServerMessageType.GameAntonRaidState, writer =>
-        {
-            writer.Write(stage == AntonRaidStage.Failed ? (byte)4 : (byte)stage);
-            writer.Write(stage == AntonRaidStage.Failed ? (byte)1 : stage == AntonRaidStage.Attacking ? phase : (byte)0);
-        });
+    internal static IReadOnlyList<IGameNotiMessage> Board(AntonRaidRecruitmentChange change,
+        DateTimeOffset now, bool phaseOpening = false)
+    {
+        if (change.Raid is not { } view || view.Access.Closing || view.Stage == AntonRaidStage.Settling)
+            return []; // Rewards own the movie/card UI. Never replay state 4 as a lifecycle marker.
+        if (view.Stage == AntonRaidStage.Preparing)
+            return view.Deadline is { } until
+                ? [.. Timer(until, now), new AntonRaidRuntimeNotice(ServerMessageType.GameAntonRaidPrepare, ReadOnlyMemory<byte>.Empty)]
+                : [];
+        var state = State(view.Stage, view.Phase);
+        if (view.Stage == AntonRaidStage.Break && view.Deadline is { } end)
+            return [state, .. Timer(end, now, kind: 1)];
+        if (view.Stage != AntonRaidStage.Attacking)
+            return [state];
+        if (change.Battle is not { } battle || battle.Instance != view.AttemptId
+            || battle.Phase != view.Phase || battle.Number != view.Number)
+            throw new InvalidOperationException("Raid opening and battle must refer to the same attempt and phase.");
+        return [state, .. AntonRaidCombatFrames.Snapshot(battle.WithLineup(view.Members), now,
+            includeMovieSymbols: phaseOpening)];
+    }
+
+    private static AntonRaidRuntimeNotice State(AntonRaidStage stage, byte phase) =>
+        Write(ServerMessageType.GameAntonRaidState, writer => AntonRaidFrameFields.WriteStage(writer, stage, phase));
 
     internal static AntonRaidRuntimeNotice Tickets(IReadOnlyList<AntonRaidTicket> tickets) =>
         Write(ServerMessageType.GameAntonRaidTickets, writer =>

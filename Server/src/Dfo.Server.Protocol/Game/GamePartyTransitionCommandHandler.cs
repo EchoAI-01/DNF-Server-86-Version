@@ -196,6 +196,13 @@ internal sealed partial class GamePartyTransitionCommandHandler :
                 ? currentRun.Participants.OrderBy(value => value.Slot).ToArray()
                 : [new DungeonRunParticipant(session.AccountId, session.CharacterId, 0, true)];
         var leader = participants.SingleOrDefault(value => value.IsLeader);
+        if (currentRun?.Layout.Mode is DungeonRunMode.AntonRaid && leaving && message.Option == 2
+            && leader is not null && leader.CharacterId != session.CharacterId)
+        {
+            await ReturnRaidMemberAsync(execution, currentRun, new(session, result, position),
+                new EplpCommandResponse(message.State, message.Option), cancellationToken).ConfigureAwait(false);
+            return;
+        }
         if (leader is null || leader.CharacterId != session.CharacterId)
         {
             logger.LogWarning(
@@ -251,16 +258,9 @@ internal sealed partial class GamePartyTransitionCommandHandler :
 
             if (currentRun is not null)
             {
-                dungeonDepartures.BeforeWrite(new(currentRun.RunId, DungeonDepartureReason.PartyReturn, currentRun,
-                    [.. returning.Select(member => new DungeonDepartingMember(member.Session.CharacterId, member.Session, false))]));
-                var ended = await workUnits.WriteAsync(execution, new("end-dungeon-run",
-                    ProtectedParticipants(returning.Select(member => member.Session).ToArray(), session)),
-                    (_, token) => exits.EndWholeRunAsync(currentRun.RunId, token), cancellationToken).ConfigureAwait(false);
-                foreach (var character in ended)
-                    endedCharacters.Add(character);
+                endedCharacters = await EndPartyRunAsync(execution, session, currentRun, returning, cancellationToken)
+                    .ConfigureAwait(false);
                 runEnded = endedCharacters.Count > 0;
-                await dungeonDepartures.DepartAsync(new(currentRun.RunId, DungeonDepartureReason.PartyReturn, currentRun,
-                    PartyReturnMembers(currentRun.RunId, returning, endedCharacters)), cancellationToken).ConfigureAwait(false);
             }
             if (currentRun is not null && !runEnded)
                 return;
@@ -334,6 +334,20 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         TownReturnView Runtime,
         CharacterPositionState Position);
 
+    private async ValueTask<HashSet<CharacterId>> EndPartyRunAsync(CommandExecutionContext execution,
+        SelectedSessionIdentity leader, DungeonRunState run, IReadOnlyList<ReturnMember> returning, CancellationToken ct)
+    {
+        dungeonDepartures.BeforeWrite(new(run.RunId, DungeonDepartureReason.PartyReturn, run,
+            [.. returning.Select(member => new DungeonDepartingMember(member.Session.CharacterId, member.Session, false))]));
+        var ended = await workUnits.WriteAsync(execution, new("end-dungeon-run",
+            ProtectedParticipants(returning.Select(member => member.Session).ToArray(), leader)),
+            (_, token) => exits.EndWholeRunAsync(run.RunId, token), ct).ConfigureAwait(false);
+        var released = ended.ToHashSet();
+        await dungeonDepartures.DepartAsync(new(run.RunId, DungeonDepartureReason.PartyReturn, run,
+            PartyReturnMembers(run.RunId, returning, released)), ct).ConfigureAwait(false);
+        return released;
+    }
+
     // The returning members, plus every character the whole-run end released that did not answer the return
     // (not in the world, or its view or position could not be read): those are finished under the session the
     // run's frozen audience holds for them, if any.
@@ -385,6 +399,73 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         }
     }
 
+    private async ValueTask GiveUpRaidAsync(CommandExecutionContext execution, DungeonRunState run,
+        ReturnMember caller, CancellationToken ct)
+    {
+        var session = caller.Session;
+        if (parties.KeyOf(session.CharacterId) != run.PartyKey || parties.FindByKey(run.PartyKey) is not { } squad)
+            return;
+        if (squad.LeaderCharacterId != session.CharacterId)
+        {
+            await ReturnRaidMemberAsync(execution, run, caller, new GiveUpGameResponse(), ct).ConfigureAwait(false);
+            return;
+        }
+
+        var returning = new List<ReturnMember> { caller };
+        foreach (var peer in squad.Members.Where(member => member.CharacterId != session.CharacterId))
+        {
+            if (!sessions.TryGetInWorld(peer.CharacterId, out var other)
+                || runs.Find(peer.CharacterId)?.RunId != run.RunId
+                || await currentViews.TryLoadReturnAsync(other, ct).ConfigureAwait(false) is not { } view
+                || onlineCharacters.PositionOf(other) is not { } position)
+                return;
+            returning.Add(new(other, view, position));
+        }
+        var released = await EndPartyRunAsync(execution, session, run, returning, ct).ConfigureAwait(false);
+        if (!released.Contains(session.CharacterId))
+            return;
+        var entries = returning.Where(member => released.Contains(member.Session.CharacterId) && sessions.IsInWorld(member.Session))
+            .Select(member => new TownAreaEntry(member.Session, member.Runtime, member.Position, ProjectWeaknessBeforeTown: true))
+            .ToArray();
+        using (ordering.Begin("Raid squad return before leader acknowledgement", OutboundDelivery.BestEffort))
+        {
+            foreach (var entry in entries.OrderBy(entry => entry.Session == session))
+                await outbox.RegisterSessionExplicitAsync(entry.Session, new([new GiveUpGameResponse()], []), ct).ConfigureAwait(false);
+        }
+        var count = await ReturnTownAsync(entries, ct).ConfigureAwait(false);
+        logger.LogInformation("Anton squad return leader={Leader} run={Run} released={Released} returned={Returned}",
+            session.CharacterId, run.RunId, released.Count, count);
+    }
+
+    private async ValueTask ReturnRaidMemberAsync(CommandExecutionContext execution, DungeonRunState run,
+        ReturnMember caller, IGameCmdMessage reply, CancellationToken ct)
+    {
+        var session = caller.Session;
+        var change = await workUnits.WriteAsync(execution, new("anton-raid.leave-squad", [CaptureParticipant(session)]),
+            async (_, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                var result = raids.LeaveSortieSquad(session, run.RunId);
+                if (!result.Succeeded)
+                    return result;
+                dungeonDepartures.BeforeWrite(new(run.RunId, DungeonDepartureReason.GiveUp, run,
+                    [new DungeonDepartingMember(session.CharacterId, session, false)]));
+                if (!await runs.EndAsync(session.CharacterId, run.RunId).ConfigureAwait(false))
+                    throw new InvalidOperationException("The detached raid member still holds the dungeon run.");
+                return result;
+            }, ct).ConfigureAwait(false);
+        if (!change.Succeeded)
+            return;
+        await dungeonDepartures.DepartAsync(new(run.RunId, DungeonDepartureReason.GiveUp, run,
+            [new DungeonDepartingMember(session.CharacterId, session, true)]), ct).ConfigureAwait(false);
+        await raidSquads.DeliverChangesAsync(change.Changes, ct).ConfigureAwait(false);
+        await outbox.RegisterSessionExplicitAsync(session, new([reply], []), ct).ConfigureAwait(false);
+        var count = await ReturnTownAsync([new TownAreaEntry(session, caller.Runtime, caller.Position,
+            ProjectWeaknessBeforeTown: true)], ct).ConfigureAwait(false);
+        logger.LogInformation("Anton member return character={Character} raid={Raid} run={Run} returned={Returned}",
+            session.CharacterId, change.Number, run.RunId, count);
+    }
+
     private async ValueTask GiveUpOrdinaryAsync(
         CommandExecutionContext execution, NetworkDispatchContext context,
         SelectedSessionIdentity session, CancellationToken cancellationToken)
@@ -404,6 +485,12 @@ internal sealed partial class GamePartyTransitionCommandHandler :
         if (!sessions.IsInWorld(session))
             return;
         var currentRun = runs.Find(session.CharacterId);
+        if (currentRun?.Layout.Mode is DungeonRunMode.AntonRaid)
+        {
+            await GiveUpRaidAsync(execution, currentRun, new(session, result, position), cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
         if (currentRun?.Layout.Mode is DungeonRunMode.Guardian)
             _ = await workUnits.WriteAsync(execution, new("guardian-altar.give-up", [CaptureParticipant(session)]),
                 async (_, token) => new GuardianAltar.GuardianAltarMutation(Action: await guardian.AbandonAsync(session, token).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false);

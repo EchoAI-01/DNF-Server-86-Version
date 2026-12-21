@@ -51,6 +51,8 @@ BodyLength = 未知（字段集合已知不完整）
 
 ## A21 静态复核（S2C NOTI 0x024D）
 
+**ClientStatic / Confirmed（2026-12-20）**。本号在 RVA `0x00D481D8` 传固定类别 10，`0x0166087E` 写入聊天对象 `+0x18`。指挥团发言横幅要求此处为 53，走 [NOTI 000C 的专用显示分支](NOTI-0x000C.md)，不能用本号首字节选择该样式。
+
 **ClientStatic / Confirmed**。A21 RVA `0x00D5FE94` 注册 handler `0x00D48180`。`0x00D4819C` 读首个 `u8` 后未使用，`0x00D481AF → 0x0234FCB0 → 0x0234FC10` 读取长度前缀文本，正常非空为 1–255B。`0x00D481E8 → 0x01660850 → 0x016600C0` 按固定类别 10 投递聊天。该链不写团状态或团面板。同号[强化房选装 CMD](../client-to-server/0x024D.md) 独立。
 
 **ContentStatic / CurrentImplementation**。dev 含安图恩两阶段与时限配置及战况 UI。本地已获取的主线 `2c83ccebc` 已接超时收尾，失败用 [NOTI `0x024C`](NOTI-0x024C.md)，未见本号公告。[既有验收记录](../../../Document/tasks/anton-raid/delivery/verification.md) 列原生失守后续为待验。

@@ -63,11 +63,11 @@ public sealed partial class PartyService
                 var previous = party.Members.OfType<PartyMemberState>()
                     .Select(member => member.Character).ToArray();
                 var roster = rosters[i] ?? [];
-                if (previous.SequenceEqual(roster))
+                var previousLeader = previous.Length == 0 ? (CharacterId?)null : party.LeaderCharacterId;
+                var nextLeader = roster.FirstOrDefault()?.CharacterId;
+                if (previousLeader == nextLeader && previous.Length == roster.Length && previous.All(member => roster.Contains(member)))
                     continue;
 
-                var previousLeader = previous.FirstOrDefault()?.CharacterId;
-                var nextLeader = roster.FirstOrDefault()?.CharacterId;
                 var clearAudience = previous.Where(member => previousLeader != nextLeader
                     || !roster.Any(next => member.CharacterId == next.CharacterId));
                 changes.Add(new LeaseRosterChange(party, roster, previous,

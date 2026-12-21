@@ -174,6 +174,8 @@ public sealed class SendChatCodecTests
     [InlineData(57, ChatKind.ServerMegaphone, 10151255)]
     [InlineData(43, ChatKind.Conversation, null)]
     [InlineData(48, ChatKind.PublicUpgrade, null)]
+    [InlineData(52, ChatKind.Raid, null)]
+    [InlineData(53, ChatKind.RaidLeader, null)]
     internal void Supported_modes_map_to_their_kind_and_megaphone_item(byte mode, ChatKind kind, int? item)
     {
         var route = ChatWireModes.Route(mode);
@@ -185,7 +187,7 @@ public sealed class SendChatCodecTests
     [Fact]
     public void Every_other_mode_is_unmapped()
     {
-        byte[] supported = [1, 2, 3, 6, 7, 9, 11, 12, 13, 43, 45, 46, 48, 57];
+        byte[] supported = [1, 2, 3, 6, 7, 9, 11, 12, 13, 43, 45, 46, 48, 52, 53, 57];
         for (var mode = 0; mode <= byte.MaxValue; mode++)
             Assert.Equal(supported.Contains((byte)mode), ChatWireModes.Route((byte)mode) is not null);
     }

@@ -11,6 +11,8 @@ internal enum ChatKind
     ServerMegaphone,
     Conversation,
     PublicUpgrade,
+    Raid,
+    RaidLeader,
 }
 
 /// <summary>What a supported wire mode means.</summary>
@@ -59,6 +61,8 @@ internal static class ChatWireModes
         57 => new(ChatKind.ServerMegaphone, 10151255),
         43 => new(ChatKind.Conversation),
         48 => new(ChatKind.PublicUpgrade),
+        52 => new(ChatKind.Raid),
+        53 => new(ChatKind.RaidLeader),
         _ => null,
     };
 

@@ -27,7 +27,7 @@ internal sealed partial class AntonRaidDomainService
         if (Of(leader) is not { Stage: AntonRaidStage.Attacking, Combat: { } combat } raid
             || RecruitmentChannel(leader) != raid.Channel || !combat.AttackOpenAt(clock.GetUtcNow()))
             return null;
-        var squad = raid.Members.Single(member => member.Session == leader).Squad;
+        var squad = raid.CurrentSquad(parties, raid.Members.Single(member => member.Session == leader));
         if (squad == 0 || parties.FindByKey(raid.Lease.Keys[squad - 1])?.LeaderCharacterId != leader.CharacterId
             || selection != 0 && !WithoutAbortedEntries(combat).HasCapacity(selection, squad))
             return null;
@@ -62,15 +62,17 @@ internal sealed partial class AntonRaidDomainService
         var combat = WithoutAbortedEntries(live);
         if (!combat.HasCapacity(context.DungeonId, identity.Squad, source))
             return DungeonEntryAttempt.Refused(DungeonEntryFailure.MissingPrerequisite);
-        var roster = SquadOrder(raid, identity.Squad, raid.Members.Where(member => member.Squad == identity.Squad
-            && member.RejoinUntil is null && !raid.DeferredSquadMembers.Contains(member.Session.CharacterId))).ToArray();
+        var roster = raid.Lineup(parties).Where(member => member.Squad == identity.Squad
+            && member.RejoinUntil is null).ToArray();
         var party = parties.FindByKey(raid.Lease.Keys[identity.Squad - 1]);
         if (roster.Length == 0 || party is null || roster.Any(member => !sessions.IsInWorld(member.Session))
-            || !context.Participants.OrderBy(member => member.Slot).Select(member => member.CharacterId)
-                .SequenceEqual(roster.Select(member => member.Session.CharacterId))
+            || party.Members.Length != roster.Length
+            || roster.FirstOrDefault(member => member.Session.CharacterId == party.LeaderCharacterId) is not { } leader
+            || !context.Participants.OrderBy(member => member.Slot).Select(member => (member.CharacterId, member.Slot))
+                .SequenceEqual(party.Members.OrderBy(member => member.Slot).Select(member => (member.CharacterId, member.Slot)))
             || context.Participants.SingleOrDefault(member => member.IsLeader)?.CharacterId != party.LeaderCharacterId)
             return DungeonEntryAttempt.Refused(DungeonEntryFailure.MissingPrerequisite);
-        if (source is not null && (HatcherySelection(roster[0].Session, context.DungeonId) != context.Facts.Intent
+        if (source is not null && (HatcherySelection(leader.Session, context.DungeonId) != context.Facts.Intent
             || context.Participants.Any(member => dungeonRuns.Find(member.CharacterId)?.RunId != source)))
             return DungeonEntryAttempt.Refused(DungeonEntryFailure.MissingPrerequisite);
 
@@ -114,11 +116,7 @@ internal sealed partial class AntonRaidDomainService
             || owned.Sortie.Participants.ContainsKey(session.CharacterId))
             return;
         var combat = owned.Combat.Copy();
-        var participants = new Dictionary<CharacterId, SelectedSessionIdentity>(owned.Sortie.Participants)
-        {
-            [session.CharacterId] = session,
-        };
-        combat.Sorties[owned.Sortie.Squad] = owned.Sortie with { Participants = participants };
+        combat.Sorties[owned.Sortie.Squad] = owned.Sortie.WithReady(session);
         combat.Participants.Add(session.CharacterId);
         await PublishCombatAsync(owned.Raid, combat, ct, participation: true).ConfigureAwait(false);
         StageCombat(owned.Raid, combat);
@@ -128,15 +126,32 @@ internal sealed partial class AntonRaidDomainService
         IReadOnlyList<SelectedSessionIdentity> participants, CancellationToken ct)
     {
         GameplayWriteAssertion.Writing(nameof(AntonRaidDomainService) + "." + nameof(CompleteClearAsync));
-        if (RaidSortie(death.Run) is not { } owned) return;
+        await TryClearSortieAsync(death.Run, participants, death.OccurredAt, ct).ConfigureAwait(false);
+    }
+
+#if ANTON_RAID_LAB
+    public ValueTask<bool> TryLabClearAsync(DungeonRunState run, IReadOnlyList<SelectedSessionIdentity> members, CancellationToken ct)
+    {
+        GameplayWriteAssertion.Writing(nameof(TryLabClearAsync));
+        return TryClearSortieAsync(run, members, null, ct, requireAll: true);
+    }
+#endif
+
+    private async ValueTask<bool> TryClearSortieAsync(DungeonRunState run,
+        IReadOnlyList<SelectedSessionIdentity> participants, DateTimeOffset? occurredAt, CancellationToken ct, bool requireAll = false)
+    {
+        if (RaidSortie(run) is not { } owned) return false;
         var present = participants.Where(member => sessions.IsInWorld(member) && Of(member) == owned.Raid
                 && owned.Sortie.Participants.GetValueOrDefault(member.CharacterId) == member
-                && death.Run.ReadyParticipants.Contains(member.CharacterId))
+                && run.ReadyParticipants.Contains(member.CharacterId))
             .Select(member => member.CharacterId).ToArray();
+        if (requireAll && (present.Length != run.Participants.Count || present.Length != participants.Count))
+            return false;
         var next = owned.Combat.Copy();
-        var now = death.OccurredAt ?? clock.GetUtcNow();
-        if (!next.Clear(owned.Sortie, present, now, Random.Shared.Next())) return;
+        var now = occurredAt ?? clock.GetUtcNow();
+        if (!next.Clear(owned.Sortie, present, now, Random.Shared.Next())) return false;
         await CommitCombatResultAsync(owned.Raid, next, now, ct, participation: true).ConfigureAwait(false);
+        return true;
     }
 
     public async ValueTask RegisterDeathAsync(SelectedSessionIdentity session, DungeonRunState run, CancellationToken ct)
@@ -170,10 +185,13 @@ internal sealed partial class AntonRaidDomainService
         return true;
     }
 
+    public bool IsInCombatPhase(SelectedSessionIdentity session, Guid instance, byte phase) =>
+        Of(session)?.Combat is { } combat && combat.Instance == instance && combat.Phase == phase;
+
     public AntonRaidCombatSnapshot? CombatSnapshot(SelectedSessionIdentity session)
     {
         if (Of(session) is not { Combat: { } combat } raid) return null;
-        var snapshot = combat.Snapshot();
+        var snapshot = combat.Snapshot().WithLineup(raid.Lineup(parties));
         return raid.Stage == AntonRaidStage.Break && raid.Deadline is { } until
             ? snapshot with { Timers = [.. snapshot.Timers, BreakDeadline(raid, until)] }
             : snapshot;
@@ -245,17 +263,17 @@ internal sealed partial class AntonRaidDomainService
         : raid.Stage == AntonRaidStage.Break && raid.Deadline is { } until
             ? [BreakDeadline(raid, until)] : []).ToArray();
 
-    private AntonRaidCombatDeadline BreakDeadline(Recruitment raid, DateTimeOffset until) =>
+    private AntonRaidCombatDeadline BreakDeadline(RaidTeam raid, DateTimeOffset until) =>
         new(raid.Lease.Owner, raid.Number, raid.Phase, raid.PreparationGeneration, AntonRaidCombatDeadlineKind.Intermission,
             0, 0, until, (int)raidRules.Current.IntermissionTime.TotalSeconds);
 
     public IReadOnlyList<SelectedSessionIdentity> CombatParticipants(AntonRaidCombatDeadline deadline) =>
-        raids.TryGetValue(deadline.Number, out var raid) && raid.Lease.Owner == deadline.Instance ? Audience(raid) : [];
+        raids.TryGetValue(deadline.Number, out var raid) && raid.AttemptId == deadline.Instance ? Audience(raid) : [];
 
     public async ValueTask<bool> AdvanceCombatAsync(AntonRaidCombatDeadline deadline, CancellationToken ct)
     {
         GameplayWriteAssertion.Writing(nameof(AntonRaidDomainService) + "." + nameof(AdvanceCombatAsync));
-        if (!raids.TryGetValue(deadline.Number, out var raid) || raid.Lease.Owner != deadline.Instance
+        if (!raids.TryGetValue(deadline.Number, out var raid) || raid.AttemptId != deadline.Instance
             || raid is not { Stage: AntonRaidStage.Attacking, Combat: { } combat } || combat.Phase != deadline.Phase)
             return false;
         var now = clock.GetUtcNow();
@@ -270,23 +288,21 @@ internal sealed partial class AntonRaidDomainService
     {
         GameplayWriteAssertion.Writing(nameof(AntonRaidDomainService) + "." + nameof(FinishIntermissionAsync));
         if (deadline.Kind != AntonRaidCombatDeadlineKind.Intermission || !raids.TryGetValue(deadline.Number, out var raid)
-            || raid.Lease.Owner != deadline.Instance || raid.Stage != AntonRaidStage.Break
+            || raid.AttemptId != deadline.Instance || raid.Stage != AntonRaidStage.Break
             || raid.Phase != deadline.Phase || raid.PreparationGeneration != deadline.Generation
             || raid.Deadline != deadline.At || deadline.At > clock.GetUtcNow())
             return AntonRaidStart.Refused;
         var start = await StartAsync(raid.Leader.Session, automatic: true, ct).ConfigureAwait(false);
         if (!start.Started)
-            StageAdmission(raid, () => raid.Deadline = null);
+            StageAttempt(raid, raid.Active with { Deadline = null });
         return start;
     }
 
     public AntonRaidPhaseOutcome? PhaseOutcome(Guid instance, byte phase) =>
-        raids.Values.FirstOrDefault(raid => raid.Lease.Owner == instance)?.Outcomes.GetValueOrDefault(phase);
+        raids.Values.FirstOrDefault(raid => raid.AttemptId == instance)?.Active.Outcomes.GetValueOrDefault(phase);
 
     public (Guid Instance, byte Phase)? SettlementOf(SelectedSessionIdentity session) =>
         Of(session) is { Stage: AntonRaidStage.Settling } raid ? (raid.Lease.Owner, raid.Phase) : null;
-
-    public DateTimeOffset? StageDeadline(SelectedSessionIdentity session) => Of(session)?.Deadline;
 
     public bool HasTerminalRaidCleanup() => raids.Values.Any(TerminalRaidHasReturned);
 
@@ -296,32 +312,37 @@ internal sealed partial class AntonRaidDomainService
         var changes = new List<AntonRaidRecruitmentChange>();
         foreach (var raid in raids.Values.Where(TerminalRaidHasReturned).ToArray())
         {
-            if (raid.Stage == AntonRaidStage.Failed)
+            // Victory and failure differ in reward policy, not in team lifetime.
+            // Release the OLD lease before publishing a reusable team.
+            var lease = raid.Lease;
+            var squads = EmptyLease(lease);
+            ReturnLease(lease);
+            foreach (var member in raid.Members)
+                InvalidateApprovals(member.Session);
+            // An offline seat belongs to the finished attempt. Never let it block
+            // a fresh start, even if its original 300-second deadline is still ahead.
+            foreach (var member in raid.Members.Where(member => member.RejoinUntil.HasValue))
+                memberships.Remove(member.Session.CharacterId);
+            raid.Members.RemoveAll(member => member.RejoinUntil.HasValue);
+            pendingRejoins.RemoveWhere(item => item.Number == raid.Number);
+            if (raid.Members.Count == 0)
             {
-                var listed = raid.Members.Select(member => member.Session).ToArray();
-                foreach (var member in raid.Members)
-                {
-                    memberships.Remove(member.Session.CharacterId);
-                    InvalidateApprovals(member.Session);
-                }
-                raid.Members.Clear();
                 raids.Remove(raid.Number);
-                Track(listed);
+                changes.Add(Project(raid, null) with { Squads = squads });
+                continue;
             }
-            raid.PreparedSquads.Clear();
-            raid.DeferredSquadMembers.Clear();
-            var squads = ReplaceSquads(raid);
-            ReturnLease(raid.Lease);
-            raid.LeaseReturned = true;
-            changes.Add(Change(raid) with { Squads = squads });
+            if (raid.Members.All(member => member.Session.CharacterId != raid.LeaderId))
+                raid.LeaderId = raid.Members[0].Session.CharacterId;
+            raid.ClearPlan();
+            raid.Publish(null);
+            changes.Add(Project(raid, raid.Snapshot(parties)) with { Squads = squads });
         }
         return changes;
     }
 
-    private bool TerminalRaidHasReturned(Recruitment raid) =>
-        raid.Stage is AntonRaidStage.Failed or AntonRaidStage.Completed && !raid.LeaseReturned && (raid.Combat is not { } combat
-            || combat.Ends.All(run => !pendingReturns.Contains(run.Value) && dungeonRuns.Find(run) is null
-                && pendingMemberDepartures.Keys.All(departure => departure.Run != run)));
+    private bool TerminalRaidHasReturned(RaidTeam raid) =>
+        raid.Access.Closing && raid.Active.Runs.All(run => !pendingReturns.Contains(run.Value)
+            && dungeonRuns.Find(run) is null && pendingMemberDepartures.Keys.All(departure => departure.Run != run));
 
     public IReadOnlyList<Guid> PendingRunReturns() => pendingReturns.ToArray();
 
@@ -352,28 +373,23 @@ internal sealed partial class AntonRaidDomainService
             return false;
         pendingMemberDepartures.Remove(key);
         if (dungeonRuns.Find(departure.Run) is null)
-            OnRaidRunEnded(departure.Run);
+            ReturnRetiredLease(departure.Run);
         return true;
     }
 
     public AntonRaidRecruitmentChange? CompletePhaseSettlement(Guid instance, byte phase)
     {
         GameplayWriteAssertion.Writing(nameof(AntonRaidDomainService) + "." + nameof(CompletePhaseSettlement));
-        var raid = raids.Values.FirstOrDefault(raid => raid.Lease.Owner == instance);
+        var raid = raids.Values.FirstOrDefault(raid => raid.AttemptId == instance);
         if (raid is not { Stage: AntonRaidStage.Settling } || raid.Phase != phase
-            || !raid.Outcomes.TryGetValue(phase, out var outcome))
+            || !raid.Active.Outcomes.ContainsKey(phase))
             return null;
-        var stage = !outcome.Succeeded ? AntonRaidStage.Failed : phase == 0 ? AntonRaidStage.Break : AntonRaidStage.Completed;
-        var change = StageChange(raid, stage, phase);
-        StageAdmission(raid, () =>
+        var next = raid.Active.FinishSettlement(clock.GetUtcNow() + raidRules.Current.IntermissionTime);
+        return StageChange(raid, next, () =>
         {
-            raid.Stage = stage;
-            raid.Deadline = stage == AntonRaidStage.Break ? clock.GetUtcNow() + raidRules.Current.IntermissionTime : null;
-            if (raid.Combat is { } combat)
+            if (next.Combat is { } combat)
                 pendingReturns.UnionWith(combat.Ends.Select(run => run.Value));
-            deadlines.Wake(DungeonDeadlineKind.AntonRaid);
         });
-        return change;
     }
 
     public async ValueTask HandleAsync(DomainEventEnvelope<DungeonParticipantLeft> message, CancellationToken ct)
@@ -382,7 +398,7 @@ internal sealed partial class AntonRaidDomainService
         var departure = message.Payload;
         var runtime = dungeonRuns.Find(departure.RunId);
         if (runtime is null)
-            OnRaidRunEnded(departure.RunId);
+            ReturnRetiredLease(departure.RunId);
         var owned = raids.Values.Where(raid => raid.Stage == AntonRaidStage.Attacking && raid.Combat is not null)
             .SelectMany(raid => raid.Combat!.Sorties.Values.Select(sortie => (Raid: raid, Sortie: sortie)))
             .FirstOrDefault(pair => pair.Sortie.Run == departure.RunId);
@@ -405,29 +421,29 @@ internal sealed partial class AntonRaidDomainService
         StageCombat(owned.Raid, next);
     }
 
-    private Recruitment? CurrentCombat(AntonRaidEntryIdentity identity) =>
+    private RaidTeam? CurrentCombat(AntonRaidEntryIdentity identity) =>
         identity.Squad is >= 1 and <= AntonRaidRuleService.SquadCount && raids.TryGetValue(identity.Number, out var raid)
-        && raid.Lease.Owner == identity.Instance && raid.Stage == AntonRaidStage.Attacking
+        && raid.AttemptId == identity.Instance && raid.Stage == AntonRaidStage.Attacking
         && raid.Combat is { } combat && combat.Phase == identity.Phase && combat.Generation == identity.Generation ? raid : null;
 
-    private (Recruitment Raid, AntonRaidPhaseRuntime Combat, AntonRaidPhaseRuntime.Sortie Sortie)? RaidSortie(DungeonRunState run) =>
+    private (RaidTeam Raid, AntonRaidPhaseRuntime Combat, AntonRaidPhaseRuntime.Sortie Sortie)? RaidSortie(DungeonRunState run) =>
         run.Layout.Mode is DungeonRunMode.AntonRaid { Identity: var identity }
         && CurrentCombat(identity) is { Combat: { } combat } raid
         && combat.Sorties.TryGetValue(identity.Squad, out var sortie) && sortie.Run == run.RunId ? (raid, combat, sortie) : null;
 
-    private async ValueTask CommitCombatResultAsync(Recruitment raid, AntonRaidPhaseRuntime next, DateTimeOffset now,
+    private async ValueTask CommitCombatResultAsync(RaidTeam raid, AntonRaidPhaseRuntime next, DateTimeOffset now,
         CancellationToken ct, bool participation)
     {
         AntonRaidPhaseOutcome? outcome = null;
         if (next.Succeeded is { } success)
         {
             var eligible = success ? next.ClearParticipants : next.Participants;
-            var settlementMembers = raid.Members
+            var settlementMembers = raid.Lineup(parties)
                 .Where(member => member.RejoinUntil is null || member.RejoinUntil > now).ToArray();
             var members = settlementMembers.Where(member => eligible.Contains(member.Session.CharacterId)).Select(member =>
                 new AntonRaidPhaseParticipant(member.Session.AccountId, member.Session.CharacterId, member.Squad,
-                    member == raid.Leader ? (byte)0 : member.Squad != 0
-                    && SquadOrder(raid, member.Squad, settlementMembers.Where(candidate => candidate.Squad == member.Squad)).First() == member
+                    member.Session.CharacterId == raid.LeaderId ? (byte)0 : member.Squad != 0
+                    && parties.FindByKey(raid.Lease.Keys[member.Squad - 1])?.LeaderCharacterId == member.Session.CharacterId
                         ? (byte)1 : (byte)2)).ToArray();
             outcome = new(next.Instance, next.Number, next.Phase, success, next.DeathCount,
                 next.StartedAt, now, Array.AsReadOnly(members), settlementMembers.Select(member => member.Session.CharacterId).ToArray());
@@ -438,13 +454,16 @@ internal sealed partial class AntonRaidDomainService
         StageCombat(raid, next, outcome);
     }
 
-    private async ValueTask PublishCombatAsync(Recruitment raid, AntonRaidPhaseRuntime next, CancellationToken ct,
-        bool participation = false, bool full = false, AntonRaidLifeChange? life = null, bool buffsChanged = false)
+    private async ValueTask PublishCombatAsync(RaidTeam raid, AntonRaidPhaseRuntime next, CancellationToken ct,
+        bool participation = false, AntonRaidLifeChange? life = null, bool buffsChanged = false)
     {
-        var change = new AntonRaidCombatChanged(next.Snapshot(), Audience(raid).Select(member => member.CharacterId).ToArray(),
+        var snapshot = next.Snapshot();
+        if (participation)
+            snapshot = snapshot.WithLineup(raid.Lineup(parties));
+        var change = new AntonRaidCombatChanged(snapshot, Audience(raid).Select(member => member.CharacterId).ToArray(),
             next.MapChanges.ToArray(),
             next.SymbolUpdates.ToArray(), next.TimerChanges.ToArray(), next.Ends.Select(run => run.Value).Distinct().ToArray(),
-            participation, full)
+            participation)
         {
             ParticipationChanges = participation ? ParticipationChanges(raid.Combat, next) : [],
             LifeChange = life,
@@ -470,33 +489,21 @@ internal sealed partial class AntonRaidDomainService
         foreach (var current in next.Sorties.Values)
         {
             var old = previous.Sorties.GetValueOrDefault(current.Squad);
-            var newlyReady = current.Participants.Where(member => old?.Participants.GetValueOrDefault(member.Key) != member.Value)
-                .Select(member => member.Key).ToArray();
-            if (newlyReady.Length > 0)
-                changes.Add(new(current.DungeonId, AntonRaidParticipationKind.Ready, newlyReady));
+            if (current.ReadyChangeSince(old) is { } ready)
+                changes.Add(ready);
             if (current.Cleared && old?.Cleared != true)
                 changes.Add(new(current.DungeonId, AntonRaidParticipationKind.Cleared, current.Participants.Keys.ToArray()));
         }
         return changes;
     }
 
-    private void StageCombat(Recruitment raid, AntonRaidPhaseRuntime next, AntonRaidPhaseOutcome? outcome = null) =>
-        StageAdmission(raid, () =>
+    private void StageCombat(RaidTeam raid, AntonRaidPhaseRuntime next, AntonRaidPhaseOutcome? outcome = null) =>
+        StageAttempt(raid, raid.Active.Advance(next, outcome), () =>
         {
-            raid.Combat = next;
             if (outcome is null)
-            {
                 pendingReturns.UnionWith(next.Ends.Select(run => run.Value));
-            }
-            else
-            {
-                raid.Stage = AntonRaidStage.Settling;
-                raid.Outcomes.Add(outcome.Phase, outcome);
-                raid.Deadline = null;
-            }
-            deadlines.Wake(DungeonDeadlineKind.AntonRaid);
         });
 
-    private IReadOnlyList<SelectedSessionIdentity> Audience(Recruitment raid) =>
-        raid.Members.Select(member => member.Session).Where(sessions.IsInWorld).ToArray();
+    private IReadOnlyList<SelectedSessionIdentity> Audience(RaidTeam raid) =>
+        raid.Members.Where(member => member.RejoinUntil is null).Select(member => member.Session).Where(sessions.IsInWorld).ToArray();
 }

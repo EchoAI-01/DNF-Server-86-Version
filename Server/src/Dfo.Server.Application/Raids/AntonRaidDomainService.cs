@@ -24,6 +24,7 @@ namespace Dfo.Server.Application.Raids;
 internal sealed partial class AntonRaidDomainService(
     ISelectedSessionDomainService sessions,
     ITownAreaDomainService towns,
+    ISameChannelDomainService sameChannel,
     IPartyService parties,
     ChannelEntryOptions channelOptions,
     TimeProvider clock,
@@ -40,10 +41,11 @@ internal sealed partial class AntonRaidDomainService(
     IDungeonStructureRuleService structures,
     IDungeonRunQueryDomainService dungeonRuns,
     IEventService events,
-    CharacterActivityStore activities) : IAntonRaidDomainService, IDomainEventSubscriber<DungeonParticipantLeft>
+    CharacterActivityStore activities,
+    IAntonRaidRewardSettlementDomainService settlements) : IAntonRaidDomainService, IDomainEventSubscriber<DungeonParticipantLeft>
 {
-    private readonly Dictionary<uint, Recruitment> raids = [];
-    private readonly Dictionary<CharacterId, Recruitment> memberships = [];
+    private readonly Dictionary<uint, RaidTeam> raids = [];
+    private readonly Dictionary<CharacterId, RaidTeam> memberships = [];
     private readonly Dictionary<int, ushort> lastRaidNumbers = [];
     private readonly Dictionary<DungeonRunId, PartyLease> retiringLeases = [];
     private readonly Dictionary<(SelectedSessionIdentity Recipient, SelectedSessionIdentity Sender), AntonRaidApproval> approvals = [];
@@ -59,14 +61,24 @@ internal sealed partial class AntonRaidDomainService(
 
     public bool IsRecruitingMember(SelectedSessionIdentity session) => Of(session) is not null;
 
+    public IReadOnlyList<SelectedSessionIdentity> ChatRecipients(SelectedSessionIdentity speaker, bool leaderOnly)
+    {
+        if (Of(speaker) is not { } raid || !sessions.IsInWorld(speaker)
+            || (leaderOnly && raid.Leader.Session != speaker))
+            return [];
+        return raid.Members.Where(member => member.RejoinUntil is null
+                && sessions.IsInWorld(member.Session) && sameChannel.AreOnSameChannel(speaker, member.Session))
+            .Select(member => member.Session).ToArray();
+    }
+
     public IReadOnlyList<AntonRaidRecruitmentSnapshot> Directory(int channel) => raids.Values
         .Where(raid => raid.Channel == channel)
         .OrderBy(raid => raid.Number)
-        .Select(raid => raid.Snapshot())
+        .Select(raid => raid.Snapshot(parties))
         .ToArray();
 
     public AntonRaidRecruitmentSnapshot? Find(int channel, uint number) =>
-        raids.TryGetValue(number, out var raid) && raid.Channel == channel ? raid.Snapshot() : null;
+        raids.TryGetValue(number, out var raid) && raid.Channel == channel ? raid.Snapshot(parties) : null;
 
     public uint? CheckApplicantTarget(SelectedSessionIdentity applicant, SelectedSessionIdentity target) =>
         Of(target) is { } raid && raid.Leader.Session == target && CanJoin(applicant, raid)
@@ -77,7 +89,7 @@ internal sealed partial class AntonRaidDomainService(
     {
         GameplayWriteAssertion.Writing(nameof(AntonRaidDomainService) + "." + nameof(Create));
         if (RecruitmentChannel(leader.Session) is not { } channel
-            || Of(leader.Session) is { CanEdit: false }
+            || (memberships.ContainsKey(leader.Session.CharacterId) && Of(leader.Session) is not { Access.CanRecruit: true })
             || lastRaidNumbers.GetValueOrDefault(channel) == ushort.MaxValue)
             return AntonRaidRecruitmentResult.Refused;
 
@@ -88,8 +100,8 @@ internal sealed partial class AntonRaidDomainService(
         var prior = Remove(leader.Session);
         var sequence = checked((ushort)(lastRaidNumbers.GetValueOrDefault(channel) + 1));
         lastRaidNumbers[channel] = sequence;
-        var raid = new Recruitment(((uint)channel << 16) | sequence, channel, title.ToArray(),
-            leader with { Squad = 0 }, leases.Rent(Guid.NewGuid(), AntonRaidRuleService.SquadCount));
+        var raid = new RaidTeam(((uint)channel << 16) | sequence, channel, title.ToArray(),
+            leader with { Squad = 0 });
         raids.Add(raid.Number, raid);
         memberships.Add(leader.Session.CharacterId, raid);
         Track([leader.Session]);
@@ -150,13 +162,13 @@ internal sealed partial class AntonRaidDomainService(
     {
         GameplayWriteAssertion.Writing(nameof(AntonRaidDomainService) + "." + nameof(Assign));
         if (Of(sender) is not { } raid || RecruitmentChannel(sender) != raid.Channel || squad > AntonRaidRuleService.SquadCount
-            || (raid.Stage == AntonRaidStage.Recruiting
+            || (raid.Access.CanPlanSquads
                 ? sender.WireUserId != target && raid.Leader.Session != sender
-                : !CanEditActiveSquads(raid) || raid.Leader.Session != sender))
+                : !raid.Access.CanMoveSquads || raid.Leader.Session != sender))
             return AntonRaidRecruitmentResult.Refused;
 
         var index = raid.Members.FindIndex(member => member.Session.WireUserId == target && member.RejoinUntil is null);
-        if (index < 0 || (raid.Stage != AntonRaidStage.Recruiting
+        if (index < 0 || (!raid.Access.CanPlanSquads
             && !CanMoveIdleMember(raid, raid.Members[index], (byte)squad)))
             return AntonRaidRecruitmentResult.Refused;
         return MoveMember(raid, index, (byte)squad);
@@ -166,7 +178,7 @@ internal sealed partial class AntonRaidDomainService(
     {
         GameplayWriteAssertion.Writing(nameof(AntonRaidDomainService) + "." + nameof(Leave));
         if (Of(sender) is not { } raid
-            || (sender.WireUserId != target && (!raid.CanEdit || raid.Leader.Session != sender)))
+            || (sender.WireUserId != target && (!raid.Access.CanRecruit || raid.Leader.Session != sender)))
             return AntonRaidRecruitmentResult.Refused;
         var member = raid.Members.Find(candidate => candidate.Session.WireUserId == target && candidate.RejoinUntil is null);
         return member is not null && Remove(member.Session) is { } change
@@ -174,12 +186,12 @@ internal sealed partial class AntonRaidDomainService(
             : AntonRaidRecruitmentResult.Refused;
     }
 
-    private Recruitment? Of(SelectedSessionIdentity session) =>
+    private RaidTeam? Of(SelectedSessionIdentity session) =>
         memberships.TryGetValue(session.CharacterId, out var raid)
         && raid.Members.Any(member => member.Session == session && member.RejoinUntil is null) ? raid : null;
 
-    private bool CanJoin(SelectedSessionIdentity applicant, Recruitment raid) =>
-        raid.CanEdit
+    private bool CanJoin(SelectedSessionIdentity applicant, RaidTeam raid) =>
+        raid.Access.CanRecruit
         && RecruitmentChannel(applicant) == raid.Channel
         && RecruitmentChannel(raid.Leader.Session) == raid.Channel
         && !memberships.ContainsKey(applicant.CharacterId)
@@ -199,13 +211,16 @@ internal sealed partial class AntonRaidDomainService(
         return RemoveMember(raid, session);
     }
 
-    private AntonRaidRecruitmentChange RemoveMember(Recruitment raid, SelectedSessionIdentity session)
+    private AntonRaidRecruitmentChange RemoveMember(RaidTeam raid, SelectedSessionIdentity session)
     {
+        if (raid.Stage == AntonRaidStage.Settling)
+            settlements.ObserveMovie(raid.Lease.Owner, raid.Phase, session.CharacterId,
+                AntonRaidMovieEvent.Disconnected, clock.GetUtcNow());
         var run = dungeonRuns?.Find(session.CharacterId)?.RunId;
         SelectedSessionIdentity[] left = [session];
+        InvalidateSquadInvites(raid, session);
         memberships.Remove(session.CharacterId);
         raid.Members.RemoveAll(member => member.Session == session);
-        raid.DeferredSquadMembers.Remove(session.CharacterId);
         if (raid.LeaderId == session.CharacterId)
         {
             if (raid.Members.FirstOrDefault(member => member.RejoinUntil is null) is { } successor)
@@ -221,15 +236,12 @@ internal sealed partial class AntonRaidDomainService(
             }
         }
         Track(left);
-        var canceled = raid.Stage == AntonRaidStage.Preparing;
-        if (canceled)
-            RestoreFromPreparation(raid);
-        raid.PreparedSquads.RemoveWhere(number => raid.Members.All(member => member.Squad != number));
-        var squadChanges = ReplaceSquads(raid);
+        var canceled = raid.Preparation is not null;
+        var squadChanges = canceled ? RestoreFromPreparation(raid) : ReplaceSquads(raid);
         if (raid.Members.Count == 0)
         {
             raids.Remove(raid.Number);
-            if (!raid.LeaseReturned)
+            if (raid.Attempt is not null)
             {
                 if (run is { } active)
                     retiringLeases.Add(active, raid.Lease);
@@ -238,7 +250,7 @@ internal sealed partial class AntonRaidDomainService(
             }
         }
 
-        return Change(raid) with { Squads = squadChanges };
+        return Change(raid, canceled) with { Squads = squadChanges, PresenceChanged = session };
     }
 
     private void ReturnRetiredLease(DungeonRunId run)
@@ -269,44 +281,4 @@ internal sealed partial class AntonRaidDomainService(
             approvals.Remove(key);
     }
 
-    private AntonRaidRecruitmentChange Change(Recruitment raid) =>
-        new(raid.Number, raid.Members.Count == 0 ? null : raid.Snapshot(), Directory(raid.Channel),
-            towns.Query(new(raid.Channel, checked((byte)channelOptions.RaidTownId)))
-                .SelectMany(area => area.Members)
-                .Select(member => member.Session)
-                .Where(sessions.IsInWorld)
-                .ToArray());
-
-    private sealed class Recruitment(uint number, int channel, ReadOnlyMemory<byte> title, AntonRaidMember leader, PartyLease lease)
-    {
-        public uint Number { get; } = number;
-        public int Channel { get; } = channel;
-        public ReadOnlyMemory<byte> Title { get; set; } = title;
-        public List<AntonRaidMember> Members { get; } = [leader];
-        public CharacterId LeaderId { get; set; } = leader.Session.CharacterId;
-        public AntonRaidMember Leader => Members.First(member => member.Session.CharacterId == LeaderId);
-        public PartyLease Lease { get; } = lease;
-        public bool LeaseReturned { get; set; }
-        public AntonRaidStage Stage { get; set; }
-        public byte Phase { get; set; }
-        public bool CanEdit => Stage is AntonRaidStage.Recruiting or AntonRaidStage.Break;
-        public DateTimeOffset? Deadline { get; set; }
-        public StartPreparation? Preparation { get; set; }
-        public long PreparationGeneration { get; set; }
-        public HashSet<byte> PreparedSquads { get; } = [];
-        public Dictionary<byte, CharacterId> SquadLeaders { get; } = [];
-        public Dictionary<(SelectedSessionIdentity Inviter, SelectedSessionIdentity Invitee), PendingSquadInvite> SquadInvites { get; } = [];
-        public HashSet<CharacterId> PaidTickets { get; } = [];
-        public AntonRaidPhaseRuntime? Combat { get; set; }
-        public Dictionary<byte, AntonRaidPhaseOutcome> Outcomes { get; } = [];
-        public HashSet<CharacterId> DeferredSquadMembers { get; } = [];
-
-        public AntonRaidRecruitmentSnapshot Snapshot() => new(Number, Title, Members.ToArray())
-        {
-            Stage = Stage,
-            Phase = Phase,
-            LeaderCharacterId = LeaderId,
-            PreparingFromIntermission = Preparation?.Previous == AntonRaidStage.Break,
-        };
-    }
 }

@@ -10,6 +10,12 @@ public interface IPartyRelayLoginDomainService
     int? Issue(GameSessionIdentity session, int advertisedPort);
 }
 
+/// <summary>Checks the game sessions and listener grants used for local peer selection.</summary>
+public interface IPartyRelayEligibilityDomainService
+{
+    bool CanRelayLocalParty(PartySnapshot party);
+}
+
 /// <summary>Listener lifetime and read-only authorization. No party membership is cached on the transport.</summary>
 public interface IPartyRelayAccess
 {

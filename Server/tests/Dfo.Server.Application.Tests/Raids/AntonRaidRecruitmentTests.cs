@@ -127,34 +127,47 @@ public sealed class AntonRaidRecruitmentTests
             Assert.True(fixture.Raids.Assign(members[4].Session, members[4].Session.WireUserId, 2).Succeeded);
 
             var leave = fixture.Raids.Disconnected(leader.Session);
-            Assert.Equal(leader.Session, leave!.Raid!.Leader.Session);
-            Assert.NotNull(leave.Raid.Leader.RejoinUntil);
-            fixture.Clock.Now += TimeSpan.FromMinutes(5);
-            var expired = fixture.Raids.ExpireRejoin(Assert.Single(fixture.Raids.RejoinExpirations()));
-            Assert.Equal(members[0].Session, expired!.Raid!.Leader.Session);
+            Assert.Equal(members[0].Session, leave!.Raid!.Leader.Session);
+            Assert.Empty(fixture.Raids.RejoinExpirations());
+            Assert.False(Recruiting(fixture, leader.Session));
             Assert.Equal(5, fixture.Raids.Find(200, raid.Number)!.Members.Count);
         });
     }
 
     [Fact]
-    public void A_replacement_session_must_match_the_reserved_raid_and_lives_past_the_old_expiry()
+    public async Task A_replacement_session_must_match_the_reserved_raid_and_lives_past_the_old_expiry()
     {
-        TestGameplay.Run(() =>
+        await TestGameplay.RunAsync(async () =>
         {
             var fixture = new Fixture();
             var leader = fixture.Admit(1);
             var raid = fixture.Raids.Create(leader, "test"u8.ToArray());
+            var peer = fixture.Admit(2);
+            Assert.NotNull(fixture.Raids.Request(peer, leader));
+            Assert.True(fixture.Raids.Respond(leader.Session, peer.Session, true).Succeeded);
+            await fixture.BeginAttackAsync(leader.Session);
             fixture.Raids.Disconnected(leader.Session);
             var expiry = Assert.Single(fixture.Raids.RejoinExpirations());
             fixture.End(leader.Session);
             var wrongChannel = fixture.Admit(1, 201, "alternate");
             Assert.Equal(raid.Number, fixture.Raids.RejoinOffer(wrongChannel.Session)?.Number);
+            Assert.False(fixture.Raids.QueueRejoin(wrongChannel.Session));
+            Assert.Empty(fixture.Raids.PendingRejoins());
             Assert.False(fixture.Raids.Rejoin(wrongChannel.Session, raid.Number).Succeeded);
             fixture.End(wrongChannel.Session);
 
             var returning = fixture.Admit(1, suffix: "returning");
+            Assert.False(fixture.Raids.Create(returning, "blocked"u8.ToArray()).Succeeded);
+            Assert.Single(fixture.Raids.Directory(200));
+            Assert.True(fixture.Raids.QueueRejoin(returning.Session));
+            Assert.True(fixture.Raids.QueueRejoin(returning.Session));
+            Assert.Equal(new AntonRaidReturn(returning.Session, raid.Number), Assert.Single(fixture.Raids.PendingRejoins()));
             Assert.False(fixture.Raids.Rejoin(returning.Session, raid.Number + 1).Succeeded);
-            Assert.True(fixture.Raids.Rejoin(returning.Session, raid.Number).Succeeded);
+            Assert.Single(fixture.Raids.Rejoin(returning.Session, raid.Number).Changes);
+            Assert.Empty(fixture.Raids.PendingRejoins());
+            var duplicate = fixture.Raids.Rejoin(returning.Session, raid.Number);
+            Assert.True(duplicate.Succeeded);
+            Assert.Empty(duplicate.Changes);
             fixture.Clock.Now += TimeSpan.FromMinutes(5);
             Assert.Null(fixture.Raids.ExpireRejoin(expiry));
             Assert.Null(fixture.Raids.Disconnected(leader.Session));
@@ -163,11 +176,78 @@ public sealed class AntonRaidRecruitmentTests
     }
 
     [Fact]
-    public void A_member_is_recruiting_until_it_leaves_or_holds_a_place_and_a_returning_session_takes_it_back()
+    public async Task Stale_arrival_cannot_replace_the_next_session_or_extend_an_expired_place()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var fixture = new Fixture();
+            var leader = fixture.Admit(1);
+            var raids = fixture.Raids;
+            var raid = raids.Create(leader, "test"u8.ToArray());
+            var peer = fixture.Admit(2);
+            Assert.NotNull(fixture.Raids.Request(peer, leader));
+            Assert.True(fixture.Raids.Respond(leader.Session, peer.Session, true).Succeeded);
+            await fixture.BeginAttackAsync(leader.Session);
+            raids.Disconnected(leader.Session);
+            var expiry = Assert.Single(raids.RejoinExpirations());
+            fixture.End(leader.Session);
+            var early = fixture.Admit(1, suffix: "early").Session;
+            Assert.True(raids.QueueRejoin(early));
+            raids.Disconnected(early);
+            fixture.End(early);
+            Assert.Empty(raids.PendingRejoins());
+            var current = fixture.Admit(1, suffix: "current").Session;
+            Assert.True(raids.QueueRejoin(current));
+            Assert.False(raids.Rejoin(early, raid.Number).Succeeded);
+            Assert.Equal(current, Assert.Single(raids.PendingRejoins()).Session);
+            fixture.Clock.Now = expiry.At;
+            Assert.False(raids.Rejoin(current, raid.Number).Succeeded);
+            Assert.Empty(raids.PendingRejoins());
+            Assert.NotNull(raids.ExpireRejoin(expiry));
+        });
+    }
+
+    [Fact]
+    public void Raid_chat_follows_current_membership_and_leadership_across_squads()
     {
         TestGameplay.Run(() =>
         {
             var fixture = new Fixture();
+            var leader = fixture.Admit(1);
+            var partner = fixture.Admit(2);
+            var outsider = fixture.Admit(3);
+            var raids = fixture.Raids;
+            var raid = raids.Create(leader, "test"u8.ToArray());
+            Assert.NotNull(raids.Request(partner, leader));
+            Assert.True(raids.Respond(leader.Session, partner.Session, true).Succeeded);
+            Assert.True(raids.Assign(leader.Session, leader.Session.WireUserId, 1).Succeeded);
+            Assert.True(raids.Assign(leader.Session, partner.Session.WireUserId, 2).Succeeded);
+            Assert.Equal([leader.Session, partner.Session], raids.ChatRecipients(partner.Session, false));
+            Assert.Empty(raids.ChatRecipients(outsider.Session, false));
+            Assert.Empty(raids.ChatRecipients(partner.Session, true));
+            Assert.True(raids.TransferLeadership(leader.Session, partner.Session.WireUserId).Succeeded);
+            Assert.Empty(raids.ChatRecipients(leader.Session, true));
+            raids.Disconnected(leader.Session);
+            Assert.Empty(raids.ChatRecipients(leader.Session, false));
+            Assert.Equal([partner.Session], raids.ChatRecipients(partner.Session, true));
+            fixture.End(leader.Session);
+            var replacement = fixture.Admit(1, suffix: "back");
+            Assert.Empty(raids.ChatRecipients(replacement.Session, false));
+            Assert.Null(raids.RejoinOffer(replacement.Session));
+            Assert.False(raids.QueueRejoin(replacement.Session));
+            Assert.False(raids.Rejoin(replacement.Session, raid.Number).Succeeded);
+            Assert.NotNull(raids.Request(replacement, partner));
+            Assert.True(raids.Respond(partner.Session, replacement.Session, true).Succeeded);
+            Assert.Equal([partner.Session, replacement.Session], raids.ChatRecipients(partner.Session, true));
+        });
+    }
+
+    [Fact]
+    public async Task A_member_is_recruiting_until_it_leaves_or_holds_a_place_and_a_returning_session_takes_it_back()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var fixture = new Fixture(expectedPaid: 3);
             var leader = fixture.Admit(1);
             var applicant = fixture.Admit(2);
             var other = fixture.Admit(3);
@@ -182,6 +262,7 @@ public sealed class AntonRaidRecruitmentTests
                 Assert.True(Recruiting(fixture, member.Session));
             }
 
+            await fixture.BeginAttackAsync(leader.Session);
             // A held place is not recruiting; the session that comes back for it is, and the one that held it is not.
             fixture.Raids.Disconnected(applicant.Session);
             Assert.False(Recruiting(fixture, applicant.Session));
@@ -207,9 +288,9 @@ public sealed class AntonRaidRecruitmentTests
     }
 
     [Fact]
-    public void A_leader_leaving_with_only_held_places_behind_ends_every_membership()
+    public async Task A_leader_leaving_with_only_held_places_behind_ends_every_membership()
     {
-        TestGameplay.Run(() =>
+        await TestGameplay.RunAsync(async () =>
         {
             var fixture = new Fixture();
             var leader = fixture.Admit(1);
@@ -217,6 +298,7 @@ public sealed class AntonRaidRecruitmentTests
             fixture.Raids.Create(leader, "test"u8.ToArray());
             Assert.NotNull(fixture.Raids.Request(applicant, leader));
             Assert.True(fixture.Raids.Respond(leader.Session, applicant.Session, true).Succeeded);
+            await fixture.BeginAttackAsync(leader.Session);
             fixture.Raids.Disconnected(applicant.Session);
 
             Assert.True(fixture.Raids.Leave(leader.Session, leader.Session.WireUserId).Succeeded);
@@ -283,7 +365,10 @@ public sealed class AntonRaidRecruitmentTests
             var deadline = Assert.Single(fixture.Raids.PreparationDeadlines());
             Assert.NotEqual(canceledDeadline.Generation, deadline.Generation);
             Assert.True(fixture.Raids.PrepareSquad(leader.Session, AntonRaidSquadSignal.Settings).Succeeded);
-            Assert.Equal(key, fixture.Parties.KeyOf(leader.Session.CharacterId));
+            Assert.Null(fixture.Parties.FindByKey(key));
+            Assert.NotEqual(canceledDeadline.Instance, deadline.Instance);
+            key = fixture.Parties.KeyOf(leader.Session.CharacterId);
+            Assert.Equal(PartyKeyKind.Real, key.Kind);
             fixture.Clock.Now = deadline.At;
             await using (var failed = fixture.Transactions.Begin())
             {
@@ -305,6 +390,65 @@ public sealed class AntonRaidRecruitmentTests
             Assert.True(fixture.Raids.RespondSquadInvite(partner.Session, leader.Session, accepted: true).Succeeded);
             Assert.Equal(key, fixture.Parties.KeyOf(partner.Session.CharacterId));
             Assert.Equal(2, fixture.MaterialAttempts);
+        });
+    }
+
+    [Fact]
+    public async Task Disconnect_releases_the_squad_immediately_but_rejoining_retains_raid_leadership_only()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var f = new Fixture { TicketAvailable = true };
+            var leader = f.Admit(1);
+            var peer = f.Admit(2);
+            var raid = f.Raids.Create(leader, "test"u8.ToArray());
+            Assert.NotNull(f.Raids.Request(peer, leader));
+            Assert.True(f.Raids.Respond(leader.Session, peer.Session, true).Succeeded);
+            foreach (var member in new[] { leader, peer })
+                Assert.True(f.Raids.Assign(leader.Session, member.Session.WireUserId, 1).Succeeded);
+            await using (var tx = f.Transactions.Begin())
+            {
+                Assert.True((await f.Raids.StartAsync(leader.Session, default)).Started);
+                await tx.CommitAsync(default);
+            }
+            Assert.True(f.Raids.PrepareSquad(leader.Session, AntonRaidSquadSignal.Settings).Succeeded);
+            var deadline = Assert.Single(f.Raids.PreparationDeadlines());
+            f.Clock.Now = deadline.At;
+            await using (var tx = f.Transactions.Begin())
+            {
+                Assert.NotNull((await f.Raids.FinishPreparationAsync(deadline, default)).AttackDeadline);
+                await tx.CommitAsync(default);
+            }
+            var key = f.Parties.KeyOf(peer.Session.CharacterId);
+            var change = f.Raids.Disconnected(leader.Session)!;
+            Assert.Equal(leader.Session, change.PresenceChanged);
+            var remaining = f.Raids.CombatSnapshot(peer.Session)!;
+            Assert.DoesNotContain(remaining.Lineup, member => member.Character == leader.Session.CharacterId);
+            Assert.Equal(0, change.Raid!.Leader.Squad);
+            Assert.Equal(0, Assert.Single(change.Directory).Leader.Squad);
+            Assert.Equal(peer.Session.WireUserId, Assert.Single(change.Squads).Snapshot!.LeaderWireUserId);
+            var expiry = Assert.Single(f.Raids.RejoinExpirations());
+            f.End(leader.Session);
+            var back = f.Admit(1, suffix: "back").Session;
+            var resumed = Assert.Single(f.Raids.Rejoin(back, raid.Number).Changes);
+            Assert.Equal(back, resumed.PresenceChanged);
+            Assert.True(f.Raids.IsInCombatPhase(back, remaining.Instance, remaining.Phase));
+            Assert.False(f.Raids.IsInCombatPhase(leader.Session, remaining.Instance, remaining.Phase));
+            Assert.False(f.Raids.IsInCombatPhase(back, remaining.Instance, 1));
+            Assert.False(f.Raids.IsInCombatPhase(back, Guid.NewGuid(), remaining.Phase));
+            Assert.Contains(f.Raids.CombatSnapshot(peer.Session)!.Lineup,
+                member => member.Character == back.CharacterId && member.Squad == 0);
+            Assert.Empty(resumed.Squads);
+            Assert.Equal(back, resumed.Raid!.Leader.Session);
+            Assert.Equal(0, resumed.Raid.Leader.Squad);
+            Assert.Equal(PartyKeyKind.Virtual, f.Parties.KeyOf(back.CharacterId).Kind);
+            Assert.Equal(peer.Session.CharacterId, f.Parties.FindByKey(key)!.LeaderCharacterId);
+            Assert.Null(f.Raids.Selection(back, 0));
+            Assert.True(f.Raids.Assign(back, back.WireUserId, 1).Succeeded);
+            Assert.Equal(peer.Session.CharacterId, f.Parties.FindByKey(key)!.LeaderCharacterId);
+            f.Clock.Now = expiry.At;
+            Assert.Null(f.Raids.ExpireRejoin(expiry));
+            Assert.Equal(1, f.Raids.Find(200, raid.Number)!.Leader.Squad);
         });
     }
 
@@ -434,13 +578,203 @@ public sealed class AntonRaidRecruitmentTests
         });
     }
 
+    [Fact]
+    public Task Rolled_back_start_returns_its_lease_and_preserves_the_planned_team() =>
+        TestGameplay.RunAsync(async () =>
+        {
+            var f = new Fixture { TicketAvailable = true };
+            var leader = f.Admit(1);
+            var peer = f.Admit(2);
+            var raids = f.Raids;
+            var number = raids.Create(leader, "rollback"u8.ToArray()).Number;
+            Assert.NotNull(raids.Request(peer, leader));
+            Assert.True(raids.Respond(leader.Session, peer.Session, true).Succeeded);
+            Assert.True(raids.Assign(leader.Session, leader.Session.WireUserId, 1).Succeeded);
+            var initial = raids.Find(200, number)!;
+            Assert.Null(initial.AttemptId);
+            Guid aborted;
+            await using (var tx = f.Transactions.Begin())
+            {
+                var pending = (await raids.StartAsync(leader.Session, default)).Change!;
+                aborted = pending.Raid!.AttemptId!.Value;
+                Assert.Same(pending.Raid, Assert.Single(pending.Directory));
+                Assert.Equal(initial.Revision + 1, pending.Raid.Revision);
+                Assert.False((await raids.StartAsync(leader.Session, default)).Started);
+            }
+
+            // An existing lease cannot be rented again with a different size.
+            Assert.True(f.Parties.Return(f.Parties.Rent(aborted, 1)));
+            var restored = raids.Find(200, number)!;
+            Assert.Equal(initial.Revision, restored.Revision);
+            Assert.Equal(initial.TeamId, restored.TeamId);
+            Assert.Equal(1, restored.Leader.Squad);
+            Assert.Null(restored.AttemptId);
+            Assert.Empty(raids.PreparationDeadlines());
+            Assert.Equal(0, f.MaterialAttempts);
+            await using var retry = f.Transactions.Begin();
+            var change = (await raids.StartAsync(leader.Session, default)).Change!;
+            await retry.CommitAsync(default);
+            Assert.NotEqual(aborted, change.Raid!.AttemptId);
+            var canceled = raids.Disconnected(peer.Session)!;
+            Assert.True(canceled.PreparationCanceled);
+            Assert.Equal(AntonRaidStage.Recruiting, canceled.Raid!.Stage);
+            Assert.Equal(leader.Session, Assert.Single(canceled.Raid.Members).Session);
+            Assert.Empty(raids.RejoinExpirations());
+            Assert.Empty(raids.PreparationDeadlines());
+            Assert.Equal(0, f.MaterialAttempts);
+            Assert.Equal(1, canceled.Raid.Leader.Squad);
+            Assert.Equal(change.Raid.Revision + 1, canceled.Raid.Revision);
+        });
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public Task Final_settlement_reopens_the_same_team_with_a_fresh_attempt(bool firstClear, bool secondClear, bool offlineLeader) =>
+        TestGameplay.RunAsync(async () =>
+        {
+            var f = new Fixture(firstClear: firstClear, secondClear: secondClear) { TicketAvailable = true };
+            var leader = f.Admit(1);
+            var member = f.Admit(2);
+            var raids = f.Raids;
+            var number = raids.Create(leader, "again"u8.ToArray()).Number;
+            Assert.NotNull(raids.Request(member, leader));
+            Assert.True(raids.Respond(leader.Session, member.Session, true).Succeeded);
+            var team = raids.Find(200, number)!;
+            void Assign()
+            {
+                foreach (var player in team.Members)
+                    Assert.True(raids.Assign(leader.Session, player.Session.WireUserId, 1).Succeeded);
+            }
+
+            async Task<AntonRaidDeadline> Open()
+            {
+                await using (var tx = f.Transactions.Begin())
+                {
+                    Assert.True((await raids.StartAsync(leader.Session, default)).Started);
+                    await tx.CommitAsync(default);
+                }
+                var due = Assert.Single(raids.PreparationDeadlines());
+                Assert.True(raids.PrepareSquad(leader.Session, AntonRaidSquadSignal.Settings).Succeeded);
+                f.Clock.Now = due.At;
+                await using var payment = f.Transactions.Begin();
+                Assert.NotNull((await raids.FinishPreparationAsync(due, default)).AttackDeadline);
+                await payment.CommitAsync(default);
+                return due;
+            }
+
+            async Task<AntonRaidCombatDeadline> Finish(bool success)
+            {
+                var due = raids.CombatDeadlines().MinBy(timer => timer.At)!;
+                f.Clock.Now = due.At;
+                await using (var tx = f.Transactions.Begin())
+                {
+                    Assert.True(await raids.AdvanceCombatAsync(due, default));
+                    await tx.CommitAsync(default);
+                }
+                Assert.Equal(success, raids.PhaseOutcome(due.Instance, due.Phase)!.Succeeded);
+                await using var result = f.Transactions.Begin();
+                Assert.NotNull(raids.CompletePhaseSettlement(due.Instance, due.Phase));
+                await result.CommitAsync(default);
+                return due;
+            }
+
+            Assign();
+            var first = await Open();
+            var key = f.Parties.KeyOf(member.Session.CharacterId);
+            var oldTimer = await Finish(firstClear);
+            if (firstClear)
+            {
+                var intermission = raids.Find(200, number)!;
+                Assert.Equal(AntonRaidStage.Break, intermission.Stage);
+                Assert.Empty(raids.CleanTerminalRaids());
+                f.TicketAvailable = false;
+                await using (var tx = f.Transactions.Begin())
+                {
+                    Assert.True((await raids.StartAsync(leader.Session, default)).Started);
+                    await tx.CommitAsync(default);
+                }
+                var canceled = raids.CancelPreparationFor(member.Session).Change!;
+                Assert.True(canceled.PreparationCanceled);
+                Assert.Equal(first.Instance, canceled.Raid!.AttemptId);
+                Assert.Equal(intermission.Deadline, canceled.Raid.Deadline);
+                Assert.Equal(AntonRaidStage.Break, canceled.Raid.Stage);
+                Assert.Equal(key, f.Parties.KeyOf(member.Session.CharacterId));
+                Assert.All(canceled.Raid.Members, m => Assert.Equal(1, m.Squad));
+                // A lone phase-two settings message cannot evict another live party.
+                Assert.True(raids.Assign(leader.Session, member.Session.WireUserId, 2).Succeeded);
+                var otherParty = f.Parties.KeyOf(member.Session.CharacterId);
+                Assert.NotEqual(key, otherParty);
+                var second = await Open();
+                Assert.Equal(first.Instance, second.Instance);
+                Assert.Equal(otherParty, f.Parties.KeyOf(member.Session.CharacterId));
+                Assert.Equal(2, raids.Find(200, number)!.Members.Single(m => m.Session == member.Session).Squad);
+                await Finish(secondClear);
+            }
+            Assert.False(raids.Assign(leader.Session, member.Session.WireUserId, 2).Succeeded);
+            if (offlineLeader)
+            {
+                Assert.NotNull(raids.Disconnected(leader.Session));
+                f.End(leader.Session);
+                f.Clock.Now += TimeSpan.FromMinutes(1);
+            }
+            var terminal = raids.Find(200, number)!;
+            Assert.True(terminal.Access.Closing);
+            Assert.Equal(first.Instance, terminal.AttemptId);
+            var change = Assert.Single(raids.CleanTerminalRaids());
+            Assert.Equal(number, change.Number);
+            Assert.Same(change.Raid, Assert.Single(change.Directory));
+            Assert.Equal(team.TeamId, change.Raid!.TeamId);
+            Assert.Equal(terminal.Revision + 1, change.Raid.Revision);
+            Assert.Null(change.Raid.AttemptId);
+            Assert.Null(change.Raid.Deadline);
+            Assert.True(change.Raid.Access.CanPlanSquads);
+            Assert.True(change.Raid.Access.CanPrepare);
+            Assert.NotNull(change.Raid);
+            Assert.Equal(AntonRaidStage.Recruiting, change.Raid.Stage);
+            Assert.Equal(offlineLeader ? member.Session : leader.Session, change.Raid.Leader.Session);
+            Assert.Equal(team.Members.Where(m => !offlineLeader || m.Session != leader.Session).Select(m => m.Session),
+                change.Raid.Members.Select(m => m.Session));
+            Assert.All(change.Raid.Members, m => Assert.Equal(0, m.Squad));
+            Assert.Null(f.Parties.FindByKey(key));
+            Assert.Empty(raids.CleanTerminalRaids());
+            Assert.Null(raids.PhaseOutcome(first.Instance, 0));
+            Assert.Null(raids.CombatSnapshot(leader.Session));
+            Assert.Empty(raids.CombatDeadlines());
+            if (offlineLeader)
+            {
+                Assert.Empty(raids.RejoinExpirations());
+                var returning = f.Admit(1, suffix: "back");
+                Assert.Null(raids.RejoinOffer(returning.Session));
+                Assert.False(raids.Rejoin(returning.Session, number).Succeeded);
+                leader = member;
+                Assert.NotNull(raids.Request(returning, leader));
+                Assert.True(raids.Respond(leader.Session, returning.Session, true).Succeeded);
+                team = raids.Find(200, number)!;
+            }
+            Assign();
+            f.TicketAvailable = false;
+            Assert.False((await raids.StartAsync(leader.Session, default)).Started);
+            f.TicketAvailable = true;
+            var reopened = await Open();
+            Assert.NotEqual(first.Instance, reopened.Instance);
+            Assert.NotEqual(key, f.Parties.KeyOf(member.Session.CharacterId));
+            Assert.Empty(raids.CombatParticipants(oldTimer));
+            Assert.False(await raids.AdvanceCombatAsync(oldTimer, default));
+            Assert.Null(raids.CompletePhaseSettlement(first.Instance, 0));
+            Assert.Null(raids.CancelPreparation(first).Change);
+            Assert.Equal(AntonRaidStage.Attacking, raids.Find(200, number)!.Stage);
+        });
+
     private sealed class Fixture
     {
         private readonly SelectedSessionDomainService sessions;
         private readonly OnlineStateRegistry registry;
         private readonly OnlineCharacterRuntimeDomainService runtime;
 
-        public Fixture(int expectedPaid = 2, int maximumMembers = 20, int? phaseDungeonId = null)
+        public Fixture(int expectedPaid = 2, int maximumMembers = 20, int? phaseDungeonId = null,
+            bool firstClear = false, bool secondClear = false)
         {
             sessions = TestSessions.Directory(out registry);
             var locations = new OnlineCharacterLocationDomainService();
@@ -455,13 +789,14 @@ public sealed class AntonRaidRecruitmentTests
                 method.Name == "GetStore" ? store : null);
             var materialRules = TestRequired.Absent<IMaterialConsumptionRuleService>((method, _) =>
                 method.Name == "IsConsumable" ? true : null);
-            var materials = new TestMaterials(expectedPaid, () => MaterialAttempts++);
-            Raids = new AntonRaidDomainService(sessions, locations, Parties, ChannelEntryOptions.Legacy, Clock,
-                Parties, new AntonRaidRuleService(new TestContent(maximumMembers, phaseDungeonId), new Dfo.Server.Application.Parties.PartyModeRuleService()),
+            var materials = new TestMaterials(expectedPaid, () => MaterialAttempts++, firstClear);
+            Raids = new AntonRaidDomainService(sessions, locations, locations, Parties, ChannelEntryOptions.Legacy, Clock,
+                Parties, new AntonRaidRuleService(new TestContent(maximumMembers, phaseDungeonId, firstClear, secondClear), new Dfo.Server.Application.Parties.PartyModeRuleService()),
                 materials, inventory, materialRules, TestRequired.Absent<IDungeonDeadlineWake>(), Transactions,
                 TestRequired.Absent<IChannelEntryDomainService>(), TestRequired.Absent<IDungeonAdmissionDomainService>(),
                 TestRequired.Absent<IDungeonVisitDomainService>(), TestRequired.Absent<IDungeonStructureRuleService>(),
-                TestRequired.Absent<IDungeonRunQueryDomainService>(), TestRequired.Absent<IEventService>(), Activities);
+                TestRequired.Absent<IDungeonRunQueryDomainService>(), TestRequired.Absent<IEventService>(), Activities,
+                TestRequired.Absent<IAntonRaidRewardSettlementDomainService>());
         }
 
         public TestClock Clock { get; } = new();
@@ -480,6 +815,21 @@ public sealed class AntonRaidRecruitmentTests
             return new(session, new byte[] { (byte)id }, 0, 0, 0);
         }
 
+        public async Task BeginAttackAsync(SelectedSessionIdentity leader)
+        {
+            TicketAvailable = true;
+            await using (var start = Transactions.Begin())
+            {
+                Assert.True((await Raids.StartAsync(leader, default)).Started);
+                await start.CommitAsync(default);
+            }
+            var deadline = Assert.Single(Raids.PreparationDeadlines());
+            Clock.Now = deadline.At;
+            await using var finish = Transactions.Begin();
+            Assert.NotNull((await Raids.FinishPreparationAsync(deadline, default)).AttackDeadline);
+            await finish.CommitAsync(default);
+        }
+
         public void End(SelectedSessionIdentity session)
         {
             runtime.EndExact(session);
@@ -487,26 +837,32 @@ public sealed class AntonRaidRecruitmentTests
         }
     }
 
-    private sealed class TestContent(int maximumMembers, int? phaseDungeonId) : IAntonRaidContentSource
+    private sealed class TestContent(int maximumMembers, int? phaseDungeonId, bool firstClear, bool secondClear) : IAntonRaidContentSource
     {
         public AntonRaidRules Load() => new(2, maximumMembers, TimeSpan.FromSeconds(3), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5),
             10096296, 1, 10099897, 1, [TimeSpan.FromMinutes(40), TimeSpan.FromMinutes(40)])
         {
             Phases =
             [
-                new([], []),
+                new([], Triggers(firstClear)),
                 new(phaseDungeonId is { } dungeon
-                    ? [new(dungeon, AntonRaidMapStatus.Open, 0, 1, 1, 1, DungeonDifficulty.Normal)] : [], []),
+                    ? [new(dungeon, AntonRaidMapStatus.Open, 0, 1, 1, 1, DungeonDifficulty.Normal)] : [], Triggers(secondClear)),
             ],
         };
     }
 
-    private sealed class TestMaterials(int expectedPaid, Action consume) : IDungeonEntryMaterialsDomainService, IDungeonEntryMaterialPlan
+    private static AntonRaidTrigger[] Triggers(bool clear) => clear
+        ? [new([], [new(AntonRaidActionKind.SetTimer, 210, 1, 5)]),
+           new([new(AntonRaidConditionKind.TimerEnded, 210, 1)], [new(AntonRaidActionKind.ClearPhase)])]
+        : [];
+
+    private sealed class TestMaterials(int expectedPaid, Action consume, bool secondPhase) : IDungeonEntryMaterialsDomainService, IDungeonEntryMaterialPlan
     {
+        private int calls;
         public ValueTask<DungeonEntryMaterialPreparation> PrepareAsync(IReadOnlyList<DungeonRunParticipant> participants,
             IReadOnlyList<Dfo.Server.Abstractions.Content.DungeonRequiredItem> requirements, CancellationToken ct)
         {
-            Assert.Equal(expectedPaid, participants.Count);
+            Assert.Equal(secondPhase && ++calls == 2 ? 0 : expectedPaid, participants.Count);
             Assert.False(Assert.Single(requirements).AllowSharedMaterial);
             return ValueTask.FromResult(new DungeonEntryMaterialPreparation(this));
         }

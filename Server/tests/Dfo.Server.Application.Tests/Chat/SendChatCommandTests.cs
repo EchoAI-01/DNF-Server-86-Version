@@ -256,7 +256,7 @@ public sealed partial class SendChatCommandTests
 
     [Theory]
     [MemberData(nameof(RefusedModes))]
-    public async Task Every_mode_outside_the_first_batch_is_refused_without_delivery(byte mode)
+    public async Task Unsupported_modes_and_room_or_raid_modes_without_membership_are_refused(byte mode)
     {
         using var w = new ChatWorld();
         await w.Fixture.Seed(MegaphoneSlot, 37, 3);

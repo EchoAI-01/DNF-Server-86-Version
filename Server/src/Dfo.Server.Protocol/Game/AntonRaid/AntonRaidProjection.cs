@@ -6,12 +6,13 @@ using Dfo.Server.Data.Game;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.Raids;
 using Dfo.Server.Data.World;
+using Dfo.Server.Protocol.Game.Party;
 using Dfo.Server.Protocol.Game.StateSynchronization;
 using Dfo.Server.Protocol.Game.TownProjection;
 
 namespace Dfo.Server.Protocol.Game.AntonRaid;
 
-internal sealed record AntonRaidTownArrived(SelectedSessionIdentity Session)
+internal sealed record AntonRaidTownArrived(SelectedSessionIdentity Session, uint? ReturningRaid = null)
     : INotification<AntonRaidTownArrived>;
 
 internal sealed class AntonRaidTownArrivedHandler(IAntonRaidDomainService raids, ISelectedCharacterCurrentViewDomainService views)
@@ -23,7 +24,8 @@ internal sealed class AntonRaidTownArrivedHandler(IAntonRaidDomainService raids,
         if (recipient.ExpectedSession != notice.Session || raids.RecruitmentChannel(notice.Session) is not { } channel)
             return [];
 
-        var directory = raids.Directory(channel);
+        // The restoration publishes this raid with the new session. Never preload its disconnected row.
+        var directory = raids.Directory(channel).Where(raid => raid.Number != notice.ReturningRaid).ToArray();
         var messages = await AntonRaidRecruitmentProjection.InitialAsync(views, directory, notice.Session, ct).ConfigureAwait(false);
         return [new AntonRaidTownLoaded(), .. messages];
     }
@@ -107,7 +109,7 @@ internal static class AntonRaidRecruitmentProjection
     }
 }
 
-internal sealed record AntonRaidApprovalIssued(CurrentUserStateMessage Sender, AntonRaidApprovalNotice Invite)
+internal sealed record AntonRaidApprovalIssued(CurrentUserStateMessage Sender, PartyInviteRequestMessage Invite)
     : INotification<AntonRaidApprovalIssued>;
 
 internal sealed class AntonRaidApprovalIssuedHandler : INotificationHandler<AntonRaidApprovalIssued>

@@ -57,8 +57,13 @@ internal sealed class AntonRaidRewardCommandHandler(IAntonRaidRewardSettlementDo
                 : null;
             await outbox.RegisterCmdAsync(connection, new AntonRaidReply(ServerMessageType.GameFinishAntonRaidMovieReply, movie is not null), ct)
                 .ConfigureAwait(false);
-            if (movie is not null && input.Value == 1 && movie.Snapshot.Stage >= AntonRaidRewardStage.Cards)
-                await projection.OpenAsync(movie.Snapshot, movie.OpenedNow ? null : session, ct).ConfigureAwait(false);
+            if (movie is { Prompt: true })
+                await projection.PromptAsync(session, ct).ConfigureAwait(false);
+            // Opening is a round transition. Late movie confirmations only need their reply.
+            if (movie is { OpenedNow: true })
+                await projection.OpenAsync(movie.Snapshot, only: null, ct).ConfigureAwait(false);
+            logger.LogDebug("Anton movie instance={Instance} phase={Phase} character={Character} flag={Flag} stage={Stage} prompt={Prompt} opened={Opened} pending={Pending}",
+                location?.Instance, location?.Phase, session.CharacterId, input.Value, movie?.Snapshot.Stage, movie?.Prompt, movie?.OpenedNow, movie?.Pending);
             return movie is not null;
         }
 
@@ -93,11 +98,13 @@ internal sealed class AntonRaidRewardCommandHandler(IAntonRaidRewardSettlementDo
 
         switch (advance.Kind)
         {
-            case AntonRaidRewardAdvanceKind.MoviePrompt:
-                await projection.PromptAsync(advance.Snapshot, ct).ConfigureAwait(false);
-                break;
-
             case AntonRaidRewardAdvanceKind.CardsOpened:
+                if (advance.MissingMovieReports > 0)
+                    logger.LogWarning("Anton movie watchdog instance={Instance} phase={Phase} missing={Missing}",
+                        advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase, advance.MissingMovieReports);
+                else
+                    logger.LogDebug("Anton movie viewers finished instance={Instance} phase={Phase}",
+                        advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase);
                 await projection.OpenAsync(advance.Snapshot, only: null, ct).ConfigureAwait(false);
                 break;
 
@@ -112,6 +119,9 @@ internal sealed class AntonRaidRewardCommandHandler(IAntonRaidRewardSettlementDo
 
             case AntonRaidRewardAdvanceKind.SquadItemsShown:
                 await projection.RevealAsync(advance.Snapshot, advance.Revealed, allRaid: true, ct).ConfigureAwait(false);
+                settlements.RecordSquadReveal(advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase, clock.GetUtcNow());
+                logger.LogDebug("Anton final reward list instance={Instance} phase={Phase}",
+                    advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase);
                 break;
 
             case AntonRaidRewardAdvanceKind.Deliver:
@@ -125,10 +135,16 @@ internal sealed class AntonRaidRewardCommandHandler(IAntonRaidRewardSettlementDo
 
                 if (finished)
                 {
-                    await CompletePhaseAsync(execution, advance.Snapshot, ct).ConfigureAwait(false);
-                    if (settlements.Complete(advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase))
-                        settlements.Forget(advance.Snapshot.Seed.Instance);
+                    settlements.MarkDelivered(advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase, clock.GetUtcNow());
+                    logger.LogDebug("Anton reward delivery completed instance={Instance} phase={Phase}",
+                        advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase);
                 }
+                break;
+
+            case AntonRaidRewardAdvanceKind.Finish:
+                await CompletePhaseAsync(execution, advance.Snapshot, ct).ConfigureAwait(false);
+                if (settlements.Complete(advance.Snapshot.Seed.Instance, advance.Snapshot.Seed.Phase))
+                    settlements.Forget(advance.Snapshot.Seed.Instance);
                 break;
         }
         return true;
@@ -146,9 +162,9 @@ internal sealed class AntonRaidRewardCommandHandler(IAntonRaidRewardSettlementDo
             .Select(member => member.Session).Where(sessions.IsInWorld).ToArray();
         if (recipients.Length == 0)
             return;
-        var messages = new List<IGameServerMessage> { AntonRaidRuntimeNotice.State(raid.Stage, raid.Phase) };
-        if (raid.Stage == AntonRaidStage.Break && raids.StageDeadline(recipients[0]) is { } breakEnds)
-            messages.AddRange(AntonRaidRuntimeNotice.Timer(breakEnds, clock.GetUtcNow(), kind: 1));
+        var messages = AntonRaidRuntimeNotice.Board(change, clock.GetUtcNow());
+        logger.LogDebug("Anton settlement instance={Instance} phase={Phase} stage={Stage} recipients={Recipients} notices={Notices}",
+            snapshot.Seed.Instance, raid.Phase, raid.Stage, recipients.Length, messages.Count);
         await AntonRaidRuntimeProjection.SendAsync(projections, recipients, messages, ct).ConfigureAwait(false);
         foreach (var recipient in recipients)
         {

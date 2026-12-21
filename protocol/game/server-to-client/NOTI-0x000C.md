@@ -86,6 +86,12 @@ GM 喇叭 `1EFF96`、系统 `9BC8E6`。
 | serverGroup | 0 |
 | text | 请求正文原样 |
 
+2026-12-20 **CurrentImplementation / 隔离服 TCP**。攻坚队 52 和指挥团发言 53 也使用此布局，给其他在线团员先发发言者的 USERINFO，再按原 mode 发本通知。本人仅收一条消息。
+
+**ClientStatic / Confirmed**。A21（以下为 VA，内存镜像 SHA-256 `aaae24216e0e260afa528445775e767d104f658fd68fdad21ec7bb601b9c8a3d`）从 `0x01189860` 经 `0x01189996 → 0x01A644C0` 进入聊天处理。52、53 共用 `0x013273FB` 的 `raid_partyicon.img`。输出聊天行（`0x01325EB1`）后，`0x01325EB9` 比较消息对象 `+0x18` 与 `0x35`，仅 53 追加标题通知。该分支写入 `0x1388`（5000）、复制消息文本、在 `0x01325F7E` 选样式 14，最后由 `0x01325FB8 → 0x00E488F0` 投递。样式 14 的注册点 `0x0128A0D5–0x0128A13A` 对应字面量 `0x0327BA98`，资源为 `UI/Raid/Anton/title/06_leader_message_00.ani`。
+
+**ClientVerified / Confirmed**。玩家实机看到独立的指挥团发言，服务端对应 [CMD 0011 mode 53](../client-to-server/0x0011.md) 记录为 12:49:25，四个会话已登记投递。无需额外发送 [NOTI 024D](NOTI-0x024D.md)。约 5 秒为参数推断（High），实际持续时间和各窗口显示次数未测。
+
 **最大 body 263 字节** = 1 + 2 + 1 + 4 + 255。依据：正文超过 255 字节的请求被命令拒绝，编码器对空或超限
 正文直接抛异常，不会构造出超限帧。代码：
 [`SendChat/`](../../../Server/src/Dfo.Server.Protocol/Game/SendChat/)；自动测试：

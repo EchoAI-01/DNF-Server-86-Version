@@ -22,6 +22,7 @@ public sealed record PartyInviteRequestMessage(
     PartyInviteDisplayState Display)
     : IGameNotiMessage
 {
+    internal bool IsRaidApproval { get; init; }
     public ServerMessageType MessageType => ServerMessageType.GamePartyInviteRequest;
 }
 
@@ -52,7 +53,7 @@ public sealed record PartyRealtimeMessage(PartySnapshot Snapshot) : IGameNotiMes
     public ServerMessageType MessageType => ServerMessageType.GamePartyRealtime;
 }
 
-public sealed record PartyEndpointsMessage(PartySnapshot Snapshot) : IGameNotiMessage
+public sealed record PartyEndpointsMessage(PartySnapshot Snapshot, bool PreferRelay = false) : IGameNotiMessage
 {
     public ServerMessageType MessageType => ServerMessageType.GamePartyEndpoints;
 }
@@ -106,7 +107,7 @@ internal sealed class PartyInviteRequestEncoder
             throw new InvalidDataException("Party invitation revive-coin count cannot be negative.");
         var body = new byte[13];
         BinaryPrimitives.WriteUInt16LittleEndian(body, message.InviterWireUserId);
-        body[2] = 0;
+        body[2] = message.IsRaidApproval ? (byte)10 : (byte)0;
         BinaryPrimitives.WriteInt32LittleEndian(
             body.AsSpan(3), message.Display.ReviveCoinCount);
         BinaryPrimitives.WriteUInt16LittleEndian(
@@ -179,6 +180,11 @@ internal sealed class PartyRealtimeEncoder : GameNotiMessageEncoder<PartyRealtim
 
 internal sealed class PartyEndpointsEncoder : GameNotiMessageEncoder<PartyEndpointsMessage>
 {
+    // Same-host A21 instances all probe LAN port 5063 and may reach an old
+    // squad peer. The #673 TEST-NET-1 probe leaves the native relay as the
+    // usable path. Only change this wire projection, never the UDP observation.
+    private static readonly SessionIpv4Address RelayProbe = new(192, 0, 2, 1);
+
     // A21's party endpoint consumer immediately constructs its P2P peer state. The legacy
     // server therefore never emits 0.0.0.0:0 when SET_UDP_IP_PORT has not arrived: it uses
     // loopback and the client's conventional base port until a real report replaces them.
@@ -203,6 +209,8 @@ internal sealed class PartyEndpointsEncoder : GameNotiMessageEncoder<PartyEndpoi
         {
             var member = members[index];
             var endpoint = member.Endpoint ?? UnknownEndpoint;
+            if (message.PreferRelay)
+                endpoint = endpoint with { InnerAddress = RelayProbe, OuterAddress = RelayProbe, Port = 26723 };
             var offset = 1 + (index * 22);
             BinaryPrimitives.WriteUInt16LittleEndian(
                 body.AsSpan(offset), member.WireUserId);
@@ -417,7 +425,7 @@ public sealed class PartyInviteAcceptedHandler(ISelectedSessionDomainService ses
                 : []);
 }
 
-public sealed class PartyEndpointsChangedHandler(ISelectedSessionDomainService sessions)
+public sealed class PartyEndpointsChangedHandler(ISelectedSessionDomainService sessions, IPartyRelayEligibilityDomainService relay)
     : INotificationHandler<PartyEndpointsChanged>
 {
     public ValueTask<IReadOnlyList<IServerNetworkMessage>> ComposeAsync(
@@ -426,7 +434,8 @@ public sealed class PartyEndpointsChangedHandler(ISelectedSessionDomainService s
         CancellationToken cancellationToken) =>
         ValueTask.FromResult<IReadOnlyList<IServerNetworkMessage>>(
             PartyNotificationProjection.IsExactMember(recipient, notification.Snapshot, sessions)
-                ? [new PartyEndpointsMessage(notification.Snapshot)]
+                ? [new PartyEndpointsMessage(notification.Snapshot,
+                    notification.Snapshot.IsLeased && relay.CanRelayLocalParty(notification.Snapshot))]
                 : []);
 }
 

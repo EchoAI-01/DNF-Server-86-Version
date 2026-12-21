@@ -23,7 +23,7 @@ internal static class WorldMaintenanceCommandRegistration
         services.AddInternalCommandHandler<AdvanceAntonRaidCombatCommand, bool, AntonRaidDeadlineHandler>();
         services.AddInternalCommandHandler<ReturnAntonRaidRunCommand, bool, AntonRaidDeadlineHandler>();
         services.AddInternalCommandHandler<ExpireAntonRaidRejoinCommand, bool, AntonRaidDeadlineHandler>();
-        services.AddInternalCommandHandler<RestoreAntonRaidSquadsCommand, bool, AntonRaidDeadlineHandler>();
+        services.AddInternalCommandHandler<ResumeAntonRaidCommand, bool, GameAntonRaidCommandHandler>();
         services.AddInternalCommandHandler<CleanTerminalAntonRaidsCommand, bool, AntonRaidDeadlineHandler>();
         services.AddInternalCommandHandler<DepartAntonRaidMemberCommand, bool, AntonRaidDeadlineHandler>();
         services.AddInternalCommandHandler<MaintainRoomMechanismsCommand, RoomMechanismNextDeadline, MaintainRoomMechanismsCommandHandler>();

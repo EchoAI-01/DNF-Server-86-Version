@@ -15,6 +15,29 @@ public sealed class AntonRaidPhaseRuntimeTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void First_ready_announces_once_per_sortie_even_if_the_first_member_leaves_while_others_load()
+    {
+        static SelectedSessionIdentity Member(int id) => new(new(id), new(id), new($"raid:{id}"), 1, (ushort)id, 10200);
+        static AntonRaidPhaseRuntime.Sortie StartRun(byte squad) =>
+            new(DungeonRunId.New(), 210, squad, new Dictionary<CharacterId, SelectedSessionIdentity>());
+
+        var empty = StartRun(1);
+        var first = empty.WithReady(Member(3));
+        Assert.Equal(AntonRaidParticipationKind.Ready, first.ReadyChangeSince(empty)!.Kind);
+        Assert.Null(first.WithReady(Member(3)).ReadyChangeSince(first));
+        var afterExit = first with { Participants = new Dictionary<CharacterId, SelectedSessionIdentity>() };
+        var second = afterExit.WithReady(Member(1));
+        Assert.Equal(AntonRaidParticipationKind.AdditionalReady, second.ReadyChangeSince(afterExit)!.Kind);
+        var third = second.WithReady(Member(8));
+        var delta = third.ReadyChangeSince(second)!;
+        Assert.Equal(AntonRaidParticipationKind.AdditionalReady, delta.Kind);
+        Assert.Equal(new CharacterId(8), Assert.Single(delta.Members));
+        Assert.Equal(AntonRaidParticipationKind.Ready, StartRun(2).WithReady(Member(5)).ReadyChangeSince(null)!.Kind);
+        Assert.Equal(AntonRaidParticipationKind.Ready, StartRun(1).WithReady(Member(8)).ReadyChangeSince(third)!.Kind);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void Boss_clear_counts_from_the_value_already_set_by_a_pvf_trigger()
     {
         const int dungeon = 210;
