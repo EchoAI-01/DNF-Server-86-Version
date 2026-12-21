@@ -118,6 +118,66 @@ public sealed class NpcShopPurchaseTests
         Assert.Equal(canBuy ? 99900 : 100000, shop.Gold);
     }
 
+    [SkippableTheory]
+    [InlineData(false, false, NpcShopRejection.ShopUnavailable)]
+    [InlineData(true, true, NpcShopRejection.None)]
+    [InlineData(true, false, NpcShopRejection.ShopUnavailable)]
+    public async Task Medal_shop_sells_medals_and_guardian_beads_only_from_the_guilds_active_variant(
+        bool conquered, bool requestsActiveVariant, NpcShopRejection expected)
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+        var guild = new Guild(new(7), "guild", "", 1);
+        using var shop = new ShopFixture(services =>
+        {
+            services.AddSingleton<INpcShopDefinitionSource, PvfNpcShopDefinitionSource>();
+            services.AddSingleton<IItemPlacementDefinitionSource, PvfItemPlacementDefinitionSource>();
+            services.AddSingleton(TestRequired.Absent<IGuildMembershipQueryDomainService>((method, args) =>
+                method.Name == nameof(IGuildMembershipQueryDomainService.FindMembershipAsync)
+                    ? ValueTask.FromResult<GuildMembership?>(new(guild,
+                        new(guild.Id, (CharacterId)args![0]!, false, DateTimeOffset.UnixEpoch) { MembershipId = 1 }))
+                    : null));
+        });
+        var catalog = shop.Services.GetRequiredService<IGuildDungeonContentSource>().Read()!;
+        var finalDungeon = catalog.Dungeons[GuildHallTown.MedalShopUnlockDungeonId];
+        // The catalogue states the gauge in clear units; a full gauge is what opens the medal shop.
+        var fullGauge = (int)Math.Ceiling(finalDungeon.GaugeLimit / (double)finalDungeon.GaugePerClear);
+        var period = GuildDungeonPeriod.At(shop.Clock.GetUtcNow());
+        if (conquered)
+            shop.Sql($"INSERT INTO guilds(guild_id,name,name_key,promotion,created_at) VALUES(7,'guild','guild-7','',0);"
+                + $"INSERT INTO guild_dungeon_progress(guild_id,period_start,style_id,dungeon_id,clear_count)"
+                + $" VALUES(7,{period.StartUnix},{catalog.StyleId},{finalDungeon.Id},{fullGauge})");
+        var certificate = await shop.Services.GetRequiredService<IItemPlacementRuleService>()
+            .PlacementForAsync(10154439, default);
+        // Certificates are a quest-type stackable, so they land in the quest band of the main container.
+        await shop.SeedCore(180, StackableItemCore.Create(certificate!.ItemKind, 10154439, 5000));
+        // Medals and beads arrive in the medal container, which the base fixture does not carry.
+        TestGameplay.Run(shop.Services, () => shop.Services.GetRequiredService<ICharacterContainerDomainService>()
+            .Register(shop.Session.CharacterId, new PersistentItemContainer(
+                ContainerId.ForCharacter(shop.Session.CharacterId, InventoryContainerType.GuildMedal),
+                new(InventoryContainerType.GuildMedal, 0), shop.Services.GetRequiredService<IItemDomainStore>(),
+                shop.Services.GetRequiredService<IDomainTransactionAccessor>(),
+                shop.Services.GetRequiredService<IItemPlacementRuleService>(),
+                shop.Services.GetRequiredService<IItemSlotRuleService>())));
+        TestGameplay.Run(shop.Services, () => shop.Services.GetRequiredService<IOnlineCharacterRuntimeDomainService>()
+            .CrossInto(shop.Session, new TownAreaKey(1, GuildHallTown.TownId, GuildHallTown.DungeonGateAreaId, 7), 10, 10, true));
+
+        // A conquered guild rotates through one of the ten lists; its client asks for that list and not the default one.
+        var variant = new GuildDungeonAdmission(guild.Id, catalog.StyleId, period).MedalShopId;
+        var active = await shop.Services.GetRequiredService<INpcShopDefinitionSource>()
+            .GetShopVariantAsync(GuildHallTown.DungeonMedalNpcId, variant, default);
+        Assert.NotNull(active);
+        var bead = active.Pages.SelectMany(page => page.ItemIds).First(id => id is >= 90000 and < 90200);
+        var requested = requestsActiveVariant ? variant : GuildHallTown.FirstMedalShopId;
+
+        var medal = await WholeBuy.Command(shop, 100380058, 1, shop: requested, npc: GuildHallTown.DungeonMedalNpcId);
+        var pearl = await WholeBuy.Command(shop, bead, 1, shop: requested, npc: GuildHallTown.DungeonMedalNpcId);
+
+        Assert.Equal(expected, medal.Rejection);
+        Assert.Equal(expected, pearl.Rejection);
+        Assert.Equal(expected == NpcShopRejection.None ? 1 : 0, shop.Count(100380058));
+        Assert.Equal(expected == NpcShopRejection.None ? 1 : 0, shop.Count(bead));
+    }
+
     private static ShopFixture GuildShop(bool isLeader)
     {
         var guild = new Guild(new(7), "guild", "", 1);
