@@ -32,10 +32,21 @@ public enum AntonRaidCombatDeadlineKind : byte { Attack, MapTimer, ReservedMap, 
 public readonly record struct AntonRaidCombatDeadline(Guid Instance, uint Number, byte Phase, long Generation,
     AntonRaidCombatDeadlineKind Kind, uint Key, byte TimerType, DateTimeOffset At, int Duration);
 
+public readonly record struct AntonRaidCombatMember(CharacterId Character, byte Squad);
+
 public sealed record AntonRaidCombatSnapshot(Guid Instance, uint Number, byte Phase, DateTimeOffset StartedAt,
     uint InfectedMap, IReadOnlyDictionary<int, AntonRaidMapStatus> Maps, IReadOnlyDictionary<uint, uint> Symbols,
     IReadOnlyList<AntonRaidCombatDeadline> Timers, IReadOnlyList<AntonRaidSortieSnapshot> Sorties)
 {
+    // Includes squads waiting in town. Sorties contain only actual dungeon activity.
+    public IReadOnlyList<AntonRaidCombatMember> Lineup { get; init; } = [];
+
+    public AntonRaidCombatSnapshot WithLineup(IEnumerable<AntonRaidMember> members) => this with
+    {
+        Lineup = members.Where(member => member.RejoinUntil is null)
+            .Select(member => new AntonRaidCombatMember(member.Session.CharacterId, member.Squad)).ToArray(),
+    };
+
     public IReadOnlyList<AntonRaidBuffGroup> Buffs { get; init; } = [];
 }
 

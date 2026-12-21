@@ -11,7 +11,7 @@ namespace Dfo.Server.Application.Parties;
 
 internal sealed class PartyRelayAccess(IOnlineUserQueryDomainService online,
     ISelectedSessionDomainService sessions, PartyService parties, OnlineStateRegistry registry)
-    : IPartyRelayAccess, IPartyRelayLoginDomainService
+    : IPartyRelayAccess, IPartyRelayLoginDomainService, IPartyRelayEligibilityDomainService
 {
     private sealed record Listener(int Port, Guid Instance);
     private volatile Listener? active;
@@ -30,6 +30,22 @@ internal sealed class PartyRelayAccess(IOnlineUserQueryDomainService online,
         online.TryGetByConnection(session.ConnectionId, out var user)
         && user is { AccountId: not null, Connection.EndpointKind: NetworkEndpointKind.Game }
         && user.SessionIdentity == session;
+
+    public bool CanRelayLocalParty(PartySnapshot party)
+    {
+        if (active is not { } listener || party.Members.Length < 2)
+            return false;
+        foreach (var member in party.Members)
+        {
+            if (!sessions.TryGetInWorld(member.CharacterId, out var session)
+                || session.AccountId != member.Character.AccountId || session.WireUserId != member.WireUserId
+                || !online.TryGetByConnection(session.ConnectionId, out var user)
+                || user?.CurrentCharacterId != member.CharacterId || user.AccountId != session.AccountId
+                || !registry.HasLocalRelayGrant(user.SessionIdentity, listener.Instance))
+                return false;
+        }
+        return active == listener;
+    }
 
     public bool TryRoute(GameSessionIdentity sender, CharacterId destination,
         out CharacterId source, out GameSessionIdentity recipient, out PartyKey party)

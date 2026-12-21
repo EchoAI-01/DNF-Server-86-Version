@@ -815,6 +815,10 @@ A21 在环境 24 发出第 0 页的 [加点 CMD001D](game/client-to-server/0x001
 
 ## 2026-11-19 安图恩攻坚（A21 招募主流程已实测）
 
+2026-12-20 补测。同团未编队者重连后补发 [NOTI 0009 小队名册](game/server-to-client/NOTI-0x0009.md)，供[角色菜单区分邀请与申请](game/client-to-server/0x000A.md)。隔离服 TCP 已验证受众和入队方向，新版左键菜单待实机。
+
+2026-12-20 过场补证。[025A 标题与影片](game/server-to-client/NOTI-0x025A.md) 配合 [024C](game/server-to-client/NOTI-0x024C.md) 状态 3，影片窗口开关有条件发 [00BF](game/client-to-server/0x00BF.md)，关闭也可发 [0294](game/client-to-server/0x0294.md)。首人回报触发全团开牌的时序已调整，单端未显示画面的原因待实机复查。
+
 A21 实机完成了进频道、建团、申请、批准和编入第 6 队，其余招募分支见[验收记录](../Document/tasks/anton-raid/recruitment/acceptance.md)。阶段业务、实机场景和保留项见[攻坚服务设计](../Document/tasks/anton-raid/design.md#82-a21-实机取证)。
 
 `feature/anton-raid` 已接开团、门票、实际小队、两阶段出战、断线重入和两阶段结算。上线与 A21 的进一步观察按[集中验收记录](../Document/tasks/anton-raid/delivery/acceptance.md)登记。表中同列还收录研究页，见各页的证据标签与保留项。
@@ -830,6 +834,26 @@ A21 实机完成了进频道、建团、申请、批准和编入第 6 队，其�
 | 攻坚阶段和地图 | [行为](game/client-to-server/0x0296.md)、[符号](game/client-to-server/0x0297.md)、[buff](game/client-to-server/0x02B7.md)、[怪物状态](game/client-to-server/0x02B8.md) | [行为](game/server-to-client/NOTI-0x0247.md)、[符号](game/server-to-client/NOTI-0x0248.md)、[参与](game/server-to-client/NOTI-0x0249.md)、[地图表](game/server-to-client/NOTI-0x024A.md)、[单图状态](game/server-to-client/NOTI-0x024B.md)、[阶段](game/server-to-client/NOTI-0x024C.md)、[成员](game/server-to-client/NOTI-0x024E.md)、[阶段计时](game/server-to-client/NOTI-0x0255.md)、[剩余时长](game/server-to-client/NOTI-0x0256.md)、[buff](game/server-to-client/NOTI-0x027A.md)、[怪物状态](game/server-to-client/NOTI-0x027B.md) |
 | 过场与结算 | [过场](game/client-to-server/0x0294.md)、[选牌](game/client-to-server/0x0295.md) | [过场](game/server-to-client/NOTI-0x0258.md)、[奖励](game/server-to-client/NOTI-0x0259.md)、[结果与本地任务事件](game/server-to-client/NOTI-0x025A.md) |
 
+2026-12-20 补证（ClientStatic）。[024C 状态 4](game/server-to-client/NOTI-0x024C.md) 与 [0259 类型 3](game/server-to-client/NOTI-0x0259.md) 操作同一奖励 UI 对象，前者在子状态为 0 时重新进入，后者的专用 UI 分支要求非零。二阶段无资格成员重弹选牌的实际帧序待核。
+
+2026-12-21 [重入保位边界](game/client-to-server/0x029D.md)（CurrentImplementation）。招募与首次准备掉线直接退团，首次扣票开战后保位，回招募时释放旧轮次的离线席位。
+
+2026-12-20 团队与轮次拆分（CurrentImplementation）。[024C 开战、重入与回招募](game/server-to-client/NOTI-0x024C.md) 记录独立服四路 TCP 开战、结算及同团再开顺序。失败收尾有服务端测试，A21 按钮与动画仍待实机。
+
+2026-12-20 四开换队。实机只读观察到 [0009 名册与角色归队引用失配](game/server-to-client/NOTI-0x0009.md) 和 [000B 端点与实际选路分离](game/server-to-client/NOTI-0x000B.md)。修复后独立服验证中间格保留空位、换队先清旧名册及本机已授权租约队的双向中继。原生四开复测待办。
+
+2026-12-21 [0259 金币牌面与到账](game/server-to-client/NOTI-0x0259.md#2026-12-21-金币牌面与到账)。当前牌面数量封顶 65535，服务端按奖励池金额发放。
+
+2026-12-21 [0259 最终列表展示](game/server-to-client/NOTI-0x0259.md)。原先四路模拟测得最终列表后约 5 秒进入阶段收尾。发奖与收尾分离后，四路模拟复验发奖核对仍约 5 秒，自动选牌后 10.032 秒进入间歇，手动选牌后 10.015 秒回城、10.140 秒回招募。客户端逐张揭示的 5000 比较从后续子状态进入起算，另有本机无奖励的复位分支。实际消屏触发点仍待实机对照。
+
+2026-12-21 [024C 退出演出](game/server-to-client/NOTI-0x024C.md)。A21 非状态 3 通知会先检查并关闭活动影片，再分派翻牌等状态。确认跳过的回调与关闭影片的入口分离，历史服务器所需人数不能由该分支确定。
+
+2026-12-21 [0294 跳过请求与结束回报](game/client-to-server/0x0294.md)。[0258](game/server-to-client/NOTI-0x0258.md) 改为本人请求后单发，收齐在线观众回报再选牌，取消后可用 [00BF](game/client-to-server/0x00BF.md) 配对关窗补足。四路模拟收包已验，原生 UI 待复测。
+
+2026-12-21 [027B 战况分组](game/server-to-client/NOTI-0x027B.md) 覆盖留城、断线及重入，独立服四路模拟已验，Ins 入口待实机。[025A 二阶段影片](game/server-to-client/NOTI-0x025A.md) 记录单窗 3.051 秒早退及播放器状态检查，实际早退原因未定。
+
+2026-12-21 [0249 参与和进图提示](game/server-to-client/NOTI-0x0249.md)。A21 对 op 1 显示进图消息，对 op 2 静默追加。独立服四路模拟验证每局只发一组 op 1，其他成员逐个登记，原生复测待办。
+
 | S→C 族 | Type | 攻坚切片的投影 | 布局记录 |
 | --- | --- | --- | --- |
 | `0x01` CMD | `0x0294` | `AntonRaidReply` 过场确认应答 | [0x0294](game/client-to-server/0x0294.md) |
@@ -839,10 +863,12 @@ A21 实机完成了进频道、建团、申请、批准和编入第 6 队，其�
 | `0x01` CMD | `0x029B` | `AntonRaidReply` 开团应答 | [0x029B](game/client-to-server/0x029B.md) |
 | `0x01` CMD | `0x029D` | `AntonRaidReply` 重入应答 | [0x029D](game/client-to-server/0x029D.md) |
 | `0x01` CMD | `0x0364` | `AntonRaidReply` 入团预检应答 | [0x0364](game/client-to-server/0x0364.md) |
-| `0x00` NOTI | `0x0007` | `AntonRaidApprovalNotice` 审批提示 | [0x0007](game/server-to-client/NOTI-0x0007.md) |
+| `0x00` NOTI | `0x0007` | `PartyInviteRequestMessage` 子类型 10，复用普通组队状态读取及编码，独立服已对照，待实机复验 | [0x0007](game/server-to-client/NOTI-0x0007.md) |
 | `0x00` NOTI | `0x024F` | `AntonRaidDirectoryNotice` 当前频道目录 | [0x024F](game/server-to-client/NOTI-0x024F.md) |
 | `0x00` NOTI | `0x0250` | `AntonRaidChangedNotice` 团对象变化 | [0x0250](game/server-to-client/NOTI-0x0250.md) |
 | `0x00` NOTI | `0x04BD` | `AntonRaidTownLoaded` 团本城镇就绪 | [0x04BD](game/server-to-client/NOTI-0x04BD.md) |
+
+2026-12-20 补测。断线立即退小队，非原频道保留 [NOTI 0328](game/server-to-client/NOTI-0x0328.md) 提示，原频道发布后只恢复团籍，迟到的 [CMD 029D](game/client-to-server/0x029D.md) 幂等应答。隔离服 TCP 已核对 [小队与团名单](game/server-to-client/NOTI-0x0250.md)，以及 [002A](game/client-to-server/0x002A.md)、[0048](game/client-to-server/0x0048.md) 回城分流。新版 A21 表现待验。
 
 ## 2026-11-18 梦幻与梦想装扮合成器（#367、#372，A21 成功及通用拒绝路径 ClientVerified）
 
@@ -1067,6 +1093,8 @@ CurrentImplementation：`Game/Blacklist/` 切片。CMD 0x0076 按名拉黑，成
 | `0x01` CMD | `0x0078` | `BlacklistListResponse` | 64 条时最大 body 2370；自动编码验证 | [0x0078](game/client-to-server/0x0078.md) |
 
 ## 2026-11-12 聊天单入口路由第一批（#61，CurrentImplementation，待实机）
+
+2026-12-20 补测。[攻坚队输入框](game/client-to-server/0x0011.md) 实机确认普通发言 52 与指挥团发言 53（团长专用，客户端前缀 `/kk `）。两者共用 [NOTI 000C](game/server-to-client/NOTI-0x000C.md)，仅 53 追加团长横幅，实机已见。隔离服 TCP 验证跨队、团外隔离和权限。
 
 CurrentImplementation：CMD 0x0011 一个入口按 mode 分流——区域 3/45/46、队伍 2/9 回推 NOTI 0x000C（含发言者，
 因客户端发言后不本地显示，ClientStatic / Confirmed），私聊 1/7 给对方推 NOTI 0x0041，给发言者回显 NOTI 0x000C，频道喇叭 13 与服务器喇叭

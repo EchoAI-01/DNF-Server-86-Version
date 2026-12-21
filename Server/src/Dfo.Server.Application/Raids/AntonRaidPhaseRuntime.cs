@@ -340,6 +340,31 @@ internal sealed class AntonRaidPhaseRuntime
     internal sealed record Sortie(DungeonRunId Run, int DungeonId, byte Squad,
         IReadOnlyDictionary<CharacterId, SelectedSessionIdentity> Participants, bool Cleared = false, int UsedCoins = 0)
     {
+        // The first ready participant can leave before the others finish loading.
+        // An empty participant list does not make this a new sortie.
+        private bool HasEntered { get; init; }
+
+        internal Sortie WithReady(SelectedSessionIdentity session) => this with
+        {
+            Participants = new Dictionary<CharacterId, SelectedSessionIdentity>(Participants)
+            {
+                [session.CharacterId] = session,
+            },
+            HasEntered = true,
+        };
+
+        internal AntonRaidParticipationChange? ReadyChangeSince(Sortie? previous)
+        {
+            if (previous?.Run != Run)
+                previous = null;
+            var added = Participants.Where(member => previous?.Participants.GetValueOrDefault(member.Key) != member.Value)
+                .Select(member => member.Key).ToArray();
+            if (added.Length == 0)
+                return null;
+            var kind = previous?.HasEntered == true ? AntonRaidParticipationKind.AdditionalReady : AntonRaidParticipationKind.Ready;
+            return new(DungeonId, kind, added);
+        }
+
         public IReadOnlyList<uint> HitPoints { get; init; } = [];
         public int BonusCoins { get; init; }
     }

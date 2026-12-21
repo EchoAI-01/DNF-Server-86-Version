@@ -741,9 +741,21 @@ public sealed partial class PartyService(
             if (LeaderCharacterId != leaderId)
                 LeadershipVersion++;
             LeaderCharacterId = leaderId;
-            Array.Clear(Members);
-            for (byte slot = 0; slot < roster.Length; slot++)
-                Members[slot] = new PartyMemberState(roster[slot], slot);
+            // A21 applies NOTI 0009 one slot at a time. Clearing a survivor's old
+            // slot after moving them left also clears their character's party link.
+            for (var slot = 0; slot < Members.Length; slot++)
+                if (Members[slot] is { } old && !roster.Any(next => next.CharacterId == old.Character.CharacterId))
+                    Members[slot] = null;
+            foreach (var character in roster)
+            {
+                if (Find(character.CharacterId) is { } existing)
+                    existing.Character = character;
+                else
+                {
+                    var slot = FindAvailableSlot() ?? throw new InvalidOperationException("Invalid leased party capacity.");
+                    Members[slot] = new PartyMemberState(character, slot);
+                }
+            }
             Revision++;
         }
 

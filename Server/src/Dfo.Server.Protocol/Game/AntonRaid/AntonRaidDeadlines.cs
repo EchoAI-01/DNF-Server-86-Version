@@ -22,12 +22,13 @@ internal sealed record AdvanceAntonRaidCommand(AntonRaidDeadline Deadline) : ICo
 internal sealed record AdvanceAntonRaidCombatCommand(AntonRaidCombatDeadline Deadline) : ICommand<bool>;
 internal sealed record ReturnAntonRaidRunCommand(DungeonRunId Run) : ICommand<bool>;
 internal sealed record ExpireAntonRaidRejoinCommand(AntonRaidRejoinExpiry Expiry) : ICommand<bool>;
-internal sealed record RestoreAntonRaidSquadsCommand : ICommand<bool>;
+internal sealed record ResumeAntonRaidCommand(AntonRaidReturn Return) : ICommand<bool>;
 internal sealed record CleanTerminalAntonRaidsCommand : ICommand<bool>;
 internal sealed record DepartAntonRaidMemberCommand(AntonRaidMemberDeparture Departure) : ICommand<bool>;
 internal sealed record AntonRaidDeadlineScan(DateTimeOffset? Next, IReadOnlyList<AntonRaidDeadline> Due,
     IReadOnlyList<AntonRaidCombatDeadline> Combat, IReadOnlyList<Guid> Returns, IReadOnlyList<AntonRaidRejoinExpiry> Expired,
-    bool RestoreSquads, bool CleanTerminal, IReadOnlyList<AntonRaidMemberDeparture> Departures);
+    bool CleanTerminal, IReadOnlyList<AntonRaidMemberDeparture> Departures,
+    IReadOnlyList<AntonRaidReturn> Returning);
 
 internal sealed class AntonRaidDeadlineHandler(IAntonRaidDomainService raids, ICommandWorkUnits units,
     IOnlineUserQueryDomainService users, AntonRaidSquadProjection squads, ICommandProjections projections,
@@ -37,7 +38,7 @@ internal sealed class AntonRaidDeadlineHandler(IAntonRaidDomainService raids, IC
     Dfo.Server.Abstractions.Sessions.ISelectedSessionDomainService sessions, IDungeonDepartureTrigger runDepartures)
     : ICommandHandler<MaintainAntonRaidCommand, AntonRaidDeadlineScan>, ICommandHandler<AdvanceAntonRaidCommand, bool>,
       ICommandHandler<AdvanceAntonRaidCombatCommand, bool>, ICommandHandler<ReturnAntonRaidRunCommand, bool>,
-      ICommandHandler<ExpireAntonRaidRejoinCommand, bool>, ICommandHandler<RestoreAntonRaidSquadsCommand, bool>,
+      ICommandHandler<ExpireAntonRaidRejoinCommand, bool>,
       ICommandHandler<CleanTerminalAntonRaidsCommand, bool>, ICommandHandler<DepartAntonRaidMemberCommand, bool>
 {
     public ValueTask<AntonRaidDeadlineScan> HandleAsync(CommandExecutionContext context,
@@ -51,16 +52,16 @@ internal sealed class AntonRaidDeadlineHandler(IAntonRaidDomainService raids, IC
         var next = pending.Select(deadline => (DateTimeOffset?)deadline.At)
             .Concat(combat.Select(deadline => (DateTimeOffset?)deadline.At))
             .Concat(rejoins.Select(expiry => (DateTimeOffset?)expiry.At)).Min();
-        var restoreSquads = raids.HasSquadRestorations();
         var cleanTerminal = raids.HasTerminalRaidCleanup();
         var departures = raids.PendingMemberDepartures();
-        if (returns.Count > 0 || restoreSquads || cleanTerminal || departures.Count > 0)
+        var returning = raids.PendingRejoins();
+        if (returns.Count > 0 || cleanTerminal || departures.Count > 0 || returning.Count > 0)
             next = now;
         if (next <= now)
             next = now.AddMilliseconds(100);
         return ValueTask.FromResult(new AntonRaidDeadlineScan(next, pending.Where(deadline => deadline.At <= now).ToArray(),
             combat.Where(deadline => deadline.At <= now).OrderBy(deadline => deadline.At).ThenBy(deadline => deadline.Generation).ToArray(),
-            returns, rejoins.Where(expiry => expiry.At <= now).ToArray(), restoreSquads, cleanTerminal, departures));
+            returns, rejoins.Where(expiry => expiry.At <= now).ToArray(), cleanTerminal, departures, returning));
     }
 
     public async ValueTask<bool> HandleAsync(CommandExecutionContext context, AdvanceAntonRaidCombatCommand command, CancellationToken ct)
@@ -73,17 +74,16 @@ internal sealed class AntonRaidDeadlineHandler(IAntonRaidDomainService raids, IC
 
         var start = await units.WriteAsync(context, new("anton-raid.intermission", capture),
             (_, token) => raids.FinishIntermissionAsync(command.Deadline, token), ct).ConfigureAwait(false);
-        if (start is not { Change: { } change, Deadline: { } until })
+        if (start.Change is not { } change)
         {
             if (start.Tickets is { } tickets)
                 await AntonRaidRuntimeProjection.SendAsync(projections, cohort, [AntonRaidRuntimeNotice.Tickets(tickets)], ct)
                     .ConfigureAwait(false);
             return false;
         }
-        await AntonRaidRecruitmentProjection.DeliverAsync(projections, change, ct).ConfigureAwait(false);
+        await squads.DeliverChangesAsync([change], ct).ConfigureAwait(false);
         await AntonRaidRuntimeProjection.SendAsync(projections, cohort,
-            [.. AntonRaidRuntimeNotice.Timer(until, clock.GetUtcNow()),
-                new AntonRaidRuntimeNotice(ServerMessageType.GameAntonRaidPrepare, ReadOnlyMemory<byte>.Empty)], ct).ConfigureAwait(false);
+            AntonRaidRuntimeNotice.Board(change, clock.GetUtcNow()), ct).ConfigureAwait(false);
         return true;
     }
 
@@ -108,20 +108,31 @@ internal sealed class AntonRaidDeadlineHandler(IAntonRaidDomainService raids, IC
     {
         if (raids.ExpireRejoin(command.Expiry) is not { } change)
             return false;
-        await squads.DeliverAsync(change.Squads, ct).ConfigureAwait(false);
-        await AntonRaidRecruitmentProjection.DeliverAsync(projections, change, ct).ConfigureAwait(false);
-        return true;
-    }
-
-    public async ValueTask<bool> HandleAsync(CommandExecutionContext context, RestoreAntonRaidSquadsCommand command, CancellationToken ct)
-    {
-        await squads.DeliverAsync(raids.RestoreAvailableSquads(), ct).ConfigureAwait(false);
+        logger.LogInformation("Anton rejoin expired character={Character} raid={Raid} instance={Instance} deadline={Deadline}",
+            command.Expiry.DepartedSession.CharacterId, command.Expiry.Number, command.Expiry.Instance, command.Expiry.At);
+        await squads.DeliverChangesAsync([change], ct).ConfigureAwait(false);
         return true;
     }
 
     public async ValueTask<bool> HandleAsync(CommandExecutionContext context, CleanTerminalAntonRaidsCommand command, CancellationToken ct)
     {
-        await squads.DeliverChangesAsync(raids.CleanTerminalRaids(), ct).ConfigureAwait(false);
+        foreach (var change in raids.CleanTerminalRaids())
+        {
+            await squads.DeliverChangesAsync([change], ct).ConfigureAwait(false);
+            if (change.Raid is not { } board)
+                continue;
+            var online = board.Members.Where(member => member.RejoinUntil is null && sessions.IsInWorld(member.Session))
+                .Select(member => member.Session).ToArray();
+            logger.LogInformation("Anton team reopened team={Team} raid={Number} revision={Revision} online={Online}",
+                board.TeamId, board.Number, board.Revision, online.Length);
+            if (online.Length == 0)
+                continue;
+            var tickets = await units.WriteAsync(context, new("anton-raid.reopen-tickets", []),
+                (_, token) => raids.TicketsAsync(online[0], token), ct).ConfigureAwait(false);
+            await AntonRaidRuntimeProjection.SendAsync(projections, online,
+                [.. AntonRaidRuntimeNotice.Board(change, clock.GetUtcNow()), AntonRaidRuntimeNotice.Tickets(tickets)],
+                ct).ConfigureAwait(false);
+        }
         return true;
     }
 
@@ -198,9 +209,11 @@ internal sealed class AntonRaidDeadlineHandler(IAntonRaidDomainService raids, IC
 
         if (outcome.Change is not { Raid: { } raid } change)
             return false;
-        await squads.DeliverAsync(change.Squads, ct).ConfigureAwait(false);
-        await AntonRaidRecruitmentProjection.DeliverAsync(projections, change, ct).ConfigureAwait(false);
-        var notices = new List<IGameNotiMessage> { AntonRaidRuntimeNotice.State(raid.Stage, raid.Phase) };
+        await squads.DeliverChangesAsync([change], ct).ConfigureAwait(false);
+        var notices = change.PreparationCanceled ? []
+            : AntonRaidRuntimeNotice.Board(change, clock.GetUtcNow(), phaseOpening: true).ToList();
+        logger.LogInformation("Anton preparation team={Team} raid={Number} attempt={Attempt} revision={Revision} stage={Stage} phase={Phase} recipients={Recipients}",
+            raid.TeamId, raid.Number, raid.AttemptId, raid.Revision, raid.Stage, raid.Phase, cohort.Count);
         if (outcome.Tickets is { } tickets)
             notices.Add(AntonRaidRuntimeNotice.Tickets(tickets));
         await AntonRaidRuntimeProjection.SendAsync(projections, cohort, notices, ct).ConfigureAwait(false);
@@ -230,6 +243,8 @@ internal sealed class AntonRaidDeadlineSource : DungeonDeadlineSource
     public override async ValueTask<DateTimeOffset?> RunAsync(DungeonDeadlineRound round, CancellationToken ct)
     {
         var scan = await round.SubmitAsync(new MaintainAntonRaidCommand(), ct).ConfigureAwait(false);
+        foreach (var returning in scan.Returning)
+            await round.ItemAsync(new ResumeAntonRaidCommand(returning), "resume raid on entry", ct).ConfigureAwait(false);
         foreach (var deadline in scan.Due)
             await round.ItemAsync(new AdvanceAntonRaidCommand(deadline), "preparation deadline", ct).ConfigureAwait(false);
         foreach (var deadline in scan.Combat)
@@ -240,8 +255,6 @@ internal sealed class AntonRaidDeadlineSource : DungeonDeadlineSource
             await round.ItemAsync(new ReturnAntonRaidRunCommand(new DungeonRunId(run)), "end raid run", ct).ConfigureAwait(false);
         foreach (var expiry in scan.Expired)
             await round.ItemAsync(new ExpireAntonRaidRejoinCommand(expiry), "rejoin expiry", ct).ConfigureAwait(false);
-        if (scan.RestoreSquads)
-            await round.ItemAsync(new RestoreAntonRaidSquadsCommand(), "restore rejoined raid squads", ct).ConfigureAwait(false);
         if (scan.CleanTerminal)
             await round.ItemAsync(new CleanTerminalAntonRaidsCommand(), "clean terminal raids", ct).ConfigureAwait(false);
         return (await round.SubmitAsync(new MaintainAntonRaidCommand(), ct).ConfigureAwait(false)).Next;

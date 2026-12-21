@@ -4,10 +4,11 @@ namespace Dfo.Server.Application.Raids;
 
 internal sealed class AntonRaidRewardRuleService(IAntonRaidRewardContentSource source)
 {
-    internal static readonly TimeSpan PromptDelay = TimeSpan.FromSeconds(2);
-    internal static readonly TimeSpan MovieLimit = TimeSpan.FromSeconds(15);
+    // Recovery only: the longer success clip is ~27s, plus title, transitions and delivery.
+    internal static readonly TimeSpan MovieWatchdog = TimeSpan.FromSeconds(45);
     internal static readonly TimeSpan SelectionLimit = TimeSpan.FromSeconds(10);
     internal static readonly TimeSpan SquadDelay = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan FinalDisplayDuration = TimeSpan.FromSeconds(10);
     internal static readonly TimeSpan DeliveryDelay = TimeSpan.FromSeconds(5);
     internal static readonly TimeSpan DeliveryRetryDelay = TimeSpan.FromSeconds(2);
 

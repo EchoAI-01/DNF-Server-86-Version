@@ -23,7 +23,8 @@ internal sealed class AntonRaidRewardSettlementDomainService(
                 return null;
 
             var definition = rules.Current;
-            var round = new Round(seed with { Eligible = seed.Eligible.ToArray(), Audience = seed.Audience.ToArray() },
+            var round = new Round(seed with { Eligible = seed.Eligible.ToArray(), Audience = seed.Audience.ToArray(),
+                MovieViewers = seed.MovieViewers?.ToArray() },
                 definition.Phases[seed.Phase], definition.RetryCertificate, now);
             active[seed.Instance] = round;
             Wake();
@@ -49,13 +50,66 @@ internal sealed class AntonRaidRewardSettlementDomainService(
                 || round.Stage == AntonRaidRewardStage.Complete)
                 return null;
 
-            var opened = flag == 1 && round.Stage == AntonRaidRewardStage.Result;
+            // 00 asks for the native confirmation. A window close and a confirmed skip both use 01.
+            var waiting = round.Stage == AntonRaidRewardStage.Result && round.PendingMovies.Contains(character);
+            var prompt = waiting && flag == 0 && round.Prompted.Add(character);
+            var opened = waiting && flag == 1 && round.PendingMovies.Remove(character) && round.PendingMovies.Count == 0;
             if (opened)
             {
                 OpenCards(round, now);
                 Wake();
             }
-            return new(round.Snapshot(), opened);
+            return new(round.Snapshot(), opened, round.PendingMovies.Count, prompt);
+        }
+    }
+
+    public void ObserveMovie(Guid instance, byte phase, CharacterId character, AntonRaidMovieEvent signal, DateTimeOffset now)
+    {
+        GameplayWriteAssertion.Writing(nameof(AntonRaidRewardSettlementDomainService) + "." + nameof(ObserveMovie));
+        lock (gate)
+        {
+            if (FindRound(instance, phase) is not { Stage: AntonRaidRewardStage.Result } round
+                || !round.Seed.Audience.Contains(character))
+                return;
+
+            if (signal == AntonRaidMovieEvent.Replaying)
+            {
+                round.Prompted.Remove(character);
+                round.Windows.Remove(character);
+                round.PendingMovies.Add(character);
+                var renewed = now + AntonRaidRewardRuleService.MovieWatchdog;
+                round.Deadline = renewed < round.LastMovieDeadline ? renewed : round.LastMovieDeadline;
+                Wake();
+                return;
+            }
+            if (!round.PendingMovies.Contains(character))
+                return;
+
+            switch (signal)
+            {
+                case AntonRaidMovieEvent.WindowOpened:
+                    round.Windows.Add(character);
+                    return;
+                case AntonRaidMovieEvent.WindowClosed:
+                    // Dismissing the confirmation can clear the A21 flag for 0294(01).
+                    // Only accept a matched type-1 window after that viewer asked to skip.
+                    if (!round.Windows.Remove(character) || !round.Prompted.Contains(character))
+                        return;
+                    break;
+                case AntonRaidMovieEvent.Disconnected:
+                    round.Windows.Remove(character);
+                    round.Prompted.Remove(character);
+                    break;
+                default:
+                    return;
+            }
+            round.PendingMovies.Remove(character);
+            if (round.PendingMovies.Count == 0)
+            {
+                // The reward command owns card projection, including when the last viewer left.
+                round.Deadline = now;
+                Wake();
+            }
         }
     }
 
@@ -110,14 +164,10 @@ internal sealed class AntonRaidRewardSettlementDomainService(
 
             switch (round.Stage)
             {
-                case AntonRaidRewardStage.Result when !round.Prompted:
-                    round.Prompted = true;
-                    round.Deadline = round.MovieFallback < now ? now : round.MovieFallback;
-                    return new(AntonRaidRewardAdvanceKind.MoviePrompt, round.Snapshot(), [], []);
-
                 case AntonRaidRewardStage.Result:
+                    var missing = round.PendingMovies.Count;
                     OpenCards(round, now);
-                    return new(AntonRaidRewardAdvanceKind.CardsOpened, round.Snapshot(), [], []);
+                    return new(AntonRaidRewardAdvanceKind.CardsOpened, round.Snapshot(), [], [], missing);
 
                 case AntonRaidRewardStage.Cards:
                     var opened = round.RevealUnselected();
@@ -128,6 +178,8 @@ internal sealed class AntonRaidRewardSettlementDomainService(
 
                 case AntonRaidRewardStage.SquadDelay:
                     round.Stage = AntonRaidRewardStage.SquadItems;
+                    // Fallback if the broadcast fails before recording its completion.
+                    round.DisplayUntil = now + AntonRaidRewardRuleService.FinalDisplayDuration;
                     round.Deadline = now + AntonRaidRewardRuleService.DeliveryDelay;
                     return new(AntonRaidRewardAdvanceKind.SquadItemsShown, round.Snapshot(), round.SquadCards, []);
 
@@ -137,9 +189,38 @@ internal sealed class AntonRaidRewardSettlementDomainService(
                     round.Deadline = now + AntonRaidRewardRuleService.DeliveryRetryDelay;
                     return new(AntonRaidRewardAdvanceKind.Deliver, round.Snapshot(), [], round.Grants());
 
+                case AntonRaidRewardStage.Displaying:
+                case AntonRaidRewardStage.Finishing:
+                    round.Stage = AntonRaidRewardStage.Finishing;
+                    round.Deadline = now + AntonRaidRewardRuleService.DeliveryRetryDelay;
+                    return new(AntonRaidRewardAdvanceKind.Finish, round.Snapshot(), [], []);
+
                 default:
                     return null;
             }
+        }
+    }
+
+    public void RecordSquadReveal(Guid instance, byte phase, DateTimeOffset now)
+    {
+        GameplayWriteAssertion.Writing(nameof(AntonRaidRewardSettlementDomainService) + "." + nameof(RecordSquadReveal));
+        lock (gate)
+        {
+            if (FindRound(instance, phase) is { Stage: AntonRaidRewardStage.SquadItems } round)
+                round.DisplayUntil = now + AntonRaidRewardRuleService.FinalDisplayDuration;
+        }
+    }
+
+    public void MarkDelivered(Guid instance, byte phase, DateTimeOffset now)
+    {
+        GameplayWriteAssertion.Writing(nameof(AntonRaidRewardSettlementDomainService) + "." + nameof(MarkDelivered));
+        lock (gate)
+        {
+            if (FindRound(instance, phase) is not { Stage: AntonRaidRewardStage.Delivering } round)
+                return;
+            round.Stage = AntonRaidRewardStage.Displaying;
+            round.Deadline = round.DisplayUntil is { } until && until > now ? until : now;
+            Wake();
         }
     }
 
@@ -149,7 +230,7 @@ internal sealed class AntonRaidRewardSettlementDomainService(
         lock (gate)
         {
             var round = FindRound(instance, phase);
-            if (round?.Stage != AntonRaidRewardStage.Delivering)
+            if (round?.Stage != AntonRaidRewardStage.Finishing)
                 return false;
             round.Stage = AntonRaidRewardStage.Complete;
             round.Deadline = null;
@@ -171,6 +252,7 @@ internal sealed class AntonRaidRewardSettlementDomainService(
 
     private static void OpenCards(Round round, DateTimeOffset now)
     {
+        round.PendingMovies.Clear();
         round.Stage = AntonRaidRewardStage.Cards;
         round.Deadline = now + AntonRaidRewardRuleService.SelectionLimit;
     }
@@ -193,9 +275,12 @@ internal sealed class AntonRaidRewardSettlementDomainService(
         internal Dictionary<CharacterId, Participant> Participants { get; } = [];
         internal byte Rank { get; }
         internal AntonRaidRewardStage Stage { get; set; }
-        internal DateTimeOffset MovieFallback { get; }
+        internal DateTimeOffset LastMovieDeadline { get; }
+        internal HashSet<CharacterId> PendingMovies { get; }
         internal DateTimeOffset? Deadline { get; set; }
-        internal bool Prompted { get; set; }
+        internal DateTimeOffset? DisplayUntil { get; set; }
+        internal HashSet<CharacterId> Prompted { get; } = [];
+        internal HashSet<CharacterId> Windows { get; } = [];
         internal IReadOnlyList<AntonRaidRewardCard> SquadCards { get; }
         internal bool AllSelected => Participants.Values.All(member => member.Cards.Count == SelectableKinds.Length);
 
@@ -205,7 +290,9 @@ internal sealed class AntonRaidRewardSettlementDomainService(
             Seed = seed;
             this.retry = retry;
             Rank = AntonRaidRewardRuleService.Rank(phase, seed.DeathCount);
-            MovieFallback = now + AntonRaidRewardRuleService.MovieLimit;
+            var guard = AntonRaidRewardRuleService.MovieWatchdog;
+            LastMovieDeadline = now + guard + guard;
+            PendingMovies = (seed.MovieViewers ?? seed.Audience).ToHashSet();
 
             var groups = new Dictionary<byte, Squad>();
             foreach (var recipient in seed.Eligible.OrderBy(member => member.Character.Value))
@@ -227,7 +314,7 @@ internal sealed class AntonRaidRewardSettlementDomainService(
             if (seed.Succeeded && Participants.Count > 0)
             {
                 Stage = AntonRaidRewardStage.Result;
-                Deadline = now + AntonRaidRewardRuleService.PromptDelay;
+                Deadline = PendingMovies.Count == 0 ? now : now + guard;
                 SquadCards = Participants.Values.Select(participant =>
                 {
                     var (item, flags) = AntonRaidRewardRuleService.Draw(phase, AntonRaidRewardKind.SquadItem, Rank);
@@ -244,7 +331,10 @@ internal sealed class AntonRaidRewardSettlementDomainService(
         }
 
         internal AntonRaidRewardSnapshot Snapshot() => new(Seed, Rank, Stage,
-            Participants.Values.SelectMany(member => member.Cards.Values).ToArray());
+            Participants.Values.SelectMany(member => member.Cards.Values).ToArray())
+        {
+            FinalCards = DisplayUntil.HasValue ? SquadCards : [],
+        };
 
         internal AntonRaidRewardCard Reveal(Participant participant, AntonRaidRewardKind kind, byte requestedSlot)
         {

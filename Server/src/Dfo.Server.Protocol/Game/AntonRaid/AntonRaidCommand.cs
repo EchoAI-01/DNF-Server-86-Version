@@ -18,6 +18,7 @@ using Dfo.Server.Data.World;
 using Dfo.Server.Data.Raids;
 using Dfo.Server.Protocol.Game.Party;
 using Dfo.Server.Protocol.Game.StateSynchronization;
+using Microsoft.Extensions.Logging;
 
 namespace Dfo.Server.Protocol.Game.AntonRaid;
 
@@ -46,13 +47,15 @@ internal sealed class GameAntonRaidCommandHandler(
     ITownAreaDomainService towns,
     IPartyProjectionStateDomainService projectionState,
     IPartyService parties,
+    IPartyMemberStatusDomainService memberStatus,
     IOutboundOrdering ordering,
     AntonRaidSquadProjection squads,
     IDungeonRunDepartureDomainService raidDepartures,
     IDungeonEntryIntentDomainService entryIntents,
     DungeonTownReturnProjection dungeonReturn,
     AntonRaidRewardProjection rewards,
-    TimeProvider clock) : ICommandHandler<GameAntonRaidCommand, bool>
+    TimeProvider clock, ILogger<GameAntonRaidCommandHandler> logger) : ICommandHandler<GameAntonRaidCommand, bool>,
+    ICommandHandler<ResumeAntonRaidCommand, bool>
 {
     public async ValueTask<bool> HandleAsync(CommandExecutionContext execution, GameAntonRaidCommand command, CancellationToken ct)
     {
@@ -78,7 +81,7 @@ internal sealed class GameAntonRaidCommandHandler(
                     if (lookup.TryGetValue(session.CharacterId, out var identity))
                         result = raids.Create(new(session, identity.Name, checked((byte)identity.Job), checked((byte)identity.GrowType), 0), title);
                 }
-                await DeliverAsync(result).ConfigureAwait(false);
+                await DeliverAsync(result, ct).ConfigureAwait(false);
                 await SendReplyAsync(ServerMessageType.GameCreateAntonRaidReply, result.Succeeded, result.Number).ConfigureAwait(false);
                 await RefreshTicketStatusAsync(result).ConfigureAwait(false);
                 return result.Succeeded;
@@ -96,7 +99,7 @@ internal sealed class GameAntonRaidCommandHandler(
                 if (channel is null || !sessions.TryGetInWorld((ushort)input.Target, out var sender))
                     return false;
                 var approval = raids.Respond(session, sender, input.Value == 0);
-                await DeliverAsync(approval).ConfigureAwait(false);
+                await DeliverAsync(approval, ct).ConfigureAwait(false);
                 await RefreshTicketStatusAsync(approval).ConfigureAwait(false);
                 return approval.Succeeded;
 
@@ -118,7 +121,7 @@ internal sealed class GameAntonRaidCommandHandler(
                     await SendReplyAsync(ServerMessageType.GameLeaveAntonRaidReply, departure.Succeeded).ConfigureAwait(false);
                 else if (sessions.TryGetInWorld((ushort)input.Target, out var removed))
                     await outbox.RegisterCmdAsync(removed.ConnectionId, new AntonRaidReply(ServerMessageType.GameLeaveAntonRaidReply, true, 1), ct).ConfigureAwait(false);
-                await DeliverAsync(departure).ConfigureAwait(false);
+                await DeliverAsync(departure, ct).ConfigureAwait(false);
                 if (returnAfterLeave)
                     await dungeonReturn.ReturnAsync(departing!, ct).ConfigureAwait(false);
                 return departure.Succeeded;
@@ -126,14 +129,16 @@ internal sealed class GameAntonRaidCommandHandler(
             case ClientMessageType.GameStartAntonRaid:
                 var start = await units.WriteAsync(execution, new("AntonRaidStart", []),
                     (_, token) => raids.StartAsync(session, token), ct).ConfigureAwait(false);
+                logger.LogInformation("Anton start character={Character} accepted={Accepted} team={Team} attempt={Attempt} revision={Revision} missingTickets={Missing}",
+                    session.CharacterId, start.Started, start.Change?.Raid?.TeamId, start.Change?.Raid?.AttemptId,
+                    start.Change?.Raid?.Revision, start.Tickets?.Count(ticket => !ticket.Ready));
                 await SendReplyAsync(ServerMessageType.GameStartAntonRaidReply, start.Started).ConfigureAwait(false);
-                if (start is { Change: { Raid: { } starting } startingChange, Deadline: { } until })
+                if (start.Change is { Raid: { } starting } startingChange)
                 {
-                    await AntonRaidRecruitmentProjection.DeliverAsync(projections, startingChange, ct).ConfigureAwait(false);
-                    IGameNotiMessage[] notices = [.. AntonRaidRuntimeNotice.Timer(until, clock.GetUtcNow()),
-                        new AntonRaidRuntimeNotice(ServerMessageType.GameAntonRaidPrepare, ReadOnlyMemory<byte>.Empty)];
+                    await squads.DeliverChangesAsync([startingChange], ct).ConfigureAwait(false);
                     await AntonRaidRuntimeProjection.SendAsync(projections,
-                        starting.Members.Select(member => member.Session).ToArray(), notices, ct).ConfigureAwait(false);
+                        starting.Members.Select(member => member.Session).ToArray(),
+                        AntonRaidRuntimeNotice.Board(startingChange, clock.GetUtcNow()), ct).ConfigureAwait(false);
                 }
                 else if (start.Tickets is { } status)
                 {
@@ -180,43 +185,21 @@ internal sealed class GameAntonRaidCommandHandler(
                     (_, token) => raids.ReportMonsterStatusAsync(session, input.Values, token), ct).ConfigureAwait(false);
 
             case ClientMessageType.GameRejoinAntonRaid:
-                var rejoin = raids.Rejoin(session, input.Value);
-                await SendReplyAsync(ServerMessageType.GameRejoinAntonRaidReply, rejoin.Succeeded).ConfigureAwait(false);
-                await DeliverAsync(rejoin).ConfigureAwait(false);
-                if (rejoin.Changes.SingleOrDefault()?.Raid is { } resumed)
-                {
-                    var readiness = await units.WriteAsync(execution, new("AntonRaidRejoinTickets", []),
-                        (_, token) => raids.TicketsAsync(session, token), ct).ConfigureAwait(false);
-                    var now = clock.GetUtcNow();
-                    IReadOnlyList<IGameServerMessage> battle = resumed.Stage switch
-                    {
-                        AntonRaidStage.Attacking when raids.CombatSnapshot(session) is { } resumedCombat =>
-                            AntonRaidCombatFrames.Snapshot(resumedCombat, now),
-                        AntonRaidStage.Break when raids.StageDeadline(session) is { } breakEnds =>
-                            AntonRaidRuntimeNotice.Timer(breakEnds, now, kind: 1),
-                        _ => [],
-                    };
-                    await AntonRaidRuntimeProjection.SendAsync(projections, [session],
-                        [AntonRaidRuntimeNotice.Tickets(readiness), AntonRaidRuntimeNotice.State(resumed.Stage, resumed.Phase), .. battle],
-                        ct).ConfigureAwait(false);
-                    if (resumed.Stage == AntonRaidStage.Settling)
-                        await rewards.ReplayAsync(session, ct).ConfigureAwait(false);
-                }
-                return rejoin.Succeeded;
+                return await RejoinAsync(execution, session, input.Value, reply: true, ct).ConfigureAwait(false);
 
             case ClientMessageType.GameManageAntonRaid when input.Operation == 1 && input.Target <= ushort.MaxValue:
                 var transfer = raids.TransferLeadership(session, (ushort)input.Target);
-                await DeliverAsync(transfer).ConfigureAwait(false);
+                await DeliverAsync(transfer, ct).ConfigureAwait(false);
                 return transfer.Succeeded;
 
             case ClientMessageType.GameRenameAntonRaid when input.Title is { } newTitle:
                 var rename = raids.ChangeTitle(session, newTitle);
-                await DeliverAsync(rename).ConfigureAwait(false);
+                await DeliverAsync(rename, ct).ConfigureAwait(false);
                 return rename.Succeeded;
 
             case ClientMessageType.GameManageAntonRaid when input.Operation == 0 && input.Target <= ushort.MaxValue:
                 var assignment = raids.Assign(session, (ushort)input.Target, input.Value);
-                await DeliverAsync(assignment).ConfigureAwait(false);
+                await DeliverAsync(assignment, ct).ConfigureAwait(false);
                 return assignment.Succeeded;
 
             case ClientMessageType.GameRequestAntonRaidMembers when channel is { } own && raids.Find(own, input.Value) is { } raid:
@@ -250,12 +233,17 @@ internal sealed class GameAntonRaidCommandHandler(
 
             var other = await views.TryLoadAsync(recipient, ct).ConfigureAwait(false);
             execution.Request.DemandCurrent();
-            if (other is null || raids.Request(Member(session, sender), Member(recipient, other)) is null)
+            if (other is null || !PartyCharacterProjection.TryCapture(session, towns, out var inviter))
+                return false;
+
+            var display = await memberStatus.InvitationOfAsync(inviter, ct).ConfigureAwait(false);
+            execution.Request.DemandCurrent();
+            if (!sessions.IsInWorld(recipient) || raids.Request(Member(session, sender), Member(recipient, other)) is null)
                 return false;
 
             var notice = new AntonRaidApprovalIssued(
                 AntonRaidRecruitmentProjection.ProfileOf(sender),
-                new AntonRaidApprovalNotice(session.WireUserId, unchecked((int)input.Value)));
+                new PartyInviteRequestMessage(session.WireUserId, display) { IsRaidApproval = true });
             await projections.ProjectAsync(new NotificationAudience.TheseSessions([recipient]), notice, ct).ConfigureAwait(false);
             return true;
         }
@@ -274,16 +262,44 @@ internal sealed class GameAntonRaidCommandHandler(
                 raid.Members.Where(member => member.RejoinUntil is null).Select(member => member.Session).ToArray(),
                 [AntonRaidRuntimeNotice.Tickets(tickets)], ct).ConfigureAwait(false);
         }
+    }
 
-        async ValueTask DeliverAsync(AntonRaidRecruitmentResult change)
+    public ValueTask<bool> HandleAsync(CommandExecutionContext execution, ResumeAntonRaidCommand command, CancellationToken ct)
+        => RejoinAsync(execution, command.Return.Session, command.Return.Number, reply: false, ct);
+
+    private async ValueTask<bool> RejoinAsync(CommandExecutionContext execution, SelectedSessionIdentity session,
+        uint number, bool reply, CancellationToken ct)
+    {
+        var rejoin = raids.Rejoin(session, number);
+        logger.LogInformation("Anton rejoin character={Character} connection={Connection} raid={Raid} clientRequest={Reply} success={Success} changed={Changed}",
+            session.CharacterId, session.ConnectionId, number, reply, rejoin.Succeeded, rejoin.Changes.Count != 0);
+        if (reply)
+            await outbox.RegisterCmdAsync(session.ConnectionId, new AntonRaidReply(ServerMessageType.GameRejoinAntonRaidReply,
+                rejoin.Succeeded), ct).ConfigureAwait(false);
+        if (rejoin.Changes.Count == 0)
+            return rejoin.Succeeded;
+        await DeliverAsync(rejoin, ct).ConfigureAwait(false);
+        if (rejoin.Changes.SingleOrDefault() is { Raid: { } resumed } restored)
         {
-            if (!change.Succeeded)
-                return;
-            var recipients = PartyNotificationRecipientCapture.Capture(change.Party, sessions, towns);
-            await PartyNotificationStages.DeliverPartyNotificationsAsync(projections, projectionState, parties, ordering,
-                change.Party, recipients, ct).ConfigureAwait(false);
-            await squads.DeliverChangesAsync(change.Changes, ct).ConfigureAwait(false);
+            var readiness = await units.WriteAsync(execution, new("AntonRaidRejoinTickets", []),
+                (_, token) => raids.TicketsAsync(session, token), ct).ConfigureAwait(false);
+            await AntonRaidRuntimeProjection.SendAsync(projections, [session],
+                [AntonRaidRuntimeNotice.Tickets(readiness), .. AntonRaidRuntimeNotice.Board(restored, clock.GetUtcNow())],
+                ct).ConfigureAwait(false);
+            if (resumed.Stage == AntonRaidStage.Settling)
+                await rewards.ReplayAsync(session, ct).ConfigureAwait(false);
         }
+        return rejoin.Succeeded;
+    }
+
+    private async ValueTask DeliverAsync(AntonRaidRecruitmentResult change, CancellationToken ct)
+    {
+        if (!change.Succeeded)
+            return;
+        var recipients = PartyNotificationRecipientCapture.Capture(change.Party, sessions, towns);
+        await PartyNotificationStages.DeliverPartyNotificationsAsync(projections, projectionState, parties, ordering,
+            change.Party, recipients, ct).ConfigureAwait(false);
+        await squads.DeliverChangesAsync(change.Changes, ct).ConfigureAwait(false);
     }
 
     private static AntonRaidMember Member(SelectedSessionIdentity session, SelectCharacterResult view) =>

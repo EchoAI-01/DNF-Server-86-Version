@@ -6,6 +6,7 @@ using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.Raids;
 using Dfo.Server.Protocol.Game.AntonRaid;
 using Dfo.Server.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Dfo.Server.Protocol.Tests.Game.AntonRaid;
 
@@ -37,7 +38,7 @@ public sealed class AntonRaidRewardPhaseSubscriberTests
             method.Name == nameof(IAntonRaidDomainService.SettlementOf) && Equals(args![0], member)
                 ? (outcome.Instance, (byte)0) : null);
         var subscriber = new AntonRaidPhaseRewardSubscriber(settlements, raids,
-            sessions, effects, transactions, TimeProvider.System);
+            sessions, effects, transactions, TimeProvider.System, NullLogger<AntonRaidPhaseRewardSubscriber>.Instance);
 
         await using (var rolledBack = transactions.Begin())
         {

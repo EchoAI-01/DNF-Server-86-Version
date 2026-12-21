@@ -28,6 +28,8 @@ internal sealed class AntonRaidRewardProjection(IAntonRaidRewardSettlementDomain
             await SendAsync(session, [result], ct).ConfigureAwait(false);
             if (snapshot.Seed.Succeeded && snapshot.Seed.Eligible.Count > 0)
                 await OpenAsync(snapshot, session, ct).ConfigureAwait(false);
+            if (snapshot.FinalCards.Count > 0)
+                await CardsAsync(snapshot, session, snapshot.FinalCards, allKinds: false, prefix: null, ct).ConfigureAwait(false);
         }
     }
 
@@ -36,11 +38,8 @@ internal sealed class AntonRaidRewardProjection(IAntonRaidRewardSettlementDomain
             && raids.SettlementOf(session) == (snapshot.Seed.Instance, snapshot.Seed.Phase)
             ? session : null;
 
-    internal async ValueTask PromptAsync(AntonRaidRewardSnapshot snapshot, CancellationToken ct)
-    {
-        foreach (var recipient in Audience(snapshot))
-            await SendAsync(recipient, [AntonRaidRewardNotice.MoviePrompt()], ct).ConfigureAwait(false);
-    }
+    internal ValueTask PromptAsync(SelectedSessionIdentity recipient, CancellationToken ct) =>
+        SendAsync(recipient, [AntonRaidRewardNotice.MoviePrompt()], ct);
 
     internal async ValueTask OpenAsync(AntonRaidRewardSnapshot snapshot, SelectedSessionIdentity? only, CancellationToken ct)
     {

@@ -371,14 +371,12 @@ internal sealed partial class GamePartyTransitionCommandHandler
         if (change == PartyChange.Leave && raids.IsPreparing(caller)
             && raids.CancelPreparationFor(caller).Change is { Raid: { } restored } canceled)
         {
-            await raidSquads.DeliverAsync(canceled.Squads, token).ConfigureAwait(false);
-            await AntonRaidRecruitmentProjection.DeliverAsync(projections, canceled, token).ConfigureAwait(false);
+            await raidSquads.DeliverChangesAsync([canceled], token).ConfigureAwait(false);
             var tickets = await workUnits.WriteAsync(execution, new("AntonRaidCanceledByPartyLeave", []),
                 (_, ct) => raids.TicketsAsync(caller, ct), token).ConfigureAwait(false);
             await AntonRaidRuntimeProjection.SendAsync(projections,
                 restored.Members.Select(member => member.Session).ToArray(),
-                [AntonRaidRuntimeNotice.State(restored.Stage, restored.Phase),
-                 AntonRaidRuntimeNotice.Tickets(tickets)], token).ConfigureAwait(false);
+                [AntonRaidRuntimeNotice.Tickets(tickets)], token).ConfigureAwait(false);
             return true;
         }
         // A recruitment member's party is the raid's squad, so the raid answers the change.

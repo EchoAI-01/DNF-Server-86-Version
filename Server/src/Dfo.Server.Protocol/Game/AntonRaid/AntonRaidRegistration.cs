@@ -47,7 +47,6 @@ internal static class AntonRaidRegistration
         services.AddGameNotiMessageEncoder<AntonRaidTownLoaded, AntonRaidTownLoadedEncoder>();
         services.AddGameNotiMessageEncoder<AntonRaidDirectoryNotice, AntonRaidDirectoryEncoder>();
         services.AddGameNotiMessageEncoder<AntonRaidChangedNotice, AntonRaidChangedEncoder>();
-        services.AddGameNotiMessageEncoder<AntonRaidApprovalNotice, AntonRaidApprovalEncoder>();
         services.AddGameNotiMessageEncoder<AntonRaidRuntimeNotice, AntonRaidRuntimeNoticeEncoder>();
         services.AddNotificationHandler<AntonRaidTownArrived, AntonRaidTownArrivedHandler>();
         services.AddNotificationHandler<AntonRaidSessionArrived, AntonRaidSessionArrivedHandler>();
@@ -59,6 +58,7 @@ internal static class AntonRaidRegistration
         services.AddDomainSubscriber<Dfo.Server.Abstractions.Raids.AntonRaidPhaseConcluded, AntonRaidPhaseRewardSubscriber>(
             "raid.anton-phase-rewards", Dfo.Server.Abstractions.DomainEvents.DomainEventDeliveryPolicy.Reliable);
         services.AddAntonRaidRewardsSlice();
+        services.AddSingleton<AntonRaidObserverRosters>();
         services.AddTransient<AntonRaidSquadProjection>();
         services.AddSessionDepartureNoticeProjection<Dfo.Server.Abstractions.Raids.AntonRaidDepartureNotice, AntonRaidDepartureNoticeProjection>();
         services.AddTransient<DungeonTownReturnProjection>();

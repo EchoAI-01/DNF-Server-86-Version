@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Execution;
+using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.DomainEvents;
 using System.Collections.Immutable;
 using Dfo.Server.Abstractions.Notifications;
@@ -101,6 +102,39 @@ public sealed class PartyNotificationTests
                 + "0100AC11D001AC11D00179000100000005C005000049"
                 + "02007F0000017F00000127100200000000DC0500002D"),
             body);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Only_local_leased_parties_with_relay_grants_skip_direct_probes(bool leased, bool granted)
+    {
+        var sessions = new SessionDirectory(Inviter, Invitee);
+        var snapshot = Snapshot() with { IsLeased = leased };
+        var relay = TestRequired.Absent<IPartyRelayEligibilityDomainService>((method, _) =>
+            method.Name == nameof(IPartyRelayEligibilityDomainService.CanRelayLocalParty) ? granted : null);
+        var messages = await new PartyEndpointsChangedHandler(sessions, relay).ComposeAsync(
+            new NotificationRecipient(Invitee.CharacterId, Invitee.ConnectionId), new PartyEndpointsChanged(snapshot), default);
+        var expected = PartyEndpointsEncoder.EncodeBody(new(snapshot));
+        if (leased && granted)
+        {
+            var probe = Convert.FromHexString("C0000201C00002016863");
+            probe.CopyTo(expected, 3);
+            probe.CopyTo(expected, 25);
+        }
+        Assert.Equal(expected, PartyEndpointsEncoder.EncodeBody(Assert.IsType<PartyEndpointsMessage>(Assert.Single(messages))));
+    }
+
+    [Fact]
+    public void Raid_middle_slot_removal_keeps_the_same_slot_in_roster_and_realtime()
+    {
+        var snapshot = Snapshot();
+        snapshot = snapshot with { IsLeased = true, Members = [snapshot.Members[0], snapshot.Members[1] with { Slot = 2 }] };
+        var roster = PartyRosterEncoder.EncodeBody(PartyRosterMessage.Refresh(snapshot));
+        Assert.Equal(ushort.MaxValue, BitConverter.ToUInt16(roster, 26));
+        Assert.Equal(Invitee.WireUserId, BitConverter.ToUInt16(roster, 31));
+        Assert.Equal(2, PartyRealtimeEncoder.EncodeBody(new(snapshot))[^1]);
     }
 
     [Fact]
@@ -1112,7 +1146,7 @@ public sealed class PartyNotificationTests
             CancellationToken.None));
         Assert.Single(await new PartyRealtimeChangedHandler(sessions).ComposeAsync(
             inviteeRecipient, new PartyRealtimeChanged(snapshot), CancellationToken.None));
-        Assert.Single(await new PartyEndpointsChangedHandler(sessions).ComposeAsync(
+        Assert.Single(await new PartyEndpointsChangedHandler(sessions, TestRequired.Absent<IPartyRelayEligibilityDomainService>()).ComposeAsync(
             inviteeRecipient, new PartyEndpointsChanged(snapshot), CancellationToken.None));
         Assert.Single(await new PartyRosterChangedHandler(sessions).ComposeAsync(
             inviteeRecipient,
@@ -1146,7 +1180,7 @@ public sealed class PartyNotificationTests
             CancellationToken.None));
         Assert.Empty(await new PartyRealtimeChangedHandler(sessions).ComposeAsync(
             inviteeRecipient, new PartyRealtimeChanged(snapshot), CancellationToken.None));
-        Assert.Empty(await new PartyEndpointsChangedHandler(sessions).ComposeAsync(
+        Assert.Empty(await new PartyEndpointsChangedHandler(sessions, TestRequired.Absent<IPartyRelayEligibilityDomainService>()).ComposeAsync(
             inviteeRecipient, new PartyEndpointsChanged(snapshot), CancellationToken.None));
         Assert.Empty(await new PartyRosterChangedHandler(sessions).ComposeAsync(
             inviteeRecipient,

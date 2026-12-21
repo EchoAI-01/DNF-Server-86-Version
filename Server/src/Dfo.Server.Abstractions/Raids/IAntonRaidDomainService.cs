@@ -9,6 +9,9 @@ namespace Dfo.Server.Abstractions.Raids;
 /// <summary>Owns the process-local Anton raid and its roster, squads, and lifecycle.</summary>
 public interface IAntonRaidDomainService : IDungeonBossClearHook
 {
+#if ANTON_RAID_LAB
+    ValueTask<bool> TryLabClearAsync(DungeonRunState run, IReadOnlyList<SelectedSessionIdentity> members, CancellationToken ct);
+#endif
     int? RecruitmentChannel(SelectedSessionIdentity session);
     bool IsRecruitingMember(SelectedSessionIdentity session);
     IReadOnlyList<AntonRaidRecruitmentSnapshot> Directory(int channel);
@@ -21,16 +24,18 @@ public interface IAntonRaidDomainService : IDungeonBossClearHook
     AntonRaidRecruitmentResult Leave(SelectedSessionIdentity sender, ushort target);
     AntonRaidRecruitmentChange? Disconnected(SelectedSessionIdentity session);
     AntonRaidRejoinOffer? RejoinOffer(SelectedSessionIdentity session);
+    bool QueueRejoin(SelectedSessionIdentity session);
+    IReadOnlyList<AntonRaidReturn> PendingRejoins();
+    IReadOnlyList<SelectedSessionIdentity> ChatRecipients(SelectedSessionIdentity speaker, bool leaderOnly);
     AntonRaidRecruitmentResult Rejoin(SelectedSessionIdentity session, uint number);
     IReadOnlyList<AntonRaidRejoinExpiry> RejoinExpirations();
     AntonRaidRecruitmentChange? ExpireRejoin(AntonRaidRejoinExpiry expiry);
-    bool HasSquadRestorations();
-    IReadOnlyList<PartyNotificationPlan> RestoreAvailableSquads();
     AntonRaidRecruitmentResult TransferLeadership(SelectedSessionIdentity sender, ushort target);
     AntonRaidRecruitmentResult ChangeTitle(SelectedSessionIdentity sender, ReadOnlyMemory<byte> title);
     PartyOperationResult RequestSquadInvite(SelectedSessionIdentity inviter, SelectedSessionIdentity invitee, PartyInviteDisplayState display);
     AntonRaidRecruitmentResult RespondSquadInvite(SelectedSessionIdentity invitee, SelectedSessionIdentity inviter, bool accepted);
     AntonRaidRecruitmentResult LeaveSquad(SelectedSessionIdentity sender);
+    AntonRaidRecruitmentResult LeaveSortieSquad(SelectedSessionIdentity sender, DungeonRunId expectedRun);
     AntonRaidRecruitmentResult SetSquadLeader(SelectedSessionIdentity sender, SelectedSessionIdentity target);
     ValueTask<AntonRaidStart> StartAsync(SelectedSessionIdentity leader, CancellationToken ct);
     ValueTask<IReadOnlyList<AntonRaidTicket>> TicketsAsync(SelectedSessionIdentity session, CancellationToken ct);
@@ -50,6 +55,7 @@ public interface IAntonRaidDomainService : IDungeonBossClearHook
     ValueTask RegisterDeathAsync(SelectedSessionIdentity session, DungeonRunState run, CancellationToken ct);
     bool CanRevive(DungeonRunState run, CharacterId target);
     ValueTask<bool> StageRevivalAsync(DungeonRunState run, CharacterId target, CancellationToken ct);
+    bool IsInCombatPhase(SelectedSessionIdentity session, Guid instance, byte phase);
     AntonRaidCombatSnapshot? CombatSnapshot(SelectedSessionIdentity session);
     ValueTask<bool> ChangeShieldAsync(SelectedSessionIdentity session, uint symbol, uint value, AntonRaidShieldOperation operation, CancellationToken ct);
     ValueTask<bool> UseCombatBuffAsync(SelectedSessionIdentity session, byte type, byte? squad, IReadOnlyList<CharacterId> targets, CancellationToken ct);
@@ -65,7 +71,6 @@ public interface IAntonRaidDomainService : IDungeonBossClearHook
     bool CompleteMemberDeparture(AntonRaidMemberDeparture departure);
     AntonRaidPhaseOutcome? PhaseOutcome(Guid instance, byte phase);
     (Guid Instance, byte Phase)? SettlementOf(SelectedSessionIdentity session);
-    DateTimeOffset? StageDeadline(SelectedSessionIdentity session);
     bool HasTerminalRaidCleanup();
     IReadOnlyList<AntonRaidRecruitmentChange> CleanTerminalRaids();
     AntonRaidRecruitmentChange? CompletePhaseSettlement(Guid instance, byte phase);

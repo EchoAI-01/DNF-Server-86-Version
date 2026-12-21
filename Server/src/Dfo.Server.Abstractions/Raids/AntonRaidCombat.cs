@@ -13,7 +13,7 @@ public sealed record AntonRaidPhaseConcluded(AntonRaidPhaseOutcome Outcome) : ID
 public sealed record AntonRaidCombatChanged(AntonRaidCombatSnapshot Snapshot,
     IReadOnlyList<CharacterId> Audience, IReadOnlyList<KeyValuePair<int, AntonRaidMapStatus>> Maps,
     IReadOnlyList<KeyValuePair<uint, uint>> Symbols, IReadOnlyList<AntonRaidCombatDeadline> Timers,
-    IReadOnlyList<Guid> Ends, bool Participation = false, bool Full = false) : IDomainEvent
+    IReadOnlyList<Guid> Ends, bool Participation = false) : IDomainEvent
 {
     public IReadOnlyList<AntonRaidParticipationChange> ParticipationChanges { get; init; } = [];
     public AntonRaidLifeChange? LifeChange { get; init; }
@@ -27,7 +27,7 @@ public sealed record AntonRaidLifeChange(CharacterId Character, AntonRaidLifeSta
 
 public enum AntonRaidShieldOperation { Set, Charge, Drain }
 
-public enum AntonRaidParticipationKind { Departed, Ready, Cleared }
+public enum AntonRaidParticipationKind { Departed, Ready, Cleared, AdditionalReady }
 
 public sealed record AntonRaidParticipationChange(int DungeonId, AntonRaidParticipationKind Kind,
     IReadOnlyList<CharacterId> Members);

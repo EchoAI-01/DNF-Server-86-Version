@@ -14,6 +14,11 @@ public sealed record AntonRaidMember(
 public sealed record AntonRaidRecruitmentSnapshot(
     uint Number, ReadOnlyMemory<byte> Title, IReadOnlyList<AntonRaidMember> Members)
 {
+    public Guid TeamId { get; init; }
+    public Guid? AttemptId { get; init; }
+    public long Revision { get; init; }
+    public DateTimeOffset? Deadline { get; init; }
+    public AntonRaidAccess Access => new(Stage);
     public CharacterId? LeaderCharacterId { get; init; }
     public AntonRaidMember Leader => LeaderCharacterId is { } leader
         ? Members.First(member => member.Session.CharacterId == leader)
@@ -29,6 +34,11 @@ public sealed record AntonRaidRecruitmentChange(
     IReadOnlyList<AntonRaidRecruitmentSnapshot> Directory,
     IReadOnlyList<SelectedSessionIdentity> Audience)
 {
+    public bool PreparationCanceled { get; init; }
+    // A returning session receives its own full board. Refresh the remaining observers even for a solo.
+    public SelectedSessionIdentity? PresenceChanged { get; init; }
+    // Opening and rejoin restore the board. Squad changes only refresh its status groups.
+    public AntonRaidCombatSnapshot? Battle { get; init; }
     public IReadOnlyList<PartyNotificationPlan> Squads { get; init; } = [];
 }
 

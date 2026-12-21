@@ -32,6 +32,31 @@ namespace Dfo.Server.Application.Tests.OnlineUsers;
 
 public sealed class UserServiceTests
 {
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::ffff:127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("203.0.113.9", false)]
+    public async Task Local_relay_requires_a_current_grant_and_loopback_game_connection(string remote, bool local)
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            var service = CreateService(new AccountId(703));
+            var connection = new NetworkConnectionContext(new("relay:local"), NetworkEndpointKind.Game, 10011,
+                System.Net.IPAddress.Parse(remote));
+            var user = service.RegisterConnection(connection);
+            var instance = Guid.NewGuid();
+            var state = service.State;
+            await service.AuthenticateForTestAsync(user.OnlineUserId);
+            Assert.False(state.HasLocalRelayGrant(user.SessionIdentity, instance));
+            Assert.NotNull(state.IssueRelayIdentity(user.SessionIdentity, instance));
+            Assert.Equal(local, state.HasLocalRelayGrant(user.SessionIdentity, instance));
+            Assert.False(state.HasLocalRelayGrant(user.SessionIdentity, Guid.NewGuid()));
+            Assert.True(service.TryDisconnectConnection(connection.ConnectionId));
+            Assert.False(state.HasLocalRelayGrant(user.SessionIdentity, instance));
+        });
+    }
+
     [Fact]
     public async Task Relay_grants_require_the_authenticated_game_session_listener_and_source()
     {

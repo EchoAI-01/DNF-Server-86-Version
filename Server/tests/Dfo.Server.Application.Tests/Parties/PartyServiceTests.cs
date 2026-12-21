@@ -64,6 +64,35 @@ public sealed class PartyServiceTests
     }
 
     [Fact]
+    public void Leased_squad_preserves_physical_slots_when_middle_member_moves_or_leadership_changes()
+    {
+        TestGameplay.Run(() =>
+        {
+            var service = NewService();
+            var lease = service.Rent(Guid.NewGuid(), 2);
+            var spare = Character(8, null);
+            var lead = Character(1, null);
+            var mate = Character(3, null);
+            var third = Character(5, null);
+            service.Replace(lease, [new(1, [spare, lead, mate]), new(2, [third])]);
+            var removed = Assert.Single(service.Replace(lease, [new(1, [spare, mate]), new(2, [third])])!.Notifications);
+            Assert.Equal(lead.CharacterId, Assert.Single(removed.ClearAudience));
+            Assert.Equal(new byte[] { 0, 2 }, removed.Snapshot!.Members.Select(m => m.Slot));
+            Assert.Equal(2, service.FindByKey(lease.Keys[0])!.Members.Single(m => m.CharacterId == mate.CharacterId).Slot);
+            var joined = Assert.Single(service.Replace(lease, [new(1, [spare, mate]), new(2, [third, lead])])!.Notifications);
+            Assert.Equal(lease.Keys[1], joined.Snapshot!.Key);
+            Assert.Equal(third.WireUserId, joined.Snapshot.LeaderWireUserId);
+            var back = service.Replace(lease, [new(1, [spare, mate, lead]), new(2, [third])])!;
+            var filled = back.Notifications.Single(plan => plan.Snapshot!.Key == lease.Keys[0]).Snapshot!;
+            Assert.Equal([spare.CharacterId, lead.CharacterId, mate.CharacterId], filled.Members.Select(m => m.CharacterId));
+            var promoted = Assert.Single(service.Replace(lease, [new(1, [mate, spare, lead]), new(2, [third])])!.Notifications);
+            Assert.Equal(2, promoted.Snapshot!.LeaderMember.Slot);
+            Assert.Equal(3, promoted.ClearAudience.Length);
+            Assert.Empty(service.Replace(lease, [new(1, [mate, lead, spare]), new(2, [third])])!.Notifications);
+        });
+    }
+
+    [Fact]
     public void Leased_squads_exchange_full_rosters_and_keep_their_keys_until_returned()
     {
         TestGameplay.Run(() =>

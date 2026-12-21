@@ -61,3 +61,11 @@ BodyLength = 未知（字段集合已知不完整）
 来源为 `ClientStatic`。原版 A21、分析镜像 SHA-256 见 [客户端证据绑定](../../../Document/tasks/anton-raid/research/04-jp86-protocol-client-pvf.md#0-绑定版本与标签)，以下地址为 VA。
 
 VA `0x0115F1FE`、`0x0115F26F`、`0x0115F288`、`0x0115F384`、`0x0115F3DD`、`0x0115F3F4` 支持 `u8 组数 + 各组{u16, u8 n, n×u16 UID, u32, u8 m, m×u32}`。有成员时 `0x0115F38F–0x0115F3D2` 用首个 UID 查攻坚数据。布局与查表为 **Confirmed**；运行值含义与帧序待实机。
+
+### 2026-12-21 进图前的战况分组
+
+**UpstreamReference**。ServerS4A21 的 `RaidHandler.Progression.cs` 二阶段开场、`RaidHandler.Situation.cs` 以及 `RaidManager.BuildSituationGroups` 按在团小队分组。未编队者各自成组。这里只采纳业务语义，线格式仍按上述 A21 读点。
+
+**CurrentImplementation / Confirmed（独立服模拟 TCP）**。旧投影只遍历出击记录，开场无人进图时只有 `00`。两阶段现从本次看板的在线成员分组，真实队号相同的成员合为一组，未编队者各用一个队号 0 的组，保留名额不占组。出击记录只提供对应小队的用币数和怪物 HP。实际参与者仍单独通过 [0249](NOTI-0x0249.md) 登记。组队、离队、断线及重入时同步其他在线观察者，重入者由完整战况恢复。
+
+四路模拟两阶段各收到 `1:[1,3] / 2:[5] / 3:[8]`，未进图时没有伪造 `0249`。二阶段角色 8 离线，另外三路收到前两组，重入后四路均看到独立的 `0:[8]`。实机旧版可见二阶段倒计时但缺少入口，当时未按 Ins。**Unknown** 入口是否由此帧控制，须在无人进图时分别验按钮和快捷键。

@@ -24,7 +24,9 @@ public sealed class AntonRaidRewardSettlementTests
         Assert.False(service.Select(seed.Instance, 0, p[0].Character, 1, 0, End).Accepted);
         Assert.False(service.FinishMovie(seed.Instance, 0, p[0].Character, 0, End)!.OpenedNow);
         Assert.Equal(AntonRaidRewardStage.Result, service.Find(seed.Instance, 0)!.Stage);
-        Assert.True(service.FinishMovie(seed.Instance, 0, p[0].Character, 1, End)!.OpenedNow);
+        Assert.False(service.FinishMovie(seed.Instance, 0, p[0].Character, 1, End)!.OpenedNow);
+        Assert.False(service.FinishMovie(seed.Instance, 0, p[1].Character, 1, End)!.OpenedNow);
+        Assert.True(service.FinishMovie(seed.Instance, 0, p[2].Character, 1, End)!.OpenedNow);
         Assert.False(service.FinishMovie(seed.Instance, 0, p[1].Character, 1, End)!.OpenedNow);
 
         var first = service.Select(seed.Instance, 0, p[0].Character, 1, 1, End);
@@ -51,8 +53,142 @@ public sealed class AntonRaidRewardSettlementTests
         Assert.Equal(12, delivery.Grants.Count);
         var repeated = Advance(service, AntonRaidRewardAdvanceKind.Deliver);
         Assert.Equal(delivery.Grants, repeated.Grants);
+        Assert.False(service.Complete(seed.Instance, 0));
+        service.MarkDelivered(seed.Instance, 0, End.AddSeconds(19));
+        Assert.Equal(End.AddSeconds(22), Assert.Single(service.Deadlines()).At);
+        Assert.Empty(Advance(service, AntonRaidRewardAdvanceKind.Finish).Grants);
         Assert.True(service.Complete(seed.Instance, 0));
         Assert.Empty(service.Deadlines());
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void EarlyWindowCloseDoesNotInterruptOtherViewers(byte phase) => TestGameplay.Run(() =>
+    {
+        var service = Create();
+        var seed = Seed(true) with { Phase = phase };
+        var viewer = new CharacterId(14);
+        seed = seed with { Audience = [.. seed.Audience, viewer] };
+        Assert.NotNull(service.Begin(seed, End));
+        var timeout = Assert.Single(service.Deadlines());
+        var early = End.AddSeconds(8);
+        Assert.Null(service.FinishMovie(seed.Instance, phase, new(99), 1, early));
+        foreach (var member in seed.Eligible)
+        {
+            Assert.False(service.FinishMovie(seed.Instance, phase, member.Character, 1, early)!.OpenedNow);
+            Assert.False(service.FinishMovie(seed.Instance, phase, member.Character, 1, early)!.OpenedNow);
+            Assert.False(service.Select(seed.Instance, phase, member.Character, 1, 0, early).Accepted);
+        }
+        Assert.False(service.FinishMovie(seed.Instance, phase, viewer, 0, early)!.OpenedNow);
+        Assert.Equal(timeout, Assert.Single(service.Deadlines()));
+        var finished = End.AddSeconds(34);
+        Assert.Null(service.Advance(timeout, finished));
+        Assert.True(service.FinishMovie(seed.Instance, phase, viewer, 1, finished)!.OpenedNow);
+        Assert.False(service.Select(seed.Instance, phase, viewer, 1, 0, finished).Accepted);
+        Assert.False(service.FinishMovie(seed.Instance, phase, viewer, 1, finished)!.OpenedNow);
+        Assert.Null(service.Advance(timeout, timeout.At));
+        Assert.Equal(finished.AddSeconds(10), Assert.Single(service.Deadlines()).At);
+    });
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 6)]
+    public void Final_list_grants_at_five_seconds_but_holds_the_phase_until_display_and_delivery_finish(byte phase, int retries) =>
+        TestGameplay.Run(() =>
+        {
+            var service = Create();
+            var seed = Seed(true) with { Phase = phase, MovieViewers = [] };
+            service.Begin(seed, End);
+            Advance(service, AntonRaidRewardAdvanceKind.CardsOpened);
+            Advance(service, AntonRaidRewardAdvanceKind.CardsAutoSelected);
+            var reveal = Assert.Single(service.Deadlines()).At;
+            Assert.Empty(service.Find(seed.Instance, phase)!.FinalCards);
+            var list = Advance(service, AntonRaidRewardAdvanceKind.SquadItemsShown).Revealed;
+            Assert.NotEmpty(list);
+            var projected = reveal.AddMilliseconds(300);
+            service.RecordSquadReveal(seed.Instance, phase, projected);
+            Assert.Equal(reveal.AddSeconds(5), Assert.Single(service.Deadlines()).At);
+            var delivery = Advance(service, AntonRaidRewardAdvanceKind.Deliver);
+            for (var i = 0; i < retries; i++)
+                Assert.Equal(delivery.Grants, Advance(service, AntonRaidRewardAdvanceKind.Deliver).Grants);
+            var stale = Assert.Single(service.Deadlines());
+            var delivered = reveal.AddSeconds(5 + retries * 2);
+            service.MarkDelivered(seed.Instance, phase, delivered);
+            Assert.Equal(list, service.Find(seed.Instance, phase)!.FinalCards);
+            var finish = Assert.Single(service.Deadlines());
+            Assert.Equal(retries == 0 ? projected.AddSeconds(10) : delivered, finish.At);
+            Assert.Null(service.Advance(stale, stale.At));
+            Assert.Null(service.Advance(finish, finish.At.AddMilliseconds(-1)));
+            Assert.False(service.Complete(seed.Instance, phase));
+            Assert.Empty(Advance(service, AntonRaidRewardAdvanceKind.Finish).Grants);
+            Assert.True(service.Complete(seed.Instance, phase));
+            Assert.Empty(service.Deadlines());
+        });
+
+    [Fact]
+    public void Skip_requests_are_private_once_per_viewer_and_a_cancel_can_finish_on_paired_close() => TestGameplay.Run(() =>
+    {
+        var service = Create();
+        var seed = Seed(true);
+        var viewer = seed.Audience[0];
+        Assert.NotNull(service.Begin(seed with { MovieViewers = [viewer] }, End));
+        var guard = Assert.Single(service.Deadlines());
+        void Observe(AntonRaidMovieEvent signal) =>
+            service.ObserveMovie(seed.Instance, 0, viewer, signal, End.AddSeconds(20));
+        Observe(AntonRaidMovieEvent.WindowClosed);
+        Assert.Equal(guard, Assert.Single(service.Deadlines()));
+        Observe(AntonRaidMovieEvent.WindowOpened);
+        Observe(AntonRaidMovieEvent.WindowClosed);
+        Assert.Equal(guard, Assert.Single(service.Deadlines()));
+        Observe(AntonRaidMovieEvent.WindowOpened);
+        Assert.Null(service.FinishMovie(seed.Instance, 0, viewer, 2, End.AddSeconds(21)));
+        var prompt = service.FinishMovie(seed.Instance, 0, viewer, 0, End.AddSeconds(21))!;
+        Assert.True(prompt.Prompt);
+        Assert.Equal(1, prompt.Pending);
+        Assert.False(service.FinishMovie(seed.Instance, 0, viewer, 0, End.AddSeconds(21))!.Prompt);
+        Assert.Equal(guard, Assert.Single(service.Deadlines()));
+        service.ObserveMovie(seed.Instance, 0, viewer, AntonRaidMovieEvent.WindowClosed, End.AddSeconds(30));
+        Assert.Equal(End.AddSeconds(30), Assert.Single(service.Deadlines()).At);
+        Advance(service, AntonRaidRewardAdvanceKind.CardsOpened);
+        Assert.False(service.FinishMovie(seed.Instance, 0, viewer, 0, End.AddSeconds(30))!.Prompt);
+        Assert.False(service.FinishMovie(seed.Instance, 0, viewer, 1, End.AddSeconds(30))!.OpenedNow);
+        Assert.Null(service.Advance(guard, guard.At));
+    });
+
+    [Fact]
+    public void Offline_rewards_do_not_block_and_a_replay_can_only_extend_the_watchdog_within_its_cap() => TestGameplay.Run(() =>
+    {
+        var service = Create();
+        var seed = Seed(true);
+        var viewer = seed.Audience[0];
+        Assert.NotNull(service.Begin(seed with { MovieViewers = [viewer] }, End));
+        var original = Assert.Single(service.Deadlines());
+        service.ObserveMovie(seed.Instance, 0, viewer, AntonRaidMovieEvent.Disconnected, End.AddSeconds(20));
+        var due = Assert.Single(service.Deadlines());
+        Assert.Equal(End.AddSeconds(20), due.At);
+        service.ObserveMovie(seed.Instance, 0, viewer, AntonRaidMovieEvent.Replaying, End.AddSeconds(20));
+        Assert.Null(service.Advance(due, due.At));
+        var renewed = Assert.Single(service.Deadlines());
+        Assert.True(renewed.At > original.At);
+        Assert.Null(service.Advance(original, original.At));
+        service.ObserveMovie(seed.Instance, 0, viewer, AntonRaidMovieEvent.Replaying, renewed.At.AddSeconds(-1));
+        Assert.True(Assert.Single(service.Deadlines()).At <= original.At + (original.At - End));
+        var result = service.FinishMovie(seed.Instance, 0, viewer, 1, renewed.At)!;
+        Assert.True(result.OpenedNow);
+        Assert.Equal(3, result.Snapshot.Seed.Eligible.Count);
+    });
+
+    [Fact]
+    public void No_online_viewers_still_auto_selects_for_every_eligible_character() => TestGameplay.Run(() =>
+    {
+        var service = Create();
+        var seed = Seed(true) with { MovieViewers = [] };
+        Assert.NotNull(service.Begin(seed, End));
+        Assert.Equal(End, Assert.Single(service.Deadlines()).At);
+        Assert.Equal(0, Advance(service, AntonRaidRewardAdvanceKind.CardsOpened).MissingMovieReports);
+        var cards = Advance(service, AntonRaidRewardAdvanceKind.CardsAutoSelected);
+        Assert.Equal(seed.Eligible.Count * 2, cards.Grants.Count);
     });
 
     [Fact]
@@ -61,17 +197,26 @@ public sealed class AntonRaidRewardSettlementTests
         var service = Create();
         var success = Seed(true);
         Assert.NotNull(service.Begin(success, End));
-        Assert.Equal(End.AddSeconds(2), Assert.Single(service.Deadlines()).At);
-        Advance(service, AntonRaidRewardAdvanceKind.MoviePrompt);
-        Assert.Equal(End.AddSeconds(15), Assert.Single(service.Deadlines()).At);
-        Advance(service, AntonRaidRewardAdvanceKind.CardsOpened);
-        Assert.Equal(End.AddSeconds(25), Assert.Single(service.Deadlines()).At);
+        var watchdog = Assert.Single(service.Deadlines());
+        Assert.True(watchdog.At > End.AddSeconds(35));
+        Assert.Null(service.Advance(watchdog, End.AddSeconds(15)));
+        var first = success.Eligible[0].Character;
+        Assert.False(service.FinishMovie(success.Instance, 0, first, 1, End.AddSeconds(8))!.OpenedNow);
+        Assert.Equal(watchdog, Assert.Single(service.Deadlines()));
+        Assert.Equal(2, Advance(service, AntonRaidRewardAdvanceKind.CardsOpened).MissingMovieReports);
+        Assert.False(service.FinishMovie(success.Instance, 0, first, 1, watchdog.At.AddSeconds(1))!.OpenedNow);
+        Assert.Equal(watchdog.At.AddSeconds(10), Assert.Single(service.Deadlines()).At);
 
         var failure = Seed(false);
         Assert.NotNull(service.Begin(failure, End));
         var due = service.Deadlines().Single(deadline => deadline.Instance == failure.Instance);
         var advance = Assert.IsType<AntonRaidRewardAdvance>(service.Advance(due, End));
         Assert.Equal(AntonRaidRewardAdvanceKind.Deliver, advance.Kind);
+        service.MarkDelivered(failure.Instance, 0, End);
+        var finish = service.Deadlines().Single(deadline => deadline.Instance == failure.Instance);
+        Assert.Equal(End, finish.At);
+        Assert.Equal(AntonRaidRewardAdvanceKind.Finish, service.Advance(finish, End)!.Kind);
+        Assert.True(service.Complete(failure.Instance, 0));
         Assert.Equal(failure.Eligible.Count, advance.Grants.Count);
         Assert.All(advance.Grants, grant =>
         {

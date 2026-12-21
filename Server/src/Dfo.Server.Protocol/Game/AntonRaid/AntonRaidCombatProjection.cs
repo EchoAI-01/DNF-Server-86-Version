@@ -17,8 +17,7 @@ internal sealed class AntonRaidCombatNotificationSubscriber(IEventService events
         var change = message.Payload;
         var recipients = change.Audience.Select(character => sessions.TryGetInWorld(character, out var session) ? session : null)
             .OfType<SelectedSessionIdentity>()
-            .Where(session => raids.CombatSnapshot(session) is { } current
-                && current.Instance == change.Snapshot.Instance && current.Phase == change.Snapshot.Phase)
+            .Where(session => raids.IsInCombatPhase(session, change.Snapshot.Instance, change.Snapshot.Phase))
             .ToArray();
         if (recipients.Length == 0)
             return;
@@ -33,8 +32,6 @@ internal static class AntonRaidCombatFrames
 {
     internal static IReadOnlyList<IGameNotiMessage> Change(AntonRaidCombatChanged change, DateTimeOffset now)
     {
-        if (change.Full)
-            return Snapshot(change.Snapshot, now, includeMovieSymbols: true);
         var frames = new List<IGameNotiMessage>();
         foreach (var map in change.Maps)
             frames.Add(AntonRaidRuntimeNotice.Write(ServerMessageType.GameAntonRaidMapChanged, writer =>
@@ -60,7 +57,7 @@ internal static class AntonRaidCombatFrames
         {
             if (change.ParticipationChanges.Count > 0)
                 frames.Add(Participation(change.ParticipationChanges));
-            frames.Add(Status(change.Snapshot.Sorties));
+            frames.Add(Status(change.Snapshot));
         }
         if (change.LifeChange is { } life)
             frames.Add(AntonRaidRuntimeNotice.Write(ServerMessageType.GameAntonRaidMemberLife, writer =>
@@ -85,12 +82,12 @@ internal static class AntonRaidCombatFrames
             frames.Add(Remaining(wholePhase.At, now, wholePhase.Kind == AntonRaidCombatDeadlineKind.Intermission ? (byte)1 : (byte)0));
         var participation = snapshot.Sorties.Where(sortie => sortie.Participants.Count > 0)
             .Select(sortie => new AntonRaidParticipationChange(sortie.DungeonId,
-                sortie.Cleared ? AntonRaidParticipationKind.Cleared : AntonRaidParticipationKind.Ready, sortie.Participants))
+                sortie.Cleared ? AntonRaidParticipationKind.Cleared : AntonRaidParticipationKind.AdditionalReady, sortie.Participants))
             .ToArray();
         if (participation.Length > 0)
             frames.Add(Participation(participation, restoring: true));
         frames.Add(Buffs(snapshot.Buffs));
-        frames.Add(Status(snapshot.Sorties));
+        frames.Add(Status(snapshot));
         return frames;
     }
 
@@ -159,10 +156,21 @@ internal static class AntonRaidCombatFrames
         foreach (var change in changes)
         {
             var members = change.Members.Select(SelectedSessionIdentity.ToWireUserId).ToArray();
-            if (restoring || change.Kind is AntonRaidParticipationKind.Departed or AntonRaidParticipationKind.Ready)
+            if (restoring || change.Kind != AntonRaidParticipationKind.Cleared)
                 groups.Add((change.DungeonId, 0, members));
-            if (change.Kind != AntonRaidParticipationKind.Departed)
-                groups.Add((change.DungeonId, change.Kind == AntonRaidParticipationKind.Cleared ? (byte)4 : (byte)1, members));
+            // A21 appends UIDs for both 1 and 2. Only 1 also emits entry text (DSTR 7D30).
+            switch (change.Kind)
+            {
+                case AntonRaidParticipationKind.Ready:
+                    groups.Add((change.DungeonId, 1, members));
+                    break;
+                case AntonRaidParticipationKind.AdditionalReady:
+                    groups.Add((change.DungeonId, 2, members));
+                    break;
+                case AntonRaidParticipationKind.Cleared:
+                    groups.Add((change.DungeonId, 4, members));
+                    break;
+            }
         }
         return AntonRaidRuntimeNotice.Write(ServerMessageType.GameAntonRaidParticipation, writer =>
         {
@@ -177,18 +185,24 @@ internal static class AntonRaidCombatFrames
         });
     }
 
-    private static AntonRaidRuntimeNotice Status(IReadOnlyList<AntonRaidSortieSnapshot> sorties) =>
+    // 027B describes the whole raid. 0249 alone describes who has loaded a dungeon.
+    internal static AntonRaidRuntimeNotice Status(AntonRaidCombatSnapshot snapshot) =>
         AntonRaidRuntimeNotice.Write(ServerMessageType.GameAntonRaidMonsterStatus, writer =>
         {
-            writer.Write(checked((byte)sorties.Count));
-            foreach (var sortie in sorties)
+            var groups = snapshot.Lineup
+                .GroupBy(member => (member.Squad, Solo: member.Squad == 0 ? member.Character : default))
+                .ToArray();
+            writer.Write(checked((byte)groups.Length));
+            foreach (var group in groups)
             {
-                writer.Write((ushort)sortie.Squad);
-                writer.Write(checked((byte)sortie.Participants.Count));
-                foreach (var member in sortie.Participants) writer.Write(SelectedSessionIdentity.ToWireUserId(member));
-                writer.Write(checked((uint)sortie.UsedCoins));
-                writer.Write(checked((byte)sortie.MonsterHitPoints.Count));
-                foreach (var hp in sortie.MonsterHitPoints) writer.Write(hp);
+                var sortie = snapshot.Sorties.FirstOrDefault(item => item.Squad == group.Key.Squad);
+                writer.Write((ushort)group.Key.Squad);
+                writer.Write(checked((byte)group.Count()));
+                foreach (var member in group) writer.Write(SelectedSessionIdentity.ToWireUserId(member.Character));
+                writer.Write(checked((uint)(sortie?.UsedCoins ?? 0)));
+                writer.Write(checked((byte)(sortie?.MonsterHitPoints.Count ?? 0)));
+                if (sortie is not null)
+                    foreach (var hp in sortie.MonsterHitPoints) writer.Write(hp);
             }
         });
 }
