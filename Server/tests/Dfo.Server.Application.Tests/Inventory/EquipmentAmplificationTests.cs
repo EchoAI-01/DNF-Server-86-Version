@@ -310,6 +310,8 @@ public sealed class EquipmentAmplificationTests
         s.AddSingleton<IEquipmentDefinitionSource>(content); s.AddSingleton<IEquipmentReinforcementDefinitionSource>(content);
         s.AddSingleton<IEquipmentOutworldContentSource>(content);
         s.AddSingleton<IEquipmentDisjointDefinitionSource>(new ReinforcementDestructionTestContent(2, 82, 20520));
+        s.AddSingleton<IItemUseRuleDefinitionSource>(new FakeItemUseRules(
+            (10007839, ItemUseRules.Potion(0)), (7275, ItemUseRules.Potion(0))));
         s.AddSingleton<IEquipmentReinforcementRollSource>(rolls ?? new Roll(draw));
     });
     private sealed class Roll(int draw, int protection = 0) : IEquipmentReinforcementRollSource

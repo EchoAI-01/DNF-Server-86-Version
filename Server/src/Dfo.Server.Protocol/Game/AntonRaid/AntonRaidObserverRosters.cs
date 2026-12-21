@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.DomainEvents;
+using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.Parties;
 using Dfo.Server.Abstractions.Sessions;
@@ -20,6 +21,7 @@ internal sealed class AntonRaidObserverRosters(IPartyService parties, ISelectedS
 
     internal async ValueTask WithdrawJoiningAsync(AntonRaidRecruitmentChange change, ICommandProjections projections, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(AntonRaidObserverRosters) + "." + nameof(WithdrawJoiningAsync));
         if (change.Raid is not { } raid || !published.TryGetValue(change.Number, out var previous))
             return;
 
@@ -38,6 +40,7 @@ internal sealed class AntonRaidObserverRosters(IPartyService parties, ISelectedS
 
     internal async ValueTask RefreshAsync(AntonRaidRecruitmentChange change, ICommandProjections projections, CancellationToken ct)
     {
+        GameplayWriteAssertion.Writing(nameof(AntonRaidObserverRosters) + "." + nameof(RefreshAsync));
         var raid = change.Raid;
         var viewers = raid is { Stage: AntonRaidStage.Attacking or AntonRaidStage.Break or AntonRaidStage.Settling }
             ? raid.Members.Where(m => m.Squad == 0 && m.RejoinUntil is null && sessions.IsInWorld(m.Session))

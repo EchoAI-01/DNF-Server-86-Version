@@ -13,7 +13,7 @@ public sealed class GmPlayerPortalHttpTests
 
     internal static object Settings(bool enabled = true, bool cera = true, bool mail = true, long revision = 0, long limit = 0) => new
     {
-        enabled, ceraEnabled = cera, mailEnabled = mail, revision,
+        enabled, ceraEnabled = cera, goldEnabled = true, mailEnabled = mail, revision,
         limits = new { ceraPerGrant = limit, ceraPerDay = limit, tokenCeraPerGrant = limit, tokenCeraPerDay = limit, mailGoldPerMail = limit, mailsPerDay = limit },
     };
 
@@ -36,6 +36,7 @@ public sealed class GmPlayerPortalHttpTests
         var initial = await JsonAsync(await host.Client.GetAsync(SettingsPath));
         Assert.False(initial.GetProperty("enabled").GetBoolean());
         Assert.True(initial.GetProperty("ceraEnabled").GetBoolean());
+        Assert.True(initial.GetProperty("goldEnabled").GetBoolean());
         Assert.True(initial.GetProperty("mailEnabled").GetBoolean());
         Assert.All(initial.GetProperty("limits").EnumerateObject(), limit => Assert.Equal(0, limit.Value.GetInt64()));
         Assert.Equal(0, initial.GetProperty("revision").GetInt64());
@@ -59,9 +60,12 @@ public sealed class GmPlayerPortalHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, Settings(revision: 2, limit: -1))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, Settings(revision: 2, limit: 2147483648))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SaveAsync(host, csrf, Settings(revision: 2, limit: 2147483647))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, new { enabled = true, ceraEnabled = true, mailEnabled = true, revision = 3 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, new { enabled = true, ceraEnabled = true, goldEnabled = true, mailEnabled = true, revision = 3 })).StatusCode);
+        var missingGold = new { enabled = true, ceraEnabled = true, mailEnabled = true, revision = 3,
+            limits = Dfo.Server.Data.PlayerPortal.PlayerPortalLimits.None };
+        Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, missingGold)).StatusCode);
         var extra = new HttpRequestMessage(HttpMethod.Post, SettingsPath) { Content = new StringContent(
-            "{\"enabled\":true,\"ceraEnabled\":true,\"mailEnabled\":true,\"revision\":3,\"limits\":{\"ceraPerGrant\":0,\"ceraPerDay\":0,\"tokenCeraPerGrant\":0,\"tokenCeraPerDay\":0,\"mailGoldPerMail\":0,\"mailsPerDay\":0},\"extra\":1}",
+            "{\"enabled\":true,\"ceraEnabled\":true,\"goldEnabled\":true,\"mailEnabled\":true,\"revision\":3,\"limits\":{\"ceraPerGrant\":0,\"ceraPerDay\":0,\"tokenCeraPerGrant\":0,\"tokenCeraPerDay\":0,\"mailGoldPerMail\":0,\"mailsPerDay\":0},\"extra\":1}",
             Encoding.UTF8, "application/json") };
         extra.Headers.Add("X-GM-CSRF", csrf);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.SendAsync(extra)).StatusCode);

@@ -209,10 +209,13 @@ public sealed class PlayerPortalCeraHttpTests
         var gmCsrf = await GmCeraHttpTests.Login(host);
         gate.Arm(1);
         var pending = player.GrantAsync(csrf, "Cera", 1000);
-        await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        using (var close = await host.PostAsync("/api/gm/v1/player-portal/settings", gmCsrf, GmPlayerPortalHttpTests.Settings(enabled: false, revision: 1)))
-            Assert.Equal(HttpStatusCode.OK, close.StatusCode);
-        gate.Release.SetResult();
+        try
+        {
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using (var close = await host.PostAsync("/api/gm/v1/player-portal/settings", gmCsrf, GmPlayerPortalHttpTests.Settings(enabled: false, revision: 1)))
+                Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+        }
+        finally { gate.Release.TrySetResult(); }
         // An outcome is only answered by the CMD: the boundary's own refusal has none.
         await AssertRefusedAsync(await pending, HttpStatusCode.Forbidden, "portal_closed");
         Assert.Equal("10:20", await BalanceAsync(host, 1));

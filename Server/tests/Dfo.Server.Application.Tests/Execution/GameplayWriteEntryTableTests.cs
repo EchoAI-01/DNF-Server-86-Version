@@ -95,6 +95,7 @@ public sealed class GameplayWriteEntryTableTests
         typeof(Dfo.Server.Application.Guilds.GuildAttendanceDomainService),
         typeof(Dfo.Server.Application.Guilds.GuildInvitationSessionDomainService),
         typeof(Dfo.Server.Application.Pvp.PvpTotalMatchRepresentativeSwitchDomainService),
+        typeof(Dfo.Server.Protocol.Game.AntonRaid.AntonRaidObserverRosters),
         typeof(Dfo.Server.Application.Raids.AntonRaidDomainService),
         typeof(Dfo.Server.Application.Raids.AntonRaidRewardSettlementDomainService),
         typeof(Dfo.Server.Application.Guilds.GuildNameOperationSessionDomainService),
@@ -480,6 +481,10 @@ public sealed class GameplayWriteEntryTableTests
         ["PvpTotalMatchRepresentativeSwitchDomainService.PublishRoster(NetworkConnectionContext, AccountId)"] = W,
         ["PvpTotalMatchRepresentativeSwitchDomainService.HasPublishedRoster(NetworkConnectionContext, AccountId)"] = R,
         ["PvpTotalMatchRepresentativeSwitchDomainService.Consume(NetworkConnectionContext, AccountId, UInt16)"] = W,
+
+        // AntonRaidObserverRosters
+        ["AntonRaidObserverRosters.RefreshAsync(AntonRaidRecruitmentChange, ICommandProjections, CancellationToken)"] = W,
+        ["AntonRaidObserverRosters.WithdrawJoiningAsync(AntonRaidRecruitmentChange, ICommandProjections, CancellationToken)"] = W,
 
         // AntonRaidDomainService
         ["AntonRaidDomainService.AdvanceCombatAsync(AntonRaidCombatDeadline, CancellationToken)"] = W,
