@@ -96,8 +96,8 @@ internal sealed class PlayerPortalMailDomainService(IPlayerPortalPersistence por
 
         var mallItems = await cashShop.ItemIdsAsync(token);
         IReadOnlyList<GmMailPreparedItem> grants;
-        // A player's mail obeys the same per-item rules a GM's does: one cap per item, judged once, in the rule service.
-        // The one difference is a rule capped at zero, which refuses the claim here and leaves a GM's grant alone.
+        // The per-item rules speak only to a player's mail: the cap is judged once, here, in the rule service, and the
+        // Allowed switch is judged just below, against the catalogue. A GM's grant reads neither.
         try { grants = await mailRules.PrepareItemsAsync(input, now, settings.ItemPolicy.Overrides, MailGrantKind.PlayerClaim, token); }
         catch (GmMailException refusal)
         {

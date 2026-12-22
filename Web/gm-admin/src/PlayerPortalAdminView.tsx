@@ -90,7 +90,8 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
     const ids = new Set(itemIds);
     const overrides = [
       ...settings.itemPolicy.overrides.filter(rule => !ids.has(rule.itemId)),
-      ...itemIds.map(itemId => ({ itemId, allowed, maxPerMail: ruleOf(itemId)?.maxPerMail ?? null })),
+      // A forbidden item has nothing left to cap: the cap speaks only to a player's claim, which the switch already closes.
+    ...itemIds.map(itemId => ({ itemId, allowed, maxPerMail: allowed ? ruleOf(itemId)?.maxPerMail ?? null : null })),
     ].sort((left, right) => left.itemId - right.itemId);
     void save(switchesOf(settings), settings.limits, { ...settings.itemPolicy, overrides }, false);
   };
@@ -153,27 +154,33 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
         </Panel>
         <Panel title="单物品规则" count={settings ? ruleGroups.length : ''}>
           <div className="grid">
-            <span className="faint small">“允许 / 禁止”只管玩家在玩家后台自助领取，设置后覆盖上方分类开关。“单次上限”留空就跟随物品自身的携带上限（一个附件就是一堆；账号共享材料和装备没有携带上限，装备另受每封 10 个附件限制），填数值则进一步收紧，玩家自助领取和 GM 写邮件都按它校验；“禁止自助领取”把上限记为 0，只关闭玩家一侧，GM 写邮件不受它限制、仍按携带上限发放。</span>
+            <span className="faint small">“允许 / 禁止”只管玩家在玩家后台自助领取，设置后覆盖上方分类开关。“单次上限”留空就跟随物品自身的携带上限（一个附件就是一堆；账号共享材料和装备没有携带上限，装备另受每封 10 个附件限制），填数值则只收紧玩家的单次领取。GM 写邮件不受单物品规则约束，始终按携带上限发放；已禁止的物品无需再填上限。</span>
             {settings && settings.itemPolicy.overrides.length > 0 && <div className="att-list" aria-label="单物品规则列表">
               {ruleGroups.map(group => {
                 const first = group.rules[0]; const details = itemDetails.details[first.itemId]; const brief = briefOf(details);
                 const carry = carryOf(first.itemId);
-                const forbidden = group.maxPerMail === 0;
                 return <div className="p-att rule-row" key={group.name}>
                   <ItemIcon itemId={first.itemId} brief={brief} size="sm" />
                   <div className="nm"><ItemName itemId={first.itemId} brief={brief} showId={group.ids.length === 1} />
                     {group.ids.length > 1 && <span className="faint small">（同名 {group.ids.length} 件）</span>}
                     <Pill kind={group.allowed === null ? 'idle' : group.allowed ? 'ok' : 'crit'}>{group.allowed === null ? '混合' : group.allowed ? '单独允许' : '单独禁止'}</Pill></div>
                   <span className="inline-fields">
-                    <span className="faint small">单次上限</span>
-                    <Switch aria-label={`禁止自助领取 ${first.itemId}`} checked={forbidden} disabled={locked}
-                      checkedChildren="禁止" unCheckedChildren="禁止" onChange={on => setLimits(group.ids, on ? 0 : null)} />
-                    <InputNumber<number> aria-label={`单次上限 ${first.itemId}`} min={1} max={2147483647} precision={0} style={{ width: 104 }} disabled={locked || forbidden}
-                      placeholder={forbidden ? '禁止自助领取' : carry} value={forbidden ? undefined : group.maxPerMail ?? undefined}
-                      onChange={value => setLimits(group.ids, value ?? null)} />
-                    {/* A cap above the item's carry limit still stops at one attachment, so the page says what really goes out. */}
-                    {!forbidden && group.maxPerMail !== undefined && group.maxPerMail !== null && carryLimitOf(first.itemId) > 0 && group.maxPerMail > carryLimitOf(first.itemId)
-                      ? <span className="faint small">生效 {carry}</span> : null}
+                    {/* A forbidden item has no cap to set: the player cannot claim any of it, and a GM never reads the cap. */}
+                    {group.allowed === false
+                      ? <>
+                        <span className="faint small">已禁止自助领取</span>
+                        <Button size="small" disabled={locked} aria-label={`重新允许物品 ${first.itemId}`}
+                          onClick={() => setRules(group.ids, true)}>允许</Button>
+                      </>
+                      : <>
+                        <span className="faint small">单次上限</span>
+                        <InputNumber<number> aria-label={`单次上限 ${first.itemId}`} min={1} max={2147483647} precision={0} style={{ width: 104 }} disabled={locked}
+                          placeholder={carry} value={group.maxPerMail ?? undefined}
+                          onChange={value => setLimits(group.ids, value ?? null)} />
+                        {/* A cap above the item's carry limit still stops at one attachment, so the page says what really goes out. */}
+                        {group.maxPerMail !== undefined && group.maxPerMail !== null && carryLimitOf(first.itemId) > 0 && group.maxPerMail > carryLimitOf(first.itemId)
+                          ? <span className="faint small">生效 {carry}</span> : null}
+                      </>}
                   </span>
                   <Button size="small" type="text" danger aria-label={`移除物品规则 ${first.itemId}`} icon={<CloseOutlined />} disabled={locked}
                     onClick={() => removeRules(group.ids)} />

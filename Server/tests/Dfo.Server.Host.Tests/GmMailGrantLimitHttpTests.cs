@@ -30,7 +30,7 @@ public sealed class GmMailGrantLimitHttpTests
     }
 
     [Fact]
-    public async Task A_cap_in_the_per_item_rules_is_obeyed_by_the_preview_and_the_send()
+    public async Task A_cap_in_the_per_item_rules_does_not_bind_a_GM_whose_grant_stops_at_the_carry_limit()
     {
         await using var host = await GmTestHost.StartAsync();
         await GmPlayerDirectoryHttpTests.SeedAsync(host);
@@ -39,46 +39,36 @@ public sealed class GmMailGrantLimitHttpTests
             rules: [new { itemId = 3, allowed = true, maxPerMail = 10 },
                 new { itemId = 3037, allowed = true, maxPerMail = 5000 }])).StatusCode);
 
+        // The operator's cap speaks only to players: a GM sends past it, and the carry limit is what refuses.
         using var preview = await host.PostAsync("/api/gm/v1/mail/preview", csrf, Mail(items: [new { itemId = 3, count = 11 }]));
-        Assert.Equal(HttpStatusCode.BadRequest, preview.StatusCode);
-        Assert.Equal("物品 3 单次最多发放 10 个。", (await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
-        using var refused = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 11 }]));
-        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Equal(["0"], await host.ReadAsync("SELECT COUNT(*) FROM mailbox_messages;"));
-
-        // The tightened item goes out at its cap, and the account-shared material takes the whole cap it was given.
-        using var sent = await host.PostAsync("/api/gm/v1/mail/send", csrf,
-            Mail(items: [new { itemId = 3037, count = 1500 }, new { itemId = 3, count = 10 }]));
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync());
+        using var sent = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 11 }]));
         Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
-        Assert.Equal(["10", "1500"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments ORDER BY item_template_id;"));
+        using var aboveCarry = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 1001 }]));
+        Assert.Equal(HttpStatusCode.BadRequest, aboveCarry.StatusCode);
+        Assert.Equal("物品 3 单次最多发放 1000 个。", (await aboveCarry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        // The account-shared material has no carry limit of its own, so a cap of 5000 is not its ceiling either.
+        using var material = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3037, count = 1500 }]));
+        Assert.True(material.IsSuccessStatusCode, await material.Content.ReadAsStringAsync());
+        Assert.Equal(["11", "1500"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments ORDER BY item_template_id;"));
     }
 
     [Fact]
-    public async Task A_cap_of_zero_only_closes_the_players_claim_and_leaves_a_GM_at_the_carry_limit()
+    public async Task A_cap_of_zero_is_not_a_cap_and_is_refused_when_the_rules_are_saved()
     {
         await using var host = await GmTestHost.StartAsync();
         await GmPlayerDirectoryHttpTests.SeedAsync(host);
         var csrf = await host.SignInAsync();
-        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(host, csrf, revision: 0,
+        // Closing an item to self-service is the Allowed switch's job; a cap is only ever a positive number.
+        Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, revision: 0,
             rules: [new { itemId = 3, allowed = true, maxPerMail = 0 }])).StatusCode);
-
-        // A GM is the highest authority: the operator's switch does not stop the mail, so the carry limit answers.
-        using var atCarry = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 1000 }]));
-        Assert.True(atCarry.IsSuccessStatusCode, await atCarry.Content.ReadAsStringAsync());
-        using var aboveCarry = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 1001 }]));
-        Assert.Equal(HttpStatusCode.BadRequest, aboveCarry.StatusCode);
-        Assert.Equal("物品 3 单次最多发放 1000 个。", (await aboveCarry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
-        Assert.Equal(["1"], await host.ReadAsync("SELECT COUNT(*) FROM mailbox_messages;"));
-
-        // The rule reads back as the one number it is, and the audit counts how many rules close the claim.
         var saved = await JsonAsync(await host.Client.GetAsync(SettingsPath));
-        var rule = Assert.Single(saved.GetProperty("itemPolicy").GetProperty("overrides").EnumerateArray());
-        Assert.Equal(0, rule.GetProperty("maxPerMail").GetInt32());
-        Assert.Equal(["ChangePlayerPortal"], await host.ReadAsync("SELECT action FROM gm_audit WHERE action='ChangePlayerPortal';"));
+        Assert.DoesNotContain(saved.GetProperty("itemPolicy").GetProperty("overrides").EnumerateArray(),
+            rule => rule.GetProperty("itemId").GetInt32() == 3);
     }
 
     [Fact]
-    public async Task A_positive_cap_is_obeyed_by_a_GM_and_a_player_alike()
+    public async Task A_positive_cap_does_not_bind_a_GM_grant()
     {
         await using var host = await GmTestHost.StartAsync();
         await GmPlayerDirectoryHttpTests.SeedAsync(host);
@@ -86,16 +76,17 @@ public sealed class GmMailGrantLimitHttpTests
         Assert.Equal(HttpStatusCode.OK, (await SaveAsync(host, csrf, revision: 0,
             rules: [new { itemId = 3, allowed = true, maxPerMail = 10 }])).StatusCode);
 
-        using var refused = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 11 }]));
-        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Equal("物品 3 单次最多发放 10 个。", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
-        using var sent = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 10 }]));
+        using var sent = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 11 }]));
         Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
-        // A player's own mail is bound by the same number: PlayerPortalMailHttpTests covers that side of the rule.
+        // The carry limit, not the cap, is what refuses a GM.
+        using var refused = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 1001 }]));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("物品 3 单次最多发放 1000 个。", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        // A player's own mail is bound by the number: PlayerPortalMailHttpTests covers that side of the rule.
     }
 
     [Fact]
-    public async Task A_mail_sender_without_the_portal_permission_still_obeys_the_rules_a_full_administrator_saved()
+    public async Task A_mail_sender_without_the_portal_permission_sends_at_the_carry_limit()
     {
         await using var host = await GmTestHost.StartAsync(permissions: "SendMail");
         await GmPlayerDirectoryHttpTests.SeedAsync(host);
@@ -103,7 +94,7 @@ public sealed class GmMailGrantLimitHttpTests
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync(SettingsPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(host, csrf, revision: 0,
             rules: [new { itemId = 3, allowed = true, maxPerMail = 10 }])).StatusCode);
-        // Nothing was saved, so the item keeps its own carry limit.
+        // Nothing was saved; a GM's grant stops at the carry limit either way.
         using var sent = await host.PostAsync("/api/gm/v1/mail/send", csrf, Mail(items: [new { itemId = 3, count = 1000 }]));
         Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
     }

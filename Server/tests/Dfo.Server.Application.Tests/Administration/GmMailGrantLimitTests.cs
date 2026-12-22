@@ -45,59 +45,35 @@ public sealed class GmMailGrantLimitTests
     }
 
     [Fact]
-    public async Task A_cap_below_the_carry_limit_tightens_that_item_and_no_other()
+    public async Task A_cap_below_the_carry_limit_tightens_a_players_claim_only()
     {
         var rules = Rules(); var itemRules = RulesFor((3, 10));
-        Assert.Equal(10, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3, 10)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default)).Snapshot.Count);
+        Assert.Equal(10, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3, 10)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default)).Snapshot.Count);
         var refusal = await Assert.ThrowsAsync<GmMailException>(async () => await
-            rules.PrepareItemsAsync(Input(new GmMailItem(3, 11)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default));
+            rules.PrepareItemsAsync(Input(new GmMailItem(3, 11)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default));
         // The portal answers an over-cap mail as a limit rather than as an invalid request.
         Assert.Equal(GmMailRefusal.LimitExceeded, refusal.Reason);
         Assert.Equal("物品 3 单次最多发放 10 个。", refusal.Message);
+        // The same rule is no word at all to a GM: the item's own carry limit is what answers.
+        Assert.Equal(11, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3, 11)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default)).Snapshot.Count);
         // An item the operator did not configure is untouched by a neighbour's cap.
-        Assert.Equal(1000, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3033, 1000)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default)).Snapshot.Count);
+        Assert.Equal(1000, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3033, 1000)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default)).Snapshot.Count);
     }
 
     [Fact]
     public async Task A_cap_above_the_carry_limit_still_stops_at_one_pile()
     {
         var rules = Rules(); var itemRules = RulesFor((3037, 5000), (3, 5000));
-        Assert.Equal(5000, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3037, 5000)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default)).Snapshot.Count);
+        Assert.Equal(5000, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3037, 5000)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default)).Snapshot.Count);
         var pile = await Assert.ThrowsAsync<GmMailException>(async () => await
-            rules.PrepareItemsAsync(Input(new GmMailItem(3, 5000)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default));
+            rules.PrepareItemsAsync(Input(new GmMailItem(3, 5000)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default));
         Assert.Equal("物品 3 单次最多发放 1000 个。", pile.Message);
         var above = await Assert.ThrowsAsync<GmMailException>(async () => await
-            rules.PrepareItemsAsync(Input(new GmMailItem(3037, 5001)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default));
+            rules.PrepareItemsAsync(Input(new GmMailItem(3037, 5001)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default));
         Assert.Equal("物品 3037 单次最多发放 5000 个。", above.Message);
     }
 
-    [Fact]
-    public async Task A_cap_of_zero_refuses_a_players_claim_and_is_no_cap_for_a_GM()
-    {
-        var rules = Rules(); var itemRules = RulesFor((3, 0));
-        foreach (var count in new[] { 1, 1000 })
-        {
-            var refusal = await Assert.ThrowsAsync<GmMailException>(async () => await
-                rules.PrepareItemsAsync(Input(new GmMailItem(3, count)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default));
-            Assert.Equal(GmMailRefusal.Invalid, refusal.Reason);
-            Assert.Equal("物品 3 已禁止自助领取。", refusal.Message);
-        }
-        // A forbidden item is refused on its own, so a mail that also carries an allowed item names the forbidden one.
-        var mixed = await Assert.ThrowsAsync<GmMailException>(async () => await
-            rules.PrepareItemsAsync(Input(new GmMailItem(3033, 1), new GmMailItem(3, 1)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.PlayerClaim, default));
-        Assert.Equal("物品 3 已禁止自助领取。", mixed.Message);
-        // The same rule is no cap at all for a GM: the item's own carry limit is what answers, and it is not zero.
-        Assert.Equal(1000, Assert.Single(await rules.PrepareItemsAsync(Input(new GmMailItem(3, 1000)), DateTimeOffset.UtcNow,
-            itemRules, MailGrantKind.OfficialGrant, default)).Snapshot.Count);
-        var above = await Assert.ThrowsAsync<GmMailException>(async () => await
-            rules.PrepareItemsAsync(Input(new GmMailItem(3, 1001)), DateTimeOffset.UtcNow, itemRules, MailGrantKind.OfficialGrant, default));
-        Assert.Equal(GmMailRefusal.LimitExceeded, above.Reason);
-        Assert.Equal("物品 3 单次最多发放 1000 个。", above.Message);
-        // The portal reads the same number back, and the rule service is the only place that knows what it means.
-        Assert.Equal(0, new PlayerPortalItemPolicy(false, true, true, true, true, false, itemRules).MaxPerMailFor(3));
-    }
-
-    [Fact]
+        [Fact]
     public async Task Equipment_keeps_one_attachment_a_piece_whatever_cap_its_rule_carries()
     {
         var rules = Rules(); var itemRules = RulesFor((27312, 50));

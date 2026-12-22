@@ -37,7 +37,7 @@ internal sealed class PlayerPortalAccountDomainService(IPlayerPortalAccessDomain
         var policy = settings.ItemPolicy;
         var categories = new PlayerPortalItemCategories(policy.Equipment, policy.Material, policy.Consumable, policy.Quest,
             policy.Other, policy.Mall);
-        var itemLimits = policy.Overrides.Where(rule => rule.MaxPerMail is not null)
+        var itemLimits = policy.Overrides.Where(rule => rule.MaxPerMail is > 0)
             .Select(rule => new PlayerPortalItemLimit(rule.ItemId, rule.MaxPerMail!.Value)).ToArray();
         return new(identity.AccountId, identity.LoginName, new(account.Balances.Cera, account.Balances.TokenCera), characters,
             new(settings.CeraEnabled, settings.GoldEnabled, settings.MailEnabled, settings.Limits, categories, itemLimits, today));

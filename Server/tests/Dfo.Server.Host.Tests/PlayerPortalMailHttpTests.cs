@@ -207,12 +207,12 @@ public sealed class PlayerPortalMailHttpTests
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         Assert.Equal(["5"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments WHERE item_template_id=3;"));
 
-        // A cap of zero closes the item to self-service, it is not a very small limit: even a single copy is refused.
-        // A GM's official mail is not touched by it, which GmMailGrantLimitHttpTests covers on the other side.
-        await host.ExecuteAsync("""UPDATE player_portal_settings SET item_overrides='[{"itemId":3,"allowed":true,"maxPerMail":0}]',revision=revision+1;""");
+        // Closing an item to self-service is the Allowed switch's job: even a single copy is refused, by the catalogue
+        // check that follows the cap. A GM's official mail is not touched by it, which GmMailGrantLimitHttpTests covers.
+        await host.ExecuteAsync("""UPDATE player_portal_settings SET item_overrides='[{"itemId":3,"allowed":false,"maxPerMail":null}]',revision=revision+1;""");
         var forbidden = await AssertRefusedAsync(await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 1 }]),
             HttpStatusCode.BadRequest, "invalid");
-        Assert.Equal("物品 3 已禁止自助领取。", forbidden.GetProperty("message").GetString());
+        Assert.Contains("不允许发放该物品", forbidden.GetProperty("message").GetString());
         Assert.Equal(["5"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments WHERE item_template_id=3;"));
     }
 

@@ -53,7 +53,7 @@ it('附件面板提示已禁止玩家自助领取的物品，不阻止这封邮�
   const settings = { enabled: true, goldEnabled: true, ceraEnabled: true, mailEnabled: true, revision: 1,
     limits: { ceraPerGrant: 0, ceraPerDay: 0, tokenCeraPerGrant: 0, tokenCeraPerDay: 0, mailGoldPerMail: 0, mailsPerDay: 0 },
     itemPolicy: { equipment: true, material: true, consumable: true, quest: true, other: true, mall: false,
-      overrides: [{ itemId: 3037, allowed: true, maxPerMail: 0 }] } };
+      overrides: [{ itemId: 3037, allowed: false, maxPerMail: null }] } };
   mocked.mockImplementation(async (path, payload, method) => path === 'player-portal/settings' ? settings
     : path === 'auth/session' ? { ...identity, permissions: ['QueryPlayers', 'SendMail', 'GrantCera', 'ViewAudit'] }
     : original(path, payload, method));

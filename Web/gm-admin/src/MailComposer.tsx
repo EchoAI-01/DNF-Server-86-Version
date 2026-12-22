@@ -68,7 +68,7 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
     if (!nav.can('All')) return;
     void quietApi<PlayerPortalSettings>('player-portal/settings').then(settings => {
       if (active && settings) setClaimClosed(Object.fromEntries(settings.itemPolicy.overrides
-        .filter(rule => rule.maxPerMail === 0).map(rule => [rule.itemId, true as const])));
+        .filter(rule => !rule.allowed).map(rule => [rule.itemId, true as const])));
     });
     return () => { active = false; };
   }, [nav.can('All')]);

@@ -104,18 +104,17 @@ describe('管理员「玩家后台」页', () => {
     await open();
     expect(await screen.findByText('生效 1,000')).toBeTruthy();
   });
-  it('禁止自助领取把上限记为 0，只关闭玩家一侧', async () => {
-    settings.itemPolicy.overrides = [{ itemId: 3, allowed: true, maxPerMail: 25 }];
+  it('禁止的物品不再显示上限输入框，重新允许后上限恢复', async () => {
+    settings.itemPolicy.overrides = [{ itemId: 3, allowed: false, maxPerMail: 25 }];
     await open();
-    fireEvent.click(screen.getByRole('switch', { name: '禁止自助领取 3' }));
+    // The cap speaks only to a player's claim, so a forbidden item has nothing left to cap and the box is not shown.
+    expect(screen.getByText('已禁止自助领取')).toBeTruthy();
+    expect(screen.queryByLabelText('单次上限 3')).toBeNull();
+    // Allowing it again from the rule row keeps the cap the operator had saved.
+    fireEvent.click(screen.getByRole('button', { name: '重新允许物品 3' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
-    expect(posts()[0]).toMatchObject({ itemPolicy: { overrides: [{ itemId: 3, allowed: true, maxPerMail: 0 }] }, revision: 3 });
-    // 禁止时上限不能再填数值；重新打开后回到跟随携带上限，允许状态不变。
-    expect((screen.getByLabelText('单次上限 3') as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByRole('switch', { name: '禁止自助领取 3' }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(screen.getByRole('switch', { name: '禁止自助领取 3' }));
-    await waitFor(() => expect(posts()).toHaveLength(2));
-    expect(posts()[1]).toMatchObject({ itemPolicy: { overrides: [{ itemId: 3, allowed: true, maxPerMail: null }] }, revision: 4 });
+    expect(posts()[0]).toMatchObject({ itemPolicy: { overrides: [{ itemId: 3, allowed: true, maxPerMail: 25 }] }, revision: 3 });
+    expect((screen.getByLabelText('单次上限 3') as HTMLInputElement).value).toBe('25');
   });
   it('商城道具 / 时装礼包是玩家自助领取的独立开关', async () => {
     await open();

@@ -109,16 +109,14 @@ internal sealed partial class GmMailRuleService(IPackageOpeningRuleService openi
     /// What one mail may carry of one item, or null when nothing bounds it. One attachment of a pile is one pile, so the
     /// item's own carry limit (its archive stack limit) is the ceiling; equipment instead takes one attachment a piece
     /// and is bounded by the ten attachment slots, so no pile limit applies to it. An item with no ceiling of its own —
-    /// account-shared material, equipment — is unbounded. A per-item rule may tighten the ceiling, and a rule capped at
-    /// zero forbids the item to a player outright while a grant simply falls back to the carry limit.
+    /// account-shared material, equipment — is unbounded. The per-item rules are the operator's word on what a player
+    /// may claim for themselves, so only a player's claim reads them: a cap left empty hands the decision to the carry
+    /// limit, and a positive cap tightens it. A GM grant is bounded by the carry limit alone; whether an item is closed
+    /// to self-service, and how tightly, is never the GM's concern.
     /// </summary>
     private static int? SingleGrantLimit(int itemId, ItemPlacement placement, IReadOnlyList<PlayerPortalItemRule> itemRules, MailGrantKind kind)
     {
-        var configured = PlayerPortalItemPolicy.RuleFor(itemRules, itemId)?.MaxPerMail;
-        // A player's claim is refused before any count is judged: the operator closed the item to self-service, and no
-        // count of it may be claimed, not even one. The same rule is no cap at all for a grant, which is why a GM is
-        // never stopped by an operator's switch.
-        if (configured == 0 && kind == MailGrantKind.PlayerClaim) throw Invalid($"物品 {itemId} 已禁止自助领取。");
+        var configured = kind == MailGrantKind.PlayerClaim ? PlayerPortalItemPolicy.RuleFor(itemRules, itemId)?.MaxPerMail : null;
         var cap = configured is > 0 ? configured : null;
         var equipment = placement.WorldClass == ItemWorldClass.Equipment;
         var carry = !equipment && placement.StackLimit > 0 ? placement.StackLimit : (int?)null;
