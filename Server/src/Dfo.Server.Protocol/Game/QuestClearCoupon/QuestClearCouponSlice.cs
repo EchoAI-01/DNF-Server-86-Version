@@ -124,15 +124,13 @@ internal static class QuestClearCouponProjection
         var flags = new byte[30_000];
         foreach (var quest in cleared)
             if ((uint)quest.QuestId < flags.Length) flags[quest.QuestId] = quest.Mark;
-        // Send carried quests (0x023F) before cleared flags (0x0164) so A21's 0x0164 handler
-        // rebuilds manager+0xB0 and re-evaluates clear-quest objectives against the final active set.
-        return
-        [
+        var frames = new List<IGameServerMessage>(2);
+        QuestSynchronizationFrames.Append(frames,
             new AcceptedQuestProgressMessage([.. carried.OrderBy(quest => quest.Slot)
                 .Select(quest => new AcceptedQuestProgressState(
                     checked((ushort)quest.QuestId), unchecked((uint)quest.TriggerValue)))]),
-            new QuestVisibilityMessage(flags),
-        ];
+            new QuestVisibilityMessage(flags));
+        return frames;
     }
 }
 

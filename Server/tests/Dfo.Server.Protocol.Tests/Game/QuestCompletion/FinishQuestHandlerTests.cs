@@ -128,6 +128,34 @@ public sealed class FinishQuestHandlerTests
             sent.Select(frame => frame.GetType()));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Completion_keeps_progress_and_daily_challenge_conditions_independent(
+        bool hasProgress, bool dailyChallenge)
+    {
+        var ledger = new SkillPointLedger(present: false);
+        var progress = hasProgress ? new QuestProgressSnapshot([new CarriedQuest(0, 2001, 7)]) : null;
+        var sent = await Finish(ledger, new FixedCompletion(ledger,
+            progress: progress, dailyChallenge: dailyChallenge));
+
+        var expected = new List<Type> { typeof(FinishQuestAcknowledgement), typeof(AvailableQuestListMessage) };
+        if (hasProgress) expected.Add(typeof(AcceptedQuestProgressMessage));
+        if (dailyChallenge)
+        {
+            expected.Add(typeof(QuestVisibilityMessage));
+            expected.Add(typeof(DailyChallengeStateMessage));
+        }
+        Assert.Equal(expected, sent.Select(frame => frame.GetType()));
+        if (hasProgress)
+        {
+            var accepted = Assert.IsType<AcceptedQuestProgressMessage>(sent[2]);
+            Assert.Equal(new AcceptedQuestProgressState(2001, 7), Assert.Single(accepted.Quests));
+        }
+    }
+
     [Fact]
     public async Task TheWireSelectionAndCompletionCountEnterTheCommand()
     {
@@ -434,7 +462,9 @@ public sealed class FinishQuestHandlerTests
     /// walked in with, which is the same wrong answer the session holds and just as invisible on
     /// the frame.
     /// </remarks>
-    private sealed class FixedCompletion(SkillPointLedger ledger, byte? growType = null, byte? awakening = null) : ICommandBus
+    private sealed class FixedCompletion(
+        SkillPointLedger ledger, byte? growType = null, byte? awakening = null,
+        QuestProgressSnapshot? progress = null, bool dailyChallenge = false) : ICommandBus
     {
         public ValueTask<TInternal> SendInternalAsync<TInternal>(ICommand<TInternal> command, InternalCommandOrigin origin, CancellationToken ct = default) where TInternal : notnull =>
             ValueTask.FromException<TInternal>(new NotSupportedException("This protocol-only test double does not accept internal commands."));
@@ -457,7 +487,8 @@ public sealed class FinishQuestHandlerTests
                 Experience: FinishedTotal - StartingExperience,
                 Items: [],
                 NewLevel: FinishedLevel,
-                NewExperience: FinishedTotal, GrowType: growType) { Awakening = awakening };
+                NewExperience: FinishedTotal, GrowType: growType)
+                { Awakening = awakening, QuestProgress = progress, DailyChallenge = dailyChallenge };
             return ValueTask.FromResult((TResult)(object)outcome);
         }
     }

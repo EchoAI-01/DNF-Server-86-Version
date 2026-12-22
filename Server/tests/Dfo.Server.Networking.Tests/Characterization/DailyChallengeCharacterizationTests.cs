@@ -82,7 +82,15 @@ public sealed class DailyChallengeCharacterizationTests
         Assert.Equal(0u, await ReportAsync(combo));
         Assert.Equal(1u, await ReportAsync(hits));
         Assert.Equal(0u, await ReportAsync(combo));
+        await player.FenceAsync(ct);
+        var beforeClaim = player.Frames.Count();
         Assert.Equal(1, await ClaimComboAsync());
+        await player.FenceAsync(ct);
+        var claim = player.Frames.Skip(beforeClaim).ToArray();
+        var visibility = Assert.Single(claim, frame => frame.Is(0, 0x0164));
+        Assert.Equal(30_004, visibility.Body.Length);
+        Assert.Equal(1, visibility.Body[4 + 14709]);
+        Assert.True(claim[Array.IndexOf(claim, visibility) + 1].Is(0, 0x0286));
         Assert.Equal(0, await ClaimComboAsync());
         Assert.Equal(1, await ReadAsync(server, """
             SELECT COALESCE(SUM(count),0) FROM item_slots

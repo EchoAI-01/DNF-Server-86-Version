@@ -137,9 +137,10 @@ internal sealed class ReplayStateProjectionDelivery(SelectedSessionSafety safety
         if (needs.HasFlag(ReplayProjectionNeeds.Quests))
         {
             var quests = state.Quests ?? throw Missing("Quests");
-            messages.Add(new AcceptedQuestProgressMessage(quests.Carried.Select(x =>
-                new AcceptedQuestProgressState(checked((ushort)x.QuestId), unchecked((uint)x.TriggerValue))).ToImmutableArray()));
-            messages.Add(new QuestVisibilityMessage(quests.Visibility.ToArray()));
+            QuestSynchronizationFrames.Append(messages,
+                new AcceptedQuestProgressMessage(quests.Carried.Select(x =>
+                    new AcceptedQuestProgressState(checked((ushort)x.QuestId), unchecked((uint)x.TriggerValue))).ToImmutableArray()),
+                new QuestVisibilityMessage(quests.Visibility.ToArray()));
             messages.Add(new AvailableQuestListMessage((state.Progress ?? throw Missing("Progress")).Level, new(quests.Offers)));
         }
         if (needs.HasFlag(ReplayProjectionNeeds.Experience))
