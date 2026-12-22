@@ -25,13 +25,14 @@ internal sealed class CeraShopRuleService(ICeraShopDefinitionSource content,
         new($"是[{Encoding.UTF8.GetString(senderName)}]送来的礼物", TimeSpan.FromDays(30), 10);
 
     public async ValueTask<CeraShopQuoteResult> QuoteAsync(CeraShopPurchaseInput input, int characterLevel,
-        DateTimeOffset now, CancellationToken cancellationToken, int characterJob = 0)
+        DateTimeOffset now, int seed, CancellationToken cancellationToken, int characterJob = 0)
     {
         var gift = input.Header1 == 1;
         if (input.InvalidReason is not null || input.Header0 != 0 || input.Header1 > 1 || input.CouponIndicator != 0
             || gift && input.GiftRecipientName is not { Length: > 0 }
             || input.Entries.IsDefaultOrEmpty || input.Entries.Length > byte.MaxValue)
             return new(CeraShopRejection.InvalidRequest, null, input.InvalidReason ?? "Unsupported purchase header or cart size.");
+        var random = new Random(seed);
         var products = ImmutableArray.CreateBuilder<int>();
         var coupons = ImmutableArray.CreateBuilder<int>();
         var charges = ImmutableArray.CreateBuilder<CeraShopCharge>();
@@ -165,7 +166,7 @@ internal sealed class CeraShopRuleService(ICeraShopDefinitionSource content,
                 if (root.Kind != CeraShopItemKind.Package && (!entry.AvatarChoices.IsEmpty || !entry.Selections.IsEmpty))
                     throw Refuse(CeraShopRejection.InvalidChoice, "Options lists require a package declaration.");
                 await ExpandAsync(root, product.Count, Expiration(price.Period, now), entry.Attribute,
-                    root.Kind == CeraShopItemKind.Package, gift, characterJob, choices, [], grants, subscriptions, reviveCoins, characterLevel, now, cancellationToken)
+                    root.Kind == CeraShopItemKind.Package, gift, characterJob, choices, [], grants, subscriptions, reviveCoins, characterLevel, now, random, cancellationToken)
                     .ConfigureAwait(false);
                 choices.RequireAllUsed();
                 products.Add(product.ProductId);
@@ -348,7 +349,7 @@ internal sealed class CeraShopRuleService(ICeraShopDefinitionSource content,
     private async ValueTask ExpandAsync(CeraShopItemDefinition item, int count, int expiration, byte directAbility,
         bool packageChoice, bool gift, int characterJob, Choices choices, HashSet<int> ancestors, ImmutableArray<CeraShopGrant>.Builder grants,
         ImmutableArray<CeraShopSubscriptionGrant>.Builder subscriptions, List<int> reviveCoins,
-        int level, DateTimeOffset now, CancellationToken cancellationToken)
+        int level, DateTimeOffset now, Random random, CancellationToken cancellationToken)
     {
         if (gift && (item.GiftDisallowed || item.ExpandsAsBooster))
             throw Refuse(CeraShopRejection.UnsupportedProduct, $"Item {item.ItemId} cannot be sent as a gift.");
@@ -371,7 +372,7 @@ internal sealed class CeraShopRuleService(ICeraShopDefinitionSource content,
             throw Refuse(CeraShopRejection.UnsupportedProduct, "Cyclic or excessively nested package.");
         if (item.ExpandsAsBooster)
         {
-            await ExpandCeraBoosterAsync(item, count, expiration, characterJob, grants, subscriptions, reviveCoins, now, cancellationToken)
+            await ExpandCeraBoosterAsync(item, count, expiration, characterJob, grants, subscriptions, reviveCoins, now, random.Next(), cancellationToken)
                 .ConfigureAwait(false);
             ancestors.Remove(item.ItemId);
             return;
@@ -390,7 +391,7 @@ internal sealed class CeraShopRuleService(ICeraShopDefinitionSource content,
                 var ownExpiry = Expiration(component.UsablePeriod, now);
                 var expiry = expiration == 0 ? ownExpiry : ownExpiry == 0 ? expiration : Math.Min(expiration, ownExpiry);
                 await ExpandAsync(child, checked(count * component.Count), expiry, 0, true, gift, characterJob, choices,
-                    ancestors, grants, subscriptions, reviveCoins, level, now, cancellationToken).ConfigureAwait(false);
+                    ancestors, grants, subscriptions, reviveCoins, level, now, random, cancellationToken).ConfigureAwait(false);
             }
         }
         else
@@ -450,13 +451,13 @@ internal sealed class CeraShopRuleService(ICeraShopDefinitionSource content,
     private async ValueTask ExpandCeraBoosterAsync(CeraShopItemDefinition item, int count, int expiration,
         int characterJob, ImmutableArray<CeraShopGrant>.Builder grants,
         ImmutableArray<CeraShopSubscriptionGrant>.Builder subscriptions, List<int> reviveCoins,
-        DateTimeOffset now, CancellationToken cancellationToken)
+        DateTimeOffset now, int seed, CancellationToken cancellationToken)
     {
         ImmutableArray<OpeningPreparedGrant> prepared;
         try
         {
             var drawn = await openingRules.ExpandAsync([new OpeningReward(item.ItemId, count, 0)],
-                characterJob, Random.Shared.Next(), cancellationToken).ConfigureAwait(false);
+                characterJob, seed, cancellationToken).ConfigureAwait(false);
             prepared = await openingRules.PrepareAsync(drawn, now, cancellationToken).ConfigureAwait(false);
         }
         catch (OpeningRejectedException ex)

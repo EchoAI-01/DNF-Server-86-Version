@@ -19,7 +19,7 @@ internal sealed class MercenaryExpeditionRuleService(IMercenaryExpeditionContent
             duration.Hours, duration.Multiplier);
     }
 
-    public (int Gold, int? ItemId) CalculateReward(MercenaryAssignment assignment, long now)
+    public (int Gold, int? ItemId) CalculateReward(MercenaryAssignment assignment, long now, int seed)
     {
         var completed = (int)(Math.Clamp(now - assignment.StartedAt, 0,
             assignment.EndsAt - assignment.StartedAt) / assignment.BaseSeconds);
@@ -29,20 +29,22 @@ internal sealed class MercenaryExpeditionRuleService(IMercenaryExpeditionContent
         var rules = source.Read();
         var level = rules.LevelRewards.Last(reward => reward.MinimumLevel <= assignment.Level);
         var gold = checked((int)Math.Floor(level.GoldPerHour * assignment.Multiplier * completed + 0.01));
+        var random = new Random(seed);
         var item = assignment.Area < rules.Areas.Count
-            && Random.Shared.Next(10_000) < level.ItemChancePerHour * assignment.Multiplier * completed
-            ? Pick(Pick(rules.Areas[assignment.Area].Rewards, group => group.Weight)?.Items ?? [], value => value.Weight)
+            && random.Next(10_000) < level.ItemChancePerHour * assignment.Multiplier * completed
+            ? Pick(Pick(rules.Areas[assignment.Area].Rewards, group => group.Weight, random)?.Items ?? [],
+                value => value.Weight, random)
             : null;
         return (gold, item?.ItemId);
     }
 
-    private static T? Pick<T>(IReadOnlyList<T> values, Func<T, int> weight) where T : class
+    private static T? Pick<T>(IReadOnlyList<T> values, Func<T, int> weight, Random random) where T : class
     {
         var total = values.Sum(value => (long)Math.Max(0, weight(value)));
         if (total == 0)
             return null;
 
-        var roll = Random.Shared.NextInt64(total);
+        var roll = random.NextInt64(total);
         foreach (var value in values)
         {
             roll -= Math.Max(0, weight(value));

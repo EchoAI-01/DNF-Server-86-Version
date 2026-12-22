@@ -23,6 +23,50 @@ public sealed class CraneMinigameTests
     private const int Coin = 2000;
     private const int Prize = 1000;
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Paid_round_continues_the_weighted_board_stream_and_replays_hit_boundaries()
+    {
+        const int seed = 47;
+        var draws = new Random(seed);
+        var prizes = Enumerable.Range(1, 8).Select(index => new CranePrize((ushort)index, Prize, 1, index == 1 ? 10 : 1, 0)).ToArray();
+        var remaining = prizes.Take(7).ToList();
+        var expected = new List<ushort>();
+        for (var i = 0; i < CraneMinigameRuleService.BoardSize; i++)
+        {
+            var ticket = draws.NextDouble() * remaining.Sum(prize => prize.ViewWeight);
+            var index = ticket < remaining[0].ViewWeight ? 0
+                : 1 + (int)(ticket - remaining[0].ViewWeight);
+            expected.Add(remaining[index].Index);
+            remaining.RemoveAt(index);
+        }
+
+        var exact = expected[0] - 1;
+        var above = expected[1] - 1;
+        prizes[exact] = prizes[exact] with { PickPercent = draws.NextDouble() * 100 };
+        prizes[above] = prizes[above] with { PickPercent = Math.BitIncrement(draws.NextDouble() * 100) };
+        var definition = new CraneDefinition(Coin, 1, [new(5000, 1)], prizes);
+        var source = TestRequired.Absent<ICraneMinigameDefinitionSource>((method, _) =>
+            method.Name == nameof(ICraneMinigameDefinitionSource.Read) ? definition : null);
+        var placements = TestRequired.Absent<IItemPlacementRuleService>((method, _) =>
+            method.Name == nameof(IItemPlacementRuleService.PlacementForAsync)
+                ? ValueTask.FromResult<ItemPlacement?>(new(2, 100, new(BusinessInventorySpace.Material, 0, 1))
+                    { WorldClass = ItemWorldClass.Interchangeable })
+                : null);
+        var rules = new CraneMinigameRuleService(new(true, 0), source, placements);
+        var retired = new Dictionary<ushort, DateTimeOffset> { [8] = DateTimeOffset.UnixEpoch };
+        var board = Assert.IsType<CraneMinigameRuleService.PreparedBoard>(await rules.CreateBoardAsync(retired, seed, default));
+        var replay = Assert.IsType<CraneMinigameRuleService.PreparedBoard>(await rules.CreateBoardAsync(retired, seed, default));
+        Assert.Equal(expected, board.Board.Select(prize => prize.Index));
+        Assert.Equal(board.Board, replay.Board);
+        Assert.Equal(expected[1], Assert.Single(board.DrawWinningIndices()));
+        Assert.Equal(expected[1], Assert.Single(replay.DrawWinningIndices()));
+
+        retired.Add(7, DateTimeOffset.UnixEpoch);
+        retired.Add(6, DateTimeOffset.UnixEpoch);
+        Assert.Null(await rules.CreateBoardAsync(retired, seed, default));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -419,7 +419,7 @@ public sealed class CeraShopPurchaseGroupTests
             TestRequired.Absent<IPackageOpeningRuleService>());
 
         var refused = await withoutFeature.QuoteAsync(
-            CeraShopTestContent.Input(CeraShopTestContent.Entry(GratitudeProduct)), 85, CeraShopTestContent.Now, default);
+            CeraShopTestContent.Input(CeraShopTestContent.Entry(GratitudeProduct)), 85, CeraShopTestContent.Now, 1, default);
         Assert.Equal(CeraShopRejection.UnsupportedProduct, refused.Rejection);
 
         var services = new ServiceCollection();

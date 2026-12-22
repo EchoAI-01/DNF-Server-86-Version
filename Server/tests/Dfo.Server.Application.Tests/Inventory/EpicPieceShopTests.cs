@@ -3,6 +3,7 @@ using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.World;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Application.Tests.Support;
 using Dfo.Server.Application.Transactions;
 using Dfo.Server.Application.World;
@@ -23,6 +24,39 @@ public sealed class EpicPieceShopTests
     private const int Target = 10300000;
     private const int Map = 60064;
     private static readonly MazeCell Room = new(0, 0);
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Appearance_and_both_material_shuffles_replay_with_explicit_seeds()
+    {
+        const int seed = 47;
+        var roll = new Random(seed).Next(10_000);
+        EpicPieceShopRuleService Rules(decimal percent)
+        {
+            var content = new ShopContent();
+            return new(content, new EpicBookRuleService(content), content, new(percent),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<EpicPieceShopRuleService>.Instance);
+        }
+
+        Assert.False(Rules(roll / 100m).RollAppearance(seed));
+        Assert.True(Rules((roll + 1) / 100m).RollAppearance(seed));
+        var rules = Rules(100);
+        var terms = Assert.IsType<EpicPieceShopTerms>(rules.Terms);
+        var same = Enumerable.Range(Target + 1, 4).ToArray();
+        var other = Enumerable.Range(Target + 5, 3).ToArray();
+        var random = new Random(seed);
+        random.Shuffle(same);
+        random.Shuffle(other);
+        var expected = same.Take(3).Concat(other.Take(2)).ToArray();
+
+        var offer = await rules.DrawAsync(terms, Target, [], seed, default);
+        Assert.Equal(expected, offer.ToArray());
+        Assert.Equal(expected, (await Rules(100).DrawAsync(terms, Target, [], seed, default)).ToArray());
+        expected[0] = same[3];
+        Assert.Equal(expected, (await rules.DrawAsync(terms, Target, offer, seed, default)).ToArray());
+        Assert.Empty(await rules.DrawAsync(terms, 0, [], seed, default));
+        Assert.Empty(await rules.DrawAsync(terms with { SameTypeKinds = 5 }, Target, [], seed, default));
+    }
 
     [Fact]
     public async Task The_real_commands_refresh_once_and_only_spend_the_committed_offer_once()
@@ -161,7 +195,7 @@ public sealed class EpicPieceShopTests
         Assert.Equal(new EpicPieceShopTerms(5, 10, 3, 2, 5, 100_000), terms);
         foreach (var target in new[] { Target, 10300514 })
         {
-            var materials = await rules.DrawAsync(terms, target, [], default);
+            var materials = await rules.DrawAsync(terms, target, [], 47, default);
             Assert.Equal(5, materials.Distinct().Count());
             Assert.DoesNotContain(target, materials);
         }

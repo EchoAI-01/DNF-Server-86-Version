@@ -98,7 +98,7 @@ public sealed class CeraShopRejectedCategoryTests
         var ticket = await CartEntryAsync(shop, 103660);
         var rules = shop.Host.Services.GetRequiredService<ICeraShopRuleService>();
         Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(
-            new(0, 1, 0, [ticket]) { GiftRecipientName = "gift3"u8.ToArray() }, 85, shop.Host.Clock.GetUtcNow(), default)).Rejection);
+            new(0, 1, 0, [ticket]) { GiftRecipientName = "gift3"u8.ToArray() }, 85, shop.Host.Clock.GetUtcNow(), 1, default)).Rejection);
         shop.Host.Sql("CREATE TRIGGER fail_slots BEFORE UPDATE OF extra_character_slots ON accounts BEGIN SELECT RAISE(ABORT,'forced'); END;");
         await Assert.ThrowsAsync<SqliteException>(() => shop.Buy(ticket));
         Assert.Equal(Funds, shop.Cera);
@@ -170,9 +170,9 @@ public sealed class CeraShopRejectedCategoryTests
         var entry = await CartEntryAsync(shop, 4551);
         var rules = shop.Host.Services.GetRequiredService<ICeraShopRuleService>();
         var now = shop.Host.Clock.GetUtcNow();
-        Assert.Equal(CeraShopRejection.None, (await rules.QuoteAsync(new(0, 0, 0, [entry]), 85, now, default)).Rejection);
+        Assert.Equal(CeraShopRejection.None, (await rules.QuoteAsync(new(0, 0, 0, [entry]), 85, now, 1, default)).Rejection);
         Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(
-            new(0, 1, 0, [entry]) { GiftRecipientName = "gift3"u8.ToArray() }, 85, now, default)).Rejection);
+            new(0, 1, 0, [entry]) { GiftRecipientName = "gift3"u8.ToArray() }, 85, now, 1, default)).Rejection);
 
         SeedGiftRecipient(shop);
         await CeraPurchaseWire.SendAsync(shop.Host, GiftCart("gift3", entry));
@@ -299,11 +299,11 @@ public sealed class CeraShopRejectedCategoryTests
         var ticket = CeraShopTestContent.Entry(SkillTicket);
         var rules = shop.Host.Services.GetRequiredService<ICeraShopRuleService>();
         var now = shop.Host.Clock.GetUtcNow();
-        Assert.Equal(CeraShopRejection.None, (await rules.QuoteAsync(new(0, 0, 0, [ticket]), 85, now, default)).Rejection);
+        Assert.Equal(CeraShopRejection.None, (await rules.QuoteAsync(new(0, 0, 0, [ticket]), 85, now, 1, default)).Rejection);
 
         Assert.Equal(CeraShopRejection.PurchaseRestricted, (await shop.Buy(ticket, ticket)).Rejection);
         Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(
-            new(0, 1, 0, [ticket]) { GiftRecipientName = "gift3"u8.ToArray() }, 85, now, default)).Rejection);
+            new(0, 1, 0, [ticket]) { GiftRecipientName = "gift3"u8.ToArray() }, 85, now, 1, default)).Rejection);
         shop.Host.Sql("UPDATE accounts SET cera=5799");
         Assert.Equal(CeraShopRejection.InsufficientFunds, (await shop.Buy(ticket)).Rejection);
         Assert.Equal(5799, shop.Cera);
@@ -372,7 +372,7 @@ public sealed class CeraShopRejectedCategoryTests
             TestRequired.Absent<IPackageOpeningRuleService>());
         var input = new CeraShopPurchaseInput(0, gift ? (byte)1 : (byte)0, 0, [CeraShopTestContent.Entry(product)])
             { GiftRecipientName = gift ? "gift3"u8.ToArray() : null };
-        return rules.QuoteAsync(input, 85, CeraShopTestContent.Now, default);
+        return rules.QuoteAsync(input, 85, CeraShopTestContent.Now, 1, default);
     }
 
     private const int Funds = 200000;
@@ -484,7 +484,7 @@ public sealed class CeraShopRejectedCategoryTests
 
         // With only 3 free slots in the avatar tab (out of 210), planning must fail with NoRoom.
         var rules = shop.Host.Services.GetRequiredService<ICeraShopRuleService>();
-        var quote = await rules.QuoteAsync(CeraShopTestContent.Input(entry), 85, shop.Host.Clock.GetUtcNow(), default, 0);
+        var quote = await rules.QuoteAsync(CeraShopTestContent.Input(entry), 85, shop.Host.Clock.GetUtcNow(), 1, default, 0);
         Assert.True(quote.Quote is not null, $"{quote.Rejection}: {quote.Detail}");
         var held = CeraShopTestContent.EmptyStock();
         var avatarContainer = ContainerId.ForCharacter(shop.Host.Session.CharacterId, InventoryContainerType.Avatar);

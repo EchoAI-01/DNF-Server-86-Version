@@ -277,7 +277,7 @@ public sealed class CeraShopRestrictionTests
         // Gift disallowed.
         var rules = shop.Host.Services.GetRequiredService<ICeraShopRuleService>();
         Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(
-            new(0, 1, 0, [valid]) { GiftRecipientName = "gift3"u8.ToArray() }, 40, shop.Host.Clock.GetUtcNow(), default)).Rejection);
+            new(0, 1, 0, [valid]) { GiftRecipientName = "gift3"u8.ToArray() }, 40, shop.Host.Clock.GetUtcNow(), 1, default)).Rejection);
 
         // Insufficient funds (1679 < 1680).
         shop.Host.Sql("UPDATE accounts SET cera=1679 WHERE account_id=1;");

@@ -68,7 +68,7 @@ internal sealed class MercenaryExpeditionDomainService(ICharacterTable rosterTab
             || !await store.TryRemoveAsync(account, assignment, ct).ConfigureAwait(false))
             return null;
 
-        var (gold, item) = rules.CalculateReward(assignment, nowSeconds);
+        var (gold, item) = rules.CalculateReward(assignment, nowSeconds, Random.Shared.Next());
         if (gold == 0 && item is null)
             return new(2, 0, false);
 

@@ -52,7 +52,7 @@ internal sealed class CeraShopDomainService(ISelectedSessionDomainService sessio
         var wallet = await wallets.ReadAsync(session.AccountId, cancellationToken).ConfigureAwait(false);
         if (identity is null || progress is null || wallet is null)
             return CeraShopPurchaseResult.Refused(CeraShopRejection.NoSession);
-        var quoted = await rules.QuoteAsync(input, progress.Level, now, cancellationToken, identity.Job).ConfigureAwait(false);
+        var quoted = await rules.QuoteAsync(input, progress.Level, now, Random.Shared.Next(), cancellationToken, identity.Job).ConfigureAwait(false);
         if (quoted.Quote is not { } quote)
             return CeraShopPurchaseResult.Refused(quoted.Rejection, quoted.Detail);
         foreach (var requiredEventId in quote.RequiredClientEvents)

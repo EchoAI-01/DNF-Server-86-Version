@@ -499,8 +499,8 @@ public sealed class ExplicitEffectExecutionTests
         public CeraShopGiftMailPolicy GiftMailPolicy(ReadOnlySpan<byte> senderName) => inner.GiftMailPolicy(senderName);
         public CeraShopRestrictionPlanningResult PlanRestrictions(CeraShopQuote quote, CeraShopRestrictionSnapshot state, DateTimeOffset now) => inner.PlanRestrictions(quote, state, now);
         public CeraShopRestrictionPlanningResult PlanPurchaseGroups(CeraShopQuote quote, IReadOnlyCollection<int> purchasedGroupIds) => inner.PlanPurchaseGroups(quote, purchasedGroupIds);
-        public async ValueTask<CeraShopQuoteResult> QuoteAsync(CeraShopPurchaseInput input, int level, DateTimeOffset now, CancellationToken ct, int characterJob = 0)
-        { var result = await inner.QuoteAsync(input, level, now, ct, characterJob); await gate.WaitAsync(); return result; }
+        public async ValueTask<CeraShopQuoteResult> QuoteAsync(CeraShopPurchaseInput input, int level, DateTimeOffset now, int seed, CancellationToken ct, int characterJob = 0)
+        { var result = await inner.QuoteAsync(input, level, now, seed, ct, characterJob); await gate.WaitAsync(); return result; }
         public CeraShopPlanningResult Plan(CeraShopQuote quote, IReadOnlyDictionary<BusinessInventorySpace, IReadOnlyList<ItemReference>> held, int gold, AccountCeraBalances balances, int identitySeed) =>
             inner.Plan(quote, held, gold, balances, identitySeed);
         public bool SellsPremium(int premiumType) => inner.SellsPremium(premiumType);

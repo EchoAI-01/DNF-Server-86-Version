@@ -36,14 +36,14 @@ internal sealed class EpicPieceShopRuleService : IContentWarmup
     public string Name => "epic-piece-shop";
     public EpicPieceShopTerms? Terms => content.Read();
 
-    public bool RollAppearance() => options.AppearanceBasisPoints > 0 && Terms is not null
-        && Random.Shared.Next(10_000) < options.AppearanceBasisPoints;
+    public bool RollAppearance(int seed) => options.AppearanceBasisPoints > 0 && Terms is not null
+        && new Random(seed).Next(10_000) < options.AppearanceBasisPoints;
 
     public async ValueTask<int> WarmAsync(CancellationToken cancellationToken) => Terms is null
         ? 0 : (await catalog.Value.WaitAsync(cancellationToken).ConfigureAwait(false)).Count;
 
     public async ValueTask<ImmutableArray<int>> DrawAsync(EpicPieceShopTerms terms, int targetPieceId,
-        ImmutableArray<int> previous, CancellationToken ct)
+        ImmutableArray<int> previous, int seed, CancellationToken ct)
     {
         var entries = await catalog.Value.WaitAsync(ct).ConfigureAwait(false);
         if (!entries.TryGetValue(targetPieceId, out var target)) return [];
@@ -53,8 +53,9 @@ internal sealed class EpicPieceShopRuleService : IContentWarmup
         var other = ClosestPool(candidates.Where(x => x.Group != target.Group), target.Level, terms.OtherTypeKinds);
         if (same.Length < terms.SameTypeKinds || other.Length < terms.OtherTypeKinds) return [];
 
-        Random.Shared.Shuffle(same.AsSpan());
-        Random.Shared.Shuffle(other.AsSpan());
+        var random = new Random(seed);
+        random.Shuffle(same.AsSpan());
+        random.Shuffle(other.AsSpan());
         var selected = same.Take(terms.SameTypeKinds).Concat(other.Take(terms.OtherTypeKinds)).ToArray();
         if (!previous.IsDefaultOrEmpty && selected.All(previous.Contains))
         {

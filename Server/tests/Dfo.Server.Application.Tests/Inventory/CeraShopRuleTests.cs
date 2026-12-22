@@ -10,6 +10,49 @@ namespace Dfo.Server.Application.Tests.Inventory;
 
 public sealed class CeraShopRuleTests
 {
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Cart_replays_separate_booster_draws_through_nested_packages()
+    {
+        const int parent = 2683477;
+        const int booster = 7100;
+        const int nested = 7101;
+        const int seed = 47;
+        var content = new CeraShopTestContent();
+        content.Add(170000, booster, CeraShopItemKind.Package, 1);
+        content.Items[booster] = content.Items[booster] with { ExpandsAsBooster = true };
+        content.Items[parent] = content.Items[parent] with
+        {
+            Components = [new(3, 1, 0), new(booster, 2, 0), new(booster, 1, 0)],
+        };
+        var opening = new OpeningContent();
+        opening.Definitions[booster] = OpeningContent.Package(booster, [new(nested, 1)]) with { ExpandsWhenGranted = true };
+        opening.Definitions[nested] = OpeningContent.Package(nested, []) with
+        {
+            ExpandsWhenGranted = true,
+            Pools = [new(3, [new(new(3, 1), 1), new(new(6000, 1), 1)])],
+        };
+        var openingRules = new PackageOpeningRuleService(opening, TestRequired.Absent<IItemPlacementRuleService>(),
+            TestRequired.NoExpiration, TestRequired.Absent<IServiceItemRewardRuleService>());
+        var input = CeraShopTestContent.Input(CeraShopTestContent.Entry(102805), CeraShopTestContent.Entry(170000));
+        var now = CeraShopTestContent.Now;
+        var draws = new Random(seed);
+        var expected = new List<int> { 3 };
+        foreach (var count in new[] { 2, 1, 1 })
+        {
+            var rewards = await openingRules.ExpandAsync([new(booster, count)], 0, draws.Next(), default);
+            expected.AddRange(rewards.Select(reward => reward.ItemId));
+        }
+
+        var quote = Assert.IsType<CeraShopQuote>((await content.Rules(openingRules).QuoteAsync(input, 85, now, seed, default)).Quote);
+        var replay = Assert.IsType<CeraShopQuote>((await content.Rules(openingRules).QuoteAsync(input, 85, now, seed, default)).Quote);
+        Assert.Equal(13, expected.Count);
+        Assert.Equal(expected, quote.Grants.Select(grant => grant.Item.ItemId));
+        Assert.Equal(expected, replay.Grants.Select(grant => grant.Item.ItemId));
+        Assert.Equal(CeraShopRejection.PurchaseLevel,
+            (await content.Rules().QuoteAsync(input, 49, now, seed, default)).Rejection);
+    }
+
     [Theory]
     [InlineData(false, false, 100, 60, 0, 0, false)]
     [InlineData(true, false, 100, 0, 40, 20, false)]
@@ -22,7 +65,7 @@ public sealed class CeraShopRuleTests
         content.Products[110000] = content.Products[110000] with
             { BuyOnlyCera = ceraOnly, BuyOnlyCeraPoint = pointsOnly, Price = new(0, 0, price, 0, []) };
         var rules = content.Rules();
-        var quote = await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry()), 85, CeraShopTestContent.Now, default);
+        var quote = await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry()), 85, CeraShopTestContent.Now, 1, default);
         var result = rules.Plan(quote.Quote!, CeraShopTestContent.EmptyStock(), 0, new(100, 40, 20), 1);
         if (refused) { Assert.Equal(CeraShopRejection.InsufficientFunds, result.Rejection); Assert.Null(result.Plan); }
         else Assert.Equal(new(cera, token, happy), result.Plan!.Balances);
@@ -33,7 +76,7 @@ public sealed class CeraShopRuleTests
     {
         var rules = new CeraShopTestContent().Rules();
         var quote = await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry(110001), CeraShopTestContent.Entry(110001)),
-            85, CeraShopTestContent.Now, default);
+            85, CeraShopTestContent.Now, 1, default);
         var stock = CeraShopTestContent.EmptyStock();
         stock[BusinessInventorySpace.QuickSlot] = [TestItemReferences.FromCore(0, StackableItemCore.Create(2, 6000, 9), ItemWorldClass.Interchangeable)];
         var plan = rules.Plan(quote.Quote!, stock, 0, new(100000, 0, 0), 1).Plan!;
@@ -47,7 +90,7 @@ public sealed class CeraShopRuleTests
     {
         var rules = new CeraShopTestContent().Rules();
         var quote = await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry(110000), CeraShopTestContent.Entry(110001)),
-            85, CeraShopTestContent.Now, default);
+            85, CeraShopTestContent.Now, 1, default);
         var stock = CeraShopTestContent.EmptyStock();
         stock[BusinessInventorySpace.QuickSlot] = Enumerable.Range(0, 6)
             .Select(slot => TestItemReferences.FromCore(slot, StackableItemCore.Create(2, 3, slot == 0 ? 9 : 10), ItemWorldClass.Interchangeable)).ToArray();
@@ -66,7 +109,7 @@ public sealed class CeraShopRuleTests
     public async Task Unsupported_later_product_never_produces_a_partial_quote(int product)
     {
         var result = await new CeraShopTestContent().Rules().QuoteAsync(CeraShopTestContent.Input(
-            CeraShopTestContent.Entry(), CeraShopTestContent.Entry(product)), 85, CeraShopTestContent.Now, default);
+            CeraShopTestContent.Entry(), CeraShopTestContent.Entry(product)), 85, CeraShopTestContent.Now, 1, default);
         Assert.Null(result.Quote);
         Assert.NotEqual(CeraShopRejection.None, result.Rejection);
     }
@@ -76,14 +119,14 @@ public sealed class CeraShopRuleTests
     {
         var rules = new CeraShopTestContent().Rules();
         var input = CeraShopTestContent.Input(CeraShopTestContent.Entry(120000, 1));
-        var quote = await rules.QuoteAsync(input, 85, CeraShopTestContent.Now, default);
+        var quote = await rules.QuoteAsync(input, 85, CeraShopTestContent.Now, 1, default);
         var plan = rules.Plan(quote.Quote!, CeraShopTestContent.EmptyStock(), 0, new(100000, 0, 0), 1).Plan!;
         var write = Assert.Single(plan.Writes);
         Assert.Equal(BusinessInventorySpace.Avatar, write.Slot.Space);
         Assert.Equal(1, write.Core.Attribute);
         Assert.Equal(CeraShopTestContent.Now.AddDays(7).ToUnixTimeSeconds(), write.Core.AvatarDetail!.ExpireDate);
         Assert.Equal(30, write.Core.AvatarDetail!.JewelSocket.Length);
-        var bad = await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry(120000, 7)), 85, CeraShopTestContent.Now, default);
+        var bad = await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry(120000, 7)), 85, CeraShopTestContent.Now, 1, default);
         Assert.Equal(CeraShopRejection.InvalidChoice, bad.Rejection);
     }
 
@@ -102,7 +145,7 @@ public sealed class CeraShopRuleTests
             GiftRecipientName = "receiver"u8.ToArray(),
         };
 
-        var result = await rules.QuoteAsync(input, 85, DateTimeOffset.UnixEpoch.AddDays(daysFromEpoch), default);
+        var result = await rules.QuoteAsync(input, 85, DateTimeOffset.UnixEpoch.AddDays(daysFromEpoch), 1, default);
 
         Assert.Equal(expected, result.Rejection);
         Assert.Equal(expected == CeraShopRejection.None, result.Quote is not null);
@@ -113,7 +156,7 @@ public sealed class CeraShopRuleTests
     {
         var rules = new CeraShopTestContent().Rules();
         var quote = await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry(105016), CeraShopTestContent.Entry(101075)),
-            85, CeraShopTestContent.Now, default);
+            85, CeraShopTestContent.Now, 1, default);
         var plan = rules.Plan(quote.Quote!, CeraShopTestContent.EmptyStock(), 0, new(100000, 0, 0), 1).Plan!;
         Assert.Equal(new[] { (BusinessInventorySpace.CreatureInventory, 0, (byte)5),
             (BusinessInventorySpace.CreatureEquipment, 0, (byte)6) },
@@ -129,12 +172,12 @@ public sealed class CeraShopRuleTests
             { Components = [new(3, 1, 0)], SelectionGroups = [new([new(2683470, 2, 0), new(2683473, 3, 0)])] };
         var entry = CeraShopTestContent.Entry(102805) with { Selections = [new(2683477, 0, 1)] };
         var rules = content.Rules();
-        var result = await rules.QuoteAsync(CeraShopTestContent.Input(entry), 85, CeraShopTestContent.Now, default);
+        var result = await rules.QuoteAsync(CeraShopTestContent.Input(entry), 85, CeraShopTestContent.Now, 1, default);
         Assert.Equal(new[] { (3, 1), (2683473, 3) }, result.Quote!.Grants.Select(grant => (grant.Item.ItemId, grant.Count)));
         foreach (var selections in new System.Collections.Immutable.ImmutableArray<CeraShopSelection>[]
             { [], [new(2683477, 0, 2)], [new(999, 0, 0)], [new(2683477, 0, 0), new(2683477, 0, 1)] })
             Assert.Equal(CeraShopRejection.InvalidChoice, (await rules.QuoteAsync(CeraShopTestContent.Input(entry with { Selections = selections }),
-                85, CeraShopTestContent.Now, default)).Rejection);
+                85, CeraShopTestContent.Now, 1, default)).Rejection);
     }
 
     [Fact]
@@ -143,12 +186,12 @@ public sealed class CeraShopRuleTests
         var content = new CeraShopTestContent();
         var rules = content.Rules();
         var input = CeraShopTestContent.Input(CeraShopTestContent.Entry(102805));
-        Assert.Equal(CeraShopRejection.PurchaseLevel, (await rules.QuoteAsync(input, 49, CeraShopTestContent.Now, default)).Rejection);
+        Assert.Equal(CeraShopRejection.PurchaseLevel, (await rules.QuoteAsync(input, 49, CeraShopTestContent.Now, 1, default)).Rejection);
         content.Items[2683477] = content.Items[2683477] with { Components = [new(2683477, 1, 0)] };
-        Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(input, 85, CeraShopTestContent.Now, default)).Rejection);
+        Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(input, 85, CeraShopTestContent.Now, 1, default)).Rejection);
         content.Items[2683477] = content.Items[2683477] with { Components = [new(3, 2, 0)] };
         content.Products[102805] = content.Products[102805] with { Count = int.MaxValue };
-        Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(input, 85, CeraShopTestContent.Now, default)).Rejection);
+        Assert.Equal(CeraShopRejection.UnsupportedProduct, (await rules.QuoteAsync(input, 85, CeraShopTestContent.Now, 1, default)).Rejection);
     }
 
     [Fact]
@@ -191,7 +234,7 @@ public sealed class CeraShopRuleTests
         var rules = content.Rules();
         var quote = await rules.QuoteAsync(
             CeraShopTestContent.Input(CeraShopTestContent.Entry(100003), CeraShopTestContent.Entry(100003)),
-            85, CeraShopTestContent.Now, default);
+            85, CeraShopTestContent.Now, 1, default);
 
         Assert.Equal(CeraShopRejection.None, quote.Rejection);
         Assert.NotNull(quote.Quote);
@@ -200,7 +243,7 @@ public sealed class CeraShopRuleTests
 
         var gift = await rules.QuoteAsync(
             new(0, 1, 0, [CeraShopTestContent.Entry(100003)]) { GiftRecipientName = "gift3"u8.ToArray() },
-            85, CeraShopTestContent.Now, default);
+            85, CeraShopTestContent.Now, 1, default);
         Assert.Equal(CeraShopRejection.UnsupportedProduct, gift.Rejection);
     }
 }
