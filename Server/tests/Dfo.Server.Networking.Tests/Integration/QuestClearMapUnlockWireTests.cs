@@ -146,11 +146,16 @@ public sealed class QuestClearMapUnlockWireTests
         Assert.Contains(giveUpFrames, frame => frame.Is(1, 0x0020) && frame.Body[0] == 1);
         var giveUpAccepted = Assert.Single(giveUpFrames, frame => frame.Is(0, 0x023F));
         Assert.Equal(VacantAcceptedQuestBody, giveUpAccepted.Body.ToArray());
+        Assert.DoesNotContain(giveUpFrames, frame => frame.Is(0, 0x0164));
         first.Dispose();
 
         // 5. Relogin preserves the same cleared flags and dungeon selection burst.
         using var relogged = await EnterAsync(await host.IssueTicketAsync(login, ct), create: false);
-        var loginVisibility = Assert.Single(relogged.Frames, frame => frame.Is(0, 0x0164));
+        var reloginFrames = relogged.Frames.ToArray();
+        var loginVisibility = Assert.Single(reloginFrames, frame => frame.Is(0, 0x0164));
+        var entryReady = Assert.Single(reloginFrames, frame => frame.Is(0, 0x0016));
+        Assert.True(Array.IndexOf(reloginFrames, loginVisibility) < Array.IndexOf(reloginFrames, entryReady));
+        Assert.DoesNotContain(reloginFrames.TakeWhile(frame => !frame.Is(0, 0x0016)), frame => frame.Is(0, 0x023F));
         Assert.Equal(30_004, loginVisibility.Body.Length);
         Assert.Equal(1, loginVisibility.Body[4 + DriftCaveSpiderEpicQuestId]);
         Assert.DoesNotContain(relogged.Frames, frame => frame.Is(0, 0x023F) && frame.Body.Length == 4

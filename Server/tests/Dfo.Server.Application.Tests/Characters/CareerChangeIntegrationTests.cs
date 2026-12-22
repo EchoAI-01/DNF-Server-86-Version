@@ -55,6 +55,9 @@ public sealed class CareerChangeIntegrationTests
         var own = Assert.Single(frames.OfType<CurrentUserStateMessage>());
         Assert.Equal(Growth(fixture), own.Character.Identity.GrowType);
         Assert.Single(frames.OfType<SkillStateMessage>());
+        Assert.Equal([typeof(AvailableQuestListMessage), typeof(AcceptedQuestProgressMessage), typeof(QuestVisibilityMessage)],
+            frames.Where(frame => frame is AvailableQuestListMessage or AcceptedQuestProgressMessage or QuestVisibilityMessage)
+                .Select(frame => frame.GetType()));
         Assert.Same(frames.OfType<CareerChangeReply>().Single(), frames.Last());
 
         await SendBook(fixture, 2);

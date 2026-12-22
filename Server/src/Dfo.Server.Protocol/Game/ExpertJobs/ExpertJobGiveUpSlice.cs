@@ -125,9 +125,10 @@ internal sealed class GameExpertJobGiveUpCommandHandler(ISelectedSessionDomainSe
         }
         frames.Add(new SkillStateMessage(view.CharacterEntry.Skills));
         frames.Add(new ExpertJobStateMessage(view.CharacterEntry.Features.ExpertJob));
-        frames.Add(new AcceptedQuestProgressMessage([.. view.CharacterEntry.Quests.ActiveQuests.OrderBy(quest => quest.Slot)
-            .Select(quest => new AcceptedQuestProgressState(checked((ushort)quest.QuestId), unchecked((uint)quest.TriggerValue)))]));
-        frames.Add(new QuestVisibilityMessage(view.CharacterEntry.Quests.VisibilityFlags));
+        QuestSynchronizationFrames.Append(frames,
+            new AcceptedQuestProgressMessage([.. view.CharacterEntry.Quests.ActiveQuests.OrderBy(quest => quest.Slot)
+                .Select(quest => new AcceptedQuestProgressState(checked((ushort)quest.QuestId), unchecked((uint)quest.TriggerValue)))]),
+            new QuestVisibilityMessage(view.CharacterEntry.Quests.VisibilityFlags));
         frames.Add(new AvailableQuestListMessage(view.Character.Progression.Level, view.World.Content.AvailableQuests));
         var equipment = view.CharacterInventory.Containers.SingleOrDefault(container => container.ContainerType == InventoryContainerType.Equipment)?.Items ?? [];
         frames.Add(new CurrentUserStateMessage(view.Character, view.CharacterEntry.Public, equipment, view.CharacterEntry.Features.Pets));

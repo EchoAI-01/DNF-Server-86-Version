@@ -306,14 +306,12 @@ public sealed class GameFinishQuestCommandHandler(
 
         frames.Add(new AvailableQuestListMessage(
             outcome.NewLevel, result.World.Content.AvailableQuests));
-        if (outcome.QuestProgress is { } progress)
-        {
-            frames.Add(QuestProgressMessage(progress));
-        }
+        QuestSynchronizationFrames.Append(frames,
+            outcome.QuestProgress is { } progress ? QuestProgressMessage(progress) : null,
+            outcome.DailyChallenge ? new QuestVisibilityMessage(result.CharacterEntry.Quests.VisibilityFlags) : null);
 
         if (outcome.DailyChallenge)
         {
-            frames.Add(new QuestVisibilityMessage(result.CharacterEntry.Quests.VisibilityFlags));
             frames.Add(new DailyChallengeStateMessage(result.CharacterEntry.Progression));
         }
 

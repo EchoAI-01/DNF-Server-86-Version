@@ -64,10 +64,11 @@ public sealed class GameCareerChangeCommandHandler(ISelectedSessionDomainService
             new SkillStateMessage(person.Skills),
             new SkillPointSlotStateMessage(person.Skills.SkillPointSlots),
             new AvailableQuestListMessage(view.Character.Progression.Level, view.World.Content.AvailableQuests),
+        };
+        QuestSynchronizationFrames.Append(frames,
             new AcceptedQuestProgressMessage([.. person.Quests.ActiveQuests.OrderBy(quest => quest.Slot)
                 .Select(quest => new AcceptedQuestProgressState(checked((ushort)quest.QuestId), unchecked((uint)quest.TriggerValue)))]),
-            new QuestVisibilityMessage(person.Quests.VisibilityFlags),
-        };
+            new QuestVisibilityMessage(person.Quests.VisibilityFlags));
         if (result.GoldAfter is { } gold) frames.Add(GameInventoryDelivery.CarriedGoldNotification(gold, at));
         if (result.Debits is { } debits)
         {

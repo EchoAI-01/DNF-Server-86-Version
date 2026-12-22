@@ -79,6 +79,11 @@ public sealed class ExpertJobProtocolFlowTests
         await AssertOnlyProfession(profession, ExpertJobType.None);
         Assert.Equal(new byte[] { 1, 0 }, Assert.Single(giveUp, frame => IsFrame(frame, 0, ExpertState))[15..]);
         Assert.Equal(1, Assert.Single(giveUp, frame => IsFrame(frame, 1, GiveUp))[15]);
+        Assert.Equal([ExpertState, 0x023F, 0x0164, 0x0015, GiveUp], giveUp
+            .Select(frame => BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(1)))
+            .Where(type => type is ExpertState or 0x023F or 0x0164 or 0x0015 or GiveUp));
+        Assert.Equal(Convert.FromHexString("01000000FFFF00000000"),
+            Assert.Single(giveUp, frame => IsFrame(frame, 0, 0x023F))[15..]);
 
         if (followUp != 0)
             Assert.Equal(0, ActiveQuest(fixture, followUp));

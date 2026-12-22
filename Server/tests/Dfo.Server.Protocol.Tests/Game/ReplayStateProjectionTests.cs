@@ -184,6 +184,27 @@ public sealed class ReplayStateProjectionTests
         Assert.Equal(expected, BinaryPrimitives.ReadUInt32LittleEndian(frame.AsSpan(21)));
     }
 
+    [Theory]
+    [InlineData(false, "01000000FFFF00000000")]
+    [InlineData(true, "020000003700FFFFFFFF2C0007000000")]
+    public void Quest_replay_keeps_carried_order_before_visibility_and_offers(bool hasCarried, string progressHex)
+    {
+        var flags = new byte[30_000];
+        flags[1016] = 2;
+        var state = State(ReplayProjectionNeeds.Quests) with
+        {
+            Quests = new(hasCarried ? [new(3, 55, -1), new(1, 44, 7)] : [], flags.ToImmutableArray(), []),
+        };
+        var frames = ReplayStateProjectionDelivery.Create(state).Select(Encode).ToArray();
+
+        Assert.Equal(new ushort[] { 0x023F, 0x0164, 0x0015 },
+            frames.Select(frame => BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(1))));
+        Assert.Equal(Convert.FromHexString(progressHex), frames[0][15..]);
+        Assert.Equal(30_004, frames[1].Length - 15);
+        Assert.Equal(30_000, BinaryPrimitives.ReadInt32LittleEndian(frames[1].AsSpan(15)));
+        Assert.Equal(flags, frames[1][19..]);
+    }
+
     [Fact]
     public void Snapshot_owns_pet_avatar_skill_and_character_buffers_in_both_directions()
     {
