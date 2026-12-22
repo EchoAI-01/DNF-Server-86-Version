@@ -12,6 +12,7 @@ using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.World;
 using Dfo.Server.Infrastructure.Content;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Testing;
 
@@ -261,6 +262,51 @@ public sealed class AltarLifecycleTests
                 Assert.True((await altars.AdvanceAsync(run.RunId, run.RoomVersion, state.Generation, clock.At, default))!.RoundStarted);
                 await tx.CommitAsync(default);
             }
+        });
+    }
+
+    [SkippableFact]
+    public async Task Party_entry_rolls_back_the_leaders_quota_when_the_members_write_fails()
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+            await using var f = await Fixture(new TestClock());
+            var altars = f.Services.GetRequiredService<IAltarDungeonDomainService>();
+            var runs = f.Services.DungeonRuns();
+            MakeParty(f);
+            var entry = Entry(11007) with { Participants =
+                [new(new(1), new(71), 0, true), new(new(2), new(72), 1, false)] };
+            f.Sql("""
+                CREATE TRIGGER fail_member_quota BEFORE INSERT ON character_daily_counters
+                WHEN NEW.character_id = 72 AND NEW.counter_key LIKE 'altar.11007:%'
+                BEGIN SELECT RAISE(ABORT, 'member quota write failed'); END;
+                """);
+
+            await using (var tx = f.Scope.Begin())
+            {
+                Assert.Equal(DungeonEntryFailure.DungeonNotFound, (await altars.EnterAsync(entry with { DungeonId = 122 }, default)).Failure);
+                var failure = await Assert.ThrowsAsync<SqliteException>(() => altars.EnterAsync(entry, default).AsTask());
+                Assert.Contains("member quota write failed", failure.Message);
+            }
+            Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM character_daily_counters"));
+            Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM domain_events WHERE event_type='usage-quota.changed'"));
+            foreach (var member in entry.Participants)
+            {
+                Assert.Null(runs.Find(member.CharacterId));
+                var quotas = await altars.ReadQuotaAsync(member.CharacterId, default);
+                Assert.Collection(quotas,
+                    endless => { Assert.Equal(11006, endless.DungeonId); Assert.Equal(3, endless.Remaining); },
+                    ultimate => { Assert.Equal(11007, ultimate.DungeonId); Assert.Equal(3, ultimate.Remaining); });
+            }
+
+            f.Sql("DROP TRIGGER fail_member_quota");
+            await using (var tx = f.Scope.Begin())
+            {
+                Assert.NotNull((await altars.EnterAsync(entry, default)).Entry);
+                await tx.CommitAsync(default);
+            }
+            Assert.Equal(2, f.Scalar("SELECT COUNT(*) FROM character_daily_counters WHERE counter_key LIKE 'altar.11007:%' AND value=1"));
         });
     }
 
