@@ -40,6 +40,24 @@ public sealed class PvfNpcShopDefinitionSourceTests
     }
 
     [SkippableFact]
+    public async Task Duel_lobby_shop_groups_its_goods_by_pvp_job()
+    {
+        Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);
+        using var provider = ContentArchive.CreateProvider();
+        var source = new PvfNpcShopDefinitionSource(provider);
+
+        // The duel-lobby merchant Aisha (157) groups her goods by "pvp job", which names a job id the
+        // same way "basic job" does, so each category entry keeps its own job.
+        var shop = await source.GetShopAsync(157, default);
+        Assert.NotNull(shop);
+        Assert.Equal(73, shop.ShopId);
+        var jobs = shop.Pages.Select(page => page.Job).Order().ToArray();
+        Assert.Contains(0, jobs);
+        Assert.Contains(12, jobs);
+        Assert.All(shop.Pages, page => Assert.NotEmpty(page.ItemIds));
+    }
+
+    [SkippableFact]
     public async Task Wedding_shop_ignores_empty_grid_cells_and_keeps_real_goods_and_prices()
     {
         Skip.IfNot(ContentArchive.Available, ContentArchive.SkipReason);

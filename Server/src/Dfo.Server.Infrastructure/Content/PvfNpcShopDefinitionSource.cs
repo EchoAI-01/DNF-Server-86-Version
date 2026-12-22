@@ -173,8 +173,10 @@ internal sealed class PvfNpcShopDefinitionSource(PvfArchiveProvider provider) : 
                 // Legacy shops such as 1241 end the sale section with the NPC dialogue instead of [/sell info].
                 case "[message]" when !categoryEntry && !useToggle: selling = false; break;
                 case var fieldName when (Fields.UseCategoryField.Matches(fieldName)) && selling:
+                    // A duel-lobby shop such as Aisha's (itemshop/chobung.shp) groups its goods by
+                    // "pvp job" instead of "basic job"; both name a job id, so both are job categories.
                     if (categoryEntry || useToggle || section.Values.Count != 1
-                        || Text(archive, section.Values[0]) is not ("basic job" or "expert job"))
+                        || Text(archive, section.Values[0]) is not ("basic job" or "expert job" or "pvp job"))
                         return null;
                     expertCategory = Text(archive, section.Values[0]) == "expert job";
                     break;
