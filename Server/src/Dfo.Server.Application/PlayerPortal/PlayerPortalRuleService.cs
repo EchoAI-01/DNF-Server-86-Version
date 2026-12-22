@@ -56,10 +56,13 @@ internal sealed class PlayerPortalRuleService
         var overrides = policy.Overrides ?? [];
         if (overrides.Count > MaximumItemRules) throw new ArgumentException($"单物品规则最多 {MaximumItemRules} 条。");
         // The cap may be left out, which hands the decision to the item's own carry limit. Closing an item to self-service
-        // is the Allowed switch's job, so a cap is only ever a positive number that tightens a player's claim.
-        if (overrides.Any(rule => rule is null || rule.ItemId <= 0 || rule.MaxPerMail is <= 0 || rule.MaxPerMail > MaximumLimit))
+        // is the Allowed switch's job, so a cap is only ever a positive number that tightens a player's claim. A zero is
+        // what the retired "forbid" switch used to write: it is read as that switch's meaning rather than refused, so a
+        // list saved before the switch went away still saves.
+        if (overrides.Any(rule => rule is null || rule.ItemId <= 0 || rule.MaxPerMail is < 0 || rule.MaxPerMail > MaximumLimit))
             throw new ArgumentException($"单物品规则中的物品 ID 必须为正整数，单次上限须为 1..{MaximumLimit} 的整数（留空表示跟随物品携带上限）。");
-        var ordered = overrides.OrderBy(rule => rule.ItemId).ToArray();
+        var ordered = overrides.Select(rule => rule.MaxPerMail == 0 ? rule with { Allowed = false, MaxPerMail = null } : rule)
+            .OrderBy(rule => rule.ItemId).ToArray();
         if (ordered.Select(rule => rule.ItemId).Distinct().Count() != ordered.Length)
             throw new ArgumentException("单物品规则不能重复配置同一物品。");
         var normalized = new PlayerPortalItemPolicy(policy.Equipment, policy.Material, policy.Consumable, policy.Quest,

@@ -88,10 +88,11 @@ public sealed class PlayerPortalMailRuleTests
         var normalized = rules.Validate(change);
         Assert.Equal(5, normalized.ItemPolicy.MaxPerMailFor(3));
         Assert.Equal(5000, normalized.ItemPolicy.MaxPerMailFor(3037));
-        // A cap is a positive number or nothing: neither a negative nor a zero is one, and closing the claim is the
-        // Allowed switch's job rather than a very small limit.
+        // A cap is a positive number or nothing: a negative is refused outright, and a zero -- what the retired "forbid"
+        // switch wrote -- is read as that switch's meaning rather than as a very small limit.
         Assert.Throws<ArgumentException>(() => rules.Validate(change with { ItemPolicy = policy with { Overrides = [new(3, true, -1)] } }));
-        Assert.Throws<ArgumentException>(() => rules.Validate(change with { ItemPolicy = policy with { Overrides = [new(3, true, 0)] } }));
+        Assert.Equal(new PlayerPortalItemRule(3, false, null),
+            Assert.Single(rules.Validate(change with { ItemPolicy = policy with { Overrides = [new(3, true, 0)] } }).ItemPolicy.Overrides));
     }
 
     [Fact]

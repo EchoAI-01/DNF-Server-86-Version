@@ -44,7 +44,9 @@ export function PlayerPortalAdminView({ onExpired, onDenied }: Access) {
     try {
       const value = await api<PlayerPortalSettings>('player-portal/settings');
       if (!alive.current) return;
-      setSettings(value); setDraft({ ...value.limits }); setLock(undefined);
+      // A zero cap is what the retired "forbid" switch wrote; it means the item is closed to self-service.
+      const overrides = value.itemPolicy.overrides.map(rule => rule.maxPerMail === 0 ? { ...rule, allowed: false, maxPerMail: null } : rule);
+      setSettings({ ...value, itemPolicy: { ...value.itemPolicy, overrides } }); setDraft({ ...value.limits }); setLock(undefined);
     } catch (failure) { if (alive.current && !routed(failure)) noti.failure(failure, 'player-portal-settings'); }
     finally { if (alive.current) setReading(false); }
     await readSessions();

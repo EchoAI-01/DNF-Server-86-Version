@@ -54,17 +54,23 @@ public sealed class GmMailGrantLimitHttpTests
     }
 
     [Fact]
-    public async Task A_cap_of_zero_is_not_a_cap_and_is_refused_when_the_rules_are_saved()
+    public async Task A_cap_of_zero_from_the_retired_switch_is_read_as_forbidden_and_still_saves()
     {
         await using var host = await GmTestHost.StartAsync();
         await GmPlayerDirectoryHttpTests.SeedAsync(host);
         var csrf = await host.SignInAsync();
-        // Closing an item to self-service is the Allowed switch's job; a cap is only ever a positive number.
-        Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, revision: 0,
-            rules: [new { itemId = 3, allowed = true, maxPerMail = 0 }])).StatusCode);
+        // The old "forbid" switch wrote a zero; a list carrying one still saves, and the zero reads as the switch's meaning.
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(host, csrf, revision: 0,
+            rules: [new { itemId = 3, allowed = true, maxPerMail = 0 }, new { itemId = 3037, allowed = true, maxPerMail = 5000 }])).StatusCode);
         var saved = await JsonAsync(await host.Client.GetAsync(SettingsPath));
-        Assert.DoesNotContain(saved.GetProperty("itemPolicy").GetProperty("overrides").EnumerateArray(),
-            rule => rule.GetProperty("itemId").GetInt32() == 3);
+        var rules = saved.GetProperty("itemPolicy").GetProperty("overrides").EnumerateArray().ToArray();
+        var three = Assert.Single(rules, rule => rule.GetProperty("itemId").GetInt32() == 3);
+        Assert.False(three.GetProperty("allowed").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, three.GetProperty("maxPerMail").ValueKind);
+        Assert.Equal(5000, Assert.Single(rules, rule => rule.GetProperty("itemId").GetInt32() == 3037).GetProperty("maxPerMail").GetInt32());
+        // A number that is not a cap at all is still refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(host, csrf, revision: 1,
+            rules: [new { itemId = 3, allowed = true, maxPerMail = -1 }])).StatusCode);
     }
 
     [Fact]
