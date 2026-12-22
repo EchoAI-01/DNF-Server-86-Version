@@ -30,17 +30,26 @@ internal sealed class AltarDungeonEngine(IAltarDungeonRuleService rules,
     public IReadOnlyList<AltarDeadline> Pending(AltarStateStore store) => store.All()
         .Where(x => x.NextDeadline is not null && runs.Find(x.RunId) is not null)
         .Select(x => new AltarDeadline(x.RunId, x.RoomVersion, x.Generation, x.NextDeadline!.Value)).ToArray();
-    public async ValueTask<AltarQuotaSnapshot> ReadQuotaAsync(int dungeonId, CharacterId character, CancellationToken ct)
+    public async ValueTask<IReadOnlyList<AltarQuotaSnapshot>> ReadQuotasAsync(AltarDungeonKind kind, CharacterId character, CancellationToken ct)
+    {
+        var snapshots = new List<AltarQuotaSnapshot>();
+        foreach (var (id, altarKind) in DungeonQuotaIds.Altars)
+            if (altarKind == kind) snapshots.Add(await ReadQuotaAsync(id, character, ct).ConfigureAwait(false));
+        return snapshots.AsReadOnly();
+    }
+
+    private async ValueTask<AltarQuotaSnapshot> ReadQuotaAsync(int dungeonId, CharacterId character, CancellationToken ct)
     {
         var definition = await rules.GetDefinitionAsync(dungeonId, ct).ConfigureAwait(false);
         var period = Period();
         var used = (await quotas.ReadAsync(character, UsageQuotaKey.Altar(dungeonId, period), ct).ConfigureAwait(false))?.UsedCount ?? 0;
         return new(dungeonId, period, used, Math.Max(0, definition.DailyEntries - used), definition.DailyEntries);
     }
-    public async ValueTask<DungeonEntryAttempt> EnterAsync(AltarStateStore store, int dungeonId, DungeonEntryContext context, CancellationToken ct)
+    public async ValueTask<DungeonEntryAttempt> EnterAsync(AltarStateStore store, AltarDungeonKind kind, DungeonEntryContext context, CancellationToken ct)
     {
         GameplayWriteAssertion.Writing(nameof(AltarDungeonEngine) + "." + nameof(EnterAsync));
-        if (context.DungeonId != dungeonId || context.Participants.Count is < 1 or > 4 || context.RequestMode != 0
+        var dungeonId = context.DungeonId;
+        if (DungeonQuotaIds.AltarKind(dungeonId) != kind || context.Participants.Count is < 1 or > 4 || context.RequestMode != 0
             || context.PracticeMode != 0 || context.MirrorQuestId is not null || context.Facts.Intent.Kind == DungeonEntryIntentKind.Cycle)
             return DungeonEntryAttempt.Refused(DungeonEntryFailure.MissingPrerequisite);
         // A member is named by character alone and may have no current selection, so the row is asked by character.

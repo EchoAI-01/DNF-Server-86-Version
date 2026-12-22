@@ -2,6 +2,7 @@ using Dfo.Pvf;
 using Dfo.Pvf.Schema;
 using Dfo.Pvf.Tokens;
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.UsageQuotas;
 using Dfo.Server.Abstractions.World;
 
 namespace Dfo.Server.Infrastructure.Content;
@@ -15,7 +16,7 @@ internal sealed class PvfTournamentDungeonContentSource(
     public async ValueTask<TournamentDefinition> GetAsync(int dungeonId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (dungeonId is not (120 or 121 or 122)) throw new ArgumentOutOfRangeException(nameof(dungeonId));
+        if (!DungeonQuotaIds.Tournament.Contains(dungeonId)) throw new ArgumentOutOfRangeException(nameof(dungeonId));
         lock (gate) if (cached.TryGetValue(dungeonId, out var found)) return found;
         var owned = await maps.ListForDungeonAsync(dungeonId, cancellationToken).ConfigureAwait(false);
         if (owned.Count != 1) throw new InvalidDataException($"Tournament {dungeonId}: expected one arena map.");

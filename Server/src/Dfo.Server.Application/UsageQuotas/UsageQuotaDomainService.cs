@@ -239,10 +239,10 @@ internal sealed class UsageQuotaDomainService(IUsageQuotaStore store, IDomainTra
         UsageQuotaFamily.TreasureCity => Daily(key, value) && key.Name is "entries" or "recommended-clears",
         UsageQuotaFamily.DimensionDungeon or UsageQuotaFamily.HerasDungeon => Daily(key, value) && key.Name is "entries" or "bonus",
         UsageQuotaFamily.DespairTower => Daily(key, value) && key.Name is "entries" or "clears",
-        UsageQuotaFamily.TournamentDungeon => Daily(key, value) && key.Name is "120" or "121" or "122",
+        UsageQuotaFamily.TournamentDungeon => Daily(key, value) && DungeonQuotaIds.Contains(key.Family, key.Name),
         UsageQuotaFamily.ThreeKingdoms => Daily(key, value) && (key.Name is "4115" or "4116" or "4117" or "4118"
             || value.UsedCount == 1 && key.Name is "clear.4115" or "clear.4116" or "clear.4117" or "clear.4118"),
-        UsageQuotaFamily.AltarDungeon => Daily(key, value) && key.Name is "11006" or "11007",
+        UsageQuotaFamily.AltarDungeon => Daily(key, value) && DungeonQuotaIds.Contains(key.Family, key.Name),
         UsageQuotaFamily.MirrorDungeon => Daily(key, value) && key.Name is "entries" or "clears" or "daily-reward"
             && (key.Name != "daily-reward" || value.UsedCount <= 1),
         UsageQuotaFamily.AntonConquest => AntonConquestRules.AcceptsQuota(key, value),

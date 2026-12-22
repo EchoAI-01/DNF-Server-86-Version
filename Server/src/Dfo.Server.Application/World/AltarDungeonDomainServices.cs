@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.DomainEvents;
+using Dfo.Server.Abstractions.UsageQuotas;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.World;
@@ -13,16 +14,17 @@ internal interface IAltarModeDomainService : IAltarDungeonDomainService
 internal sealed class EndlessAltarDomainService(AltarDungeonEngine engine, IDungeonDeadlineWake deadlines) : IAltarModeDomainService
 {
     private readonly AltarStateStore state = new(deadlines);
-    public bool Supports(int dungeonId) => dungeonId == 11006;
+    public bool Supports(int dungeonId) => DungeonQuotaIds.AltarKind(dungeonId) == AltarDungeonKind.Endless;
     public AltarDungeonState? Find(DungeonRunId runId) => engine.Find(state, runId);
     public IReadOnlyList<AltarDeadline> Pending() => engine.Pending(state);
-    public ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct) => engine.EnterAsync(state, 11006, context, ct);
+    public ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct) => engine.EnterAsync(state, AltarDungeonKind.Endless, context, ct);
     public ValueTask<AltarActionResult?> ReadyAsync(SelectedSessionIdentity session, DungeonRunId runId, long roomVersion, CancellationToken ct) => engine.ReadyAsync(state, session, runId, roomVersion, ct);
     public ValueTask<AltarActionResult?> AdvanceAsync(DungeonRunId runId, long roomVersion, long generation, DateTimeOffset now, CancellationToken ct) => engine.AdvanceAsync(state, runId, roomVersion, generation, now, ct);
     public ValueTask<AltarActionResult?> SelectDifficultyAsync(SelectedSessionIdentity session, DungeonRunId runId, long roomVersion, long generation, byte difficulty, CancellationToken ct) => engine.SelectDifficultyAsync(state, session, runId, roomVersion, generation, difficulty, ct);
     public ValueTask<AltarActionResult?> FailAsync(DungeonRunId runId, CancellationToken ct) => engine.FailAsync(state, runId, ct);
     public ValueTask<AltarActionResult?> SettleBeforeExitAsync(DungeonRunId runId, CancellationToken ct, CharacterId? participant = null) => engine.SettleBeforeExitAsync(state, runId, ct, participant);
-    public async ValueTask<IReadOnlyList<AltarQuotaSnapshot>> ReadQuotaAsync(CharacterId characterId, CancellationToken ct) => [await engine.ReadQuotaAsync(11006, characterId, ct).ConfigureAwait(false)];
+    public ValueTask<IReadOnlyList<AltarQuotaSnapshot>> ReadQuotaAsync(CharacterId characterId, CancellationToken ct) =>
+        engine.ReadQuotasAsync(AltarDungeonKind.Endless, characterId, ct);
     public bool CanRevive(CharacterId characterId, DungeonRunId runId) => engine.CanRevive(state, characterId, runId);
     public bool StageRevival(CharacterId characterId, DungeonRunId runId) => engine.StageRevival(state, characterId, runId);
     public void Remove(DungeonRunId runId) => state.Remove(runId);
@@ -31,16 +33,17 @@ internal sealed class EndlessAltarDomainService(AltarDungeonEngine engine, IDung
 internal sealed class UltimateAltarDomainService(AltarDungeonEngine engine, IDungeonDeadlineWake deadlines) : IAltarModeDomainService
 {
     private readonly AltarStateStore state = new(deadlines);
-    public bool Supports(int dungeonId) => dungeonId == 11007;
+    public bool Supports(int dungeonId) => DungeonQuotaIds.AltarKind(dungeonId) == AltarDungeonKind.Ultimate;
     public AltarDungeonState? Find(DungeonRunId runId) => engine.Find(state, runId);
     public IReadOnlyList<AltarDeadline> Pending() => engine.Pending(state);
-    public ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct) => engine.EnterAsync(state, 11007, context, ct);
+    public ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct) => engine.EnterAsync(state, AltarDungeonKind.Ultimate, context, ct);
     public ValueTask<AltarActionResult?> ReadyAsync(SelectedSessionIdentity session, DungeonRunId runId, long roomVersion, CancellationToken ct) => engine.ReadyAsync(state, session, runId, roomVersion, ct);
     public ValueTask<AltarActionResult?> AdvanceAsync(DungeonRunId runId, long roomVersion, long generation, DateTimeOffset now, CancellationToken ct) => engine.AdvanceAsync(state, runId, roomVersion, generation, now, ct);
     public ValueTask<AltarActionResult?> SelectDifficultyAsync(SelectedSessionIdentity session, DungeonRunId runId, long roomVersion, long generation, byte difficulty, CancellationToken ct) => engine.SelectDifficultyAsync(state, session, runId, roomVersion, generation, difficulty, ct);
     public ValueTask<AltarActionResult?> FailAsync(DungeonRunId runId, CancellationToken ct) => engine.FailAsync(state, runId, ct);
     public ValueTask<AltarActionResult?> SettleBeforeExitAsync(DungeonRunId runId, CancellationToken ct, CharacterId? participant = null) => engine.SettleBeforeExitAsync(state, runId, ct, participant);
-    public async ValueTask<IReadOnlyList<AltarQuotaSnapshot>> ReadQuotaAsync(CharacterId characterId, CancellationToken ct) => [await engine.ReadQuotaAsync(11007, characterId, ct).ConfigureAwait(false)];
+    public ValueTask<IReadOnlyList<AltarQuotaSnapshot>> ReadQuotaAsync(CharacterId characterId, CancellationToken ct) =>
+        engine.ReadQuotasAsync(AltarDungeonKind.Ultimate, characterId, ct);
     public bool CanRevive(CharacterId characterId, DungeonRunId runId) => engine.CanRevive(state, characterId, runId);
     public bool StageRevival(CharacterId characterId, DungeonRunId runId) => engine.StageRevival(state, characterId, runId);
     public void Remove(DungeonRunId runId) => state.Remove(runId);
@@ -51,7 +54,7 @@ internal sealed class AltarDungeonDomainService(EndlessAltarDomainService endles
     IDungeonRunQueryDomainService runs) : IAltarDungeonDomainService,
     IDomainEventSubscriber<DungeonParticipantLeft>
 {
-    public bool Supports(int dungeonId) => dungeonId is 11006 or 11007;
+    public bool Supports(int dungeonId) => DungeonQuotaIds.AltarKind(dungeonId) is not null;
     private IAltarModeDomainService? Store(DungeonRunId runId) => (runs.Find(runId)?.Layout.Mode as DungeonRunMode.Altar)?.Plan.Kind switch
     {
         AltarDungeonKind.Endless => endless,
@@ -60,10 +63,10 @@ internal sealed class AltarDungeonDomainService(EndlessAltarDomainService endles
     };
     public AltarDungeonState? Find(DungeonRunId runId) => Store(runId) is { } store ? store.Find(runId) : null;
     public IReadOnlyList<AltarDeadline> Pending() => endless.Pending().Concat(ultimate.Pending()).ToArray();
-    public ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct) => context.DungeonId switch
+    public ValueTask<DungeonEntryAttempt> EnterAsync(DungeonEntryContext context, CancellationToken ct) => DungeonQuotaIds.AltarKind(context.DungeonId) switch
     {
-        11006 => endless.EnterAsync(context, ct),
-        11007 => ultimate.EnterAsync(context, ct),
+        AltarDungeonKind.Endless => endless.EnterAsync(context, ct),
+        AltarDungeonKind.Ultimate => ultimate.EnterAsync(context, ct),
         _ => ValueTask.FromResult(DungeonEntryAttempt.Refused(DungeonEntryFailure.DungeonNotFound)),
     };
     public ValueTask<AltarActionResult?> ReadyAsync(SelectedSessionIdentity session, DungeonRunId runId, long roomVersion, CancellationToken ct) =>

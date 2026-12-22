@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Content;
+using Dfo.Server.Abstractions.UsageQuotas;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Data.World;
 
@@ -9,7 +10,7 @@ internal sealed class TournamentDungeonRuleService(
 {
     // A21's single-player flip initialization runs only during the 1.5-second selection state.
     public TimeSpan RewardSelectionWindow => TimeSpan.FromSeconds(1);
-    public IReadOnlyList<int> DungeonIds { get; } = Array.AsReadOnly(new[] { 120, 121, 122 });
+    public IReadOnlyList<int> DungeonIds => DungeonQuotaIds.Tournament;
 
     public bool IsSupported(int dungeonId) => DungeonIds.Contains(dungeonId);
 

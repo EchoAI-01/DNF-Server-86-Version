@@ -5,6 +5,7 @@ using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Abstractions.Quests;
 using Dfo.Server.Abstractions.UsageQuotas;
 using Dfo.Server.Application.DomainEvents;
+using Dfo.Server.Data.Characters;
 using Dfo.Server.Application.Tests.Characters;
 using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Testing;
@@ -200,6 +201,115 @@ public sealed class UsageQuotaTests
             clock.Now = clock.Now.AddMinutes(2);
             Assert.Equal(new MirrorDailyQuota(), (await snapshots.ReadAsync(new(1), new(71), UsageQuotaFamily.MirrorDungeon, default)).Mirror);
             Assert.Equal(1, f.Scalar("SELECT COUNT(*) FROM character_mirror_daily"));
+            Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM domain_events"));
+        });
+    }
+
+    [Theory]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, 120, "tournament")]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, 121, "tournament")]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, 122, "tournament")]
+    [InlineData(UsageQuotaFamily.AltarDungeon, 11006, "altar")]
+    [InlineData(UsageQuotaFamily.AltarDungeon, 11007, "altar")]
+    public async Task Dungeon_quota_updates_the_existing_legacy_row(UsageQuotaFamily family, int dungeonId, string prefix)
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            await using var f = new LearningFixture();
+            await f.SeedAsync();
+            var counter = FormattableString.Invariant($"{prefix}.{dungeonId}:2026-10-10");
+            f.Sql($"""
+                INSERT INTO character_daily_counters(character_id,counter_key,period,value)
+                VALUES(71,'{counter}','2026-10-10',1)
+                """);
+
+            var character = new CharacterId(71);
+            var key = family == UsageQuotaFamily.TournamentDungeon
+                ? UsageQuotaKey.Tournament(dungeonId, Day)
+                : UsageQuotaKey.Altar(dungeonId, Day);
+            var quotas = f.Services.GetRequiredService<IUsageQuotaDomainService>();
+            var used = await quotas.ReadAsync(character, key, default);
+            Assert.Equal(new UsageQuotaValue(1, null), used);
+
+            var events = f.Services.GetRequiredService<IEventService>();
+            await using (var tx = f.Scope.Begin())
+            {
+                if (family == UsageQuotaFamily.TournamentDungeon)
+                    await events.DirectAsync(new TournamentEntryRecorded(character, dungeonId, Day, used, 2));
+                else
+                    await events.DirectAsync(new AltarEntryRecorded(character, dungeonId, Day, used, 2));
+                await tx.CommitAsync(default);
+            }
+
+            Assert.Equal(2, f.Scalar($"SELECT value FROM character_daily_counters WHERE counter_key='{counter}'"));
+            Assert.Equal(1, f.Scalar("SELECT COUNT(*) FROM character_daily_counters"));
+            await using var reopened = new LearningFixture(f.Path);
+            var persisted = reopened.Services.GetRequiredService<IUsageQuotaDomainService>();
+            Assert.Equal(new UsageQuotaValue(2, null), await persisted.ReadAsync(character, key, default));
+            Assert.Null(await persisted.ReadAsync(character, key with { Day = Day.AddDays(1) }, default));
+        });
+    }
+
+    [Theory]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, 11006)]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, 0)]
+    [InlineData(UsageQuotaFamily.AltarDungeon, 122)]
+    [InlineData(UsageQuotaFamily.AltarDungeon, -1)]
+    public async Task Wrong_dungeon_quota_facts_leave_both_families_untouched(UsageQuotaFamily family, int dungeonId)
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            await using var f = new LearningFixture();
+            await f.SeedAsync();
+            var character = new CharacterId(71);
+            var events = f.Services.GetRequiredService<IEventService>();
+            await using (var tx = f.Scope.Begin())
+            {
+                await events.DirectAsync(new TournamentEntryRecorded(character, 122, Day, null, 2));
+                await events.DirectAsync(new AltarEntryRecorded(character, 11006, Day, null, 1));
+                await tx.CommitAsync(default);
+            }
+
+            await using (var tx = f.Scope.Begin())
+            {
+                await Assert.ThrowsAsync<InvalidDataException>(() => family == UsageQuotaFamily.TournamentDungeon
+                    ? events.DirectAsync(new TournamentEntryRecorded(character, dungeonId, Day, null, 1)).AsTask()
+                    : events.DirectAsync(new AltarEntryRecorded(character, dungeonId, Day, null, 1)).AsTask());
+            }
+            Assert.Equal(2, f.Scalar("SELECT value FROM character_daily_counters WHERE counter_key='tournament.122:2026-10-10'"));
+            Assert.Equal(1, f.Scalar("SELECT value FROM character_daily_counters WHERE counter_key='altar.11006:2026-10-10'"));
+            Assert.Equal(2, f.Scalar("SELECT COUNT(*) FROM character_daily_counters"));
+            Assert.Equal(2, f.Scalar("SELECT COUNT(*) FROM domain_events"));
+        });
+    }
+
+    [Theory]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, "0120")]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, "+120")]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, "120\0")]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, "11006")]
+    [InlineData(UsageQuotaFamily.TournamentDungeon, "0")]
+    [InlineData(UsageQuotaFamily.AltarDungeon, "11006 ")]
+    [InlineData(UsageQuotaFamily.AltarDungeon, "011007")]
+    [InlineData(UsageQuotaFamily.AltarDungeon, "122")]
+    [InlineData(UsageQuotaFamily.AltarDungeon, "-1")]
+    public async Task Legacy_dungeon_quota_store_rejects_aliases_and_wrong_ids(UsageQuotaFamily family, string name)
+    {
+        await TestGameplay.RunAsync(async () =>
+        {
+            await using var f = new LearningFixture();
+            await f.SeedAsync();
+            var character = new CharacterId(71);
+            var key = new UsageQuotaKey(family, name, Day);
+            var store = f.Services.GetRequiredService<IUsageQuotaStore>();
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadAsync(character, key, default).AsTask());
+            await using (var tx = f.Scope.Begin())
+            {
+                var write = new UsageQuotaWrite(character, key, null, new(1, null));
+                await Assert.ThrowsAsync<InvalidDataException>(() => store.CompareExchangeAsync(write, default).AsTask());
+            }
+
+            Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM character_daily_counters"));
             Assert.Equal(0, f.Scalar("SELECT COUNT(*) FROM domain_events"));
         });
     }

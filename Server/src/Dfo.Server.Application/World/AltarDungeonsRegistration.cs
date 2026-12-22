@@ -5,6 +5,7 @@ using Dfo.Server.Data.Authentication;
 using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Abstractions.World;
+using Dfo.Server.Abstractions.UsageQuotas;
 using Dfo.Server.Application.Characters;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Application.DomainEvents;
@@ -46,7 +47,7 @@ internal static class AltarDungeonsRegistration
     {
         var windows = configuration.GetSection("AltarDungeons:OpeningWindows").GetChildren().Select(row =>
         {
-            if (!int.TryParse(row["DungeonId"], out var id) || id is not (11006 or 11007)
+            if (!int.TryParse(row["DungeonId"], out var id) || DungeonQuotaIds.AltarKind(id) is null
                 || !TimeOnly.TryParse(row["Opens"], System.Globalization.CultureInfo.InvariantCulture, out var opens)
                 || !TimeOnly.TryParse(row["Closes"], System.Globalization.CultureInfo.InvariantCulture, out var closes))
                 throw new InvalidDataException("Invalid altar opening window configuration.");
