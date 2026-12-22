@@ -44,13 +44,18 @@ export function PlayerMailView() {
   const locked = !enabled || !!pending || busy;
   const perMail = me.portal.limits.mailGoldPerMail; const perDay = me.portal.limits.mailsPerDay;
   const goldError = !goldEnabled ? undefined : gold === null ? '请输入金币' : perMail > 0 && gold > perMail ? `单封上限 ${nf(perMail)}` : undefined;
+  /** What one mail of this item may carry: the item's own carry limit, tightened by a per-item cap; zero closes the claim. */
   const maxCount = (itemId: number) => {
-    if (kindOf(itemId) === 'equipment') return 10;
+    const configured = configuredLimits.get(itemId);
+    if (configured === 0) return 0;
+    if (kindOf(itemId) === 'equipment') return configured === undefined ? 10 : Math.min(10, configured);
     const stack = details.details[itemId]?.stackLimit ?? 0;
-    return Math.max(1, Math.min(1000, configuredLimits.get(itemId) ?? 1000, stack > 0 ? stack : 1000));
+    const caps = [configured, stack > 0 ? stack : undefined].filter((cap): cap is number => cap !== undefined);
+    return caps.length ? Math.min(...caps) : 2147483647;
   };
-  const countError = (item: ItemInput) => item.count < 1 ? '数量至少 1' : item.count > maxCount(item.itemId)
-    ? `单次最多 ${nf(maxCount(item.itemId))} 个` : slots > 10 ? '超过 10 格' : undefined;
+  const countError = (item: ItemInput) => item.count < 1 ? '数量至少 1'
+    : maxCount(item.itemId) === 0 ? '该物品已禁止自助领取'
+    : item.count > maxCount(item.itemId) ? `单次最多 ${nf(maxCount(item.itemId))} 个` : slots > 10 ? '超过 10 格' : undefined;
   const empty = !body.trim() && attachments.length === 0 && !(shown.gold > 0);
   const missing = characterId === undefined ? '请选择收件角色' : empty ? (goldEnabled ? '正文、附件、金币至少填一项' : '正文或附件至少填一项') : undefined;
   const ready = !goldError && attachments.every(item => !countError(item)) && details.ready;

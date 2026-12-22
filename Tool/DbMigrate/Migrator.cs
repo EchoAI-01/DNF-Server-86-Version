@@ -139,7 +139,9 @@ public static class Migrator
             // A database from the pre-rebase auction branch is already at 112 but predates the mall column.
             [112] = PlayerPortalMallSwitchUpgrade.Apply,
             [113] = AuctionRestockSettingsUpgrade.Apply,
-            [114] = GmMailGrantSettingsUpgrade.Apply,
+            // Schema 115 only added the GM mail per-item grant ceilings, which the per-item rules replaced: nothing to carry forward.
+            [114] = _ => { },
+            [115] = GmMailGrantSettingsRetirement.Apply,
         };
 
     private static void UpgradeCharacterPurchaseRestrictions(SqliteConnection connection)

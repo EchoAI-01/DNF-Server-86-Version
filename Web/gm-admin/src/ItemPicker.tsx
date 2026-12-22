@@ -8,14 +8,13 @@ import { defaultEquip, equipOptionsOf, mergeItems, usedSlots, type EquipState, t
 
 /* The standalone add-items window: search on the left, configure each queued item on the right, add them all at once.
    mail / template: equipment configurable, each piece takes one of 10 slots. init: one row per item, count only, 10 kinds.
-   refill: pick exactly one non-equipment item. limit: pick exactly one item to give it a per-item grant ceiling. */
-export type PickerPurpose = 'mail' | 'template' | 'init' | 'refill' | 'limit';
+   refill: pick exactly one non-equipment item. */
+export type PickerPurpose = 'mail' | 'template' | 'init' | 'refill';
 type Card = { key: number; entry: ItemCatalogEntry; count: number | null; equip: EquipState };
-const apiPurpose: Record<PickerPurpose, ItemPurpose> = { mail: 'mail', template: 'mail', init: 'initialization', refill: 'daily-refill', limit: 'mail' };
+const apiPurpose: Record<PickerPurpose, ItemPurpose> = { mail: 'mail', template: 'mail', init: 'initialization', refill: 'daily-refill' };
 const titles: Record<PickerPurpose, [string, string, string]> = {
   mail: ['添加邮件附件', '只列能用邮件发的永久物品', '加入邮件'], template: ['添加模板附件', '只列能用邮件发的永久物品', '加入模板'],
   init: ['添加初始物品', '永久普通物品，装备直接放进背包', '加入初始物品'], refill: ['选择补给物品', '每日补给只支持非装备物品', '就用它'],
-  limit: ['选择物品', '只列能用邮件发的永久物品', '就用它'],
 };
 
 export function ItemPicker({ purpose, existing = [], known = {}, source: given, onClose, onConfirm, onExpired, onDenied }: { purpose: PickerPurpose; existing?: ItemInput[];
@@ -23,8 +22,7 @@ export function ItemPicker({ purpose, existing = [], known = {}, source: given, 
   onExpired: () => void; onDenied: () => void }) {
   const context = useItemSource(); const source = given ?? context;
   const access = { onExpired, onDenied };
-  // A single pick with no count of its own: the daily refill form and the mail grant ceiling take the number on their own page.
-  const single = purpose === 'refill' || purpose === 'limit'; const typesOnly = purpose === 'init'; const slotted = purpose === 'mail' || purpose === 'template';
+  const single = purpose === 'refill'; const typesOnly = purpose === 'init'; const slotted = purpose === 'mail' || purpose === 'template';
   const [queue, setQueue] = useState<Card[]>([]); const nextKey = useRef(0);
   const [refusal, setRefusal] = useState<string>();
   const queued = useItemDetails(apiPurpose[purpose], queue.map(card => card.entry.itemId), access, source);
@@ -81,7 +79,7 @@ export function ItemPicker({ purpose, existing = [], known = {}, source: given, 
       <Button type="primary" disabled={!ready || errors > 0 || !!capacity} onClick={confirm}>{single ? confirmText : `${confirmText}（${queue.length} 项）`}</Button></div>}>
     <div className="picker">
       <section className="picker-left" aria-label="物品检索">
-        <ItemSearch purpose={apiPurpose[purpose]} noEquipment={purpose === 'refill'} autoFocus {...access}
+        <ItemSearch purpose={apiPurpose[purpose]} noEquipment={single} autoFocus {...access}
           countNote={`点“${single ? '选它' : '添加'}”放到右边${!single && !typesOnly ? '，同一件可以加多次配成不同状态' : ''}`}
           emptyText={({ busy, error }) => busy ? '正在加载物品目录…' : error ? '目录读取失败' : '没有符合条件的物品，换个关键词试试'}
           queued={entry => inQueue(entry.itemId) > 0}

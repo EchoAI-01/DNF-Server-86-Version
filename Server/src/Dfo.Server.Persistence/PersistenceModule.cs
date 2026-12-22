@@ -145,7 +145,6 @@ public sealed class PersistenceModule : IServerModule
         services.TryAddSingleton<Dfo.Server.Abstractions.Administration.IGmAdministrationPersistence, Dfo.Server.Persistence.Administration.SqliteGmAdministrationPersistence>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Administration.IGmPlayerDirectoryPersistence, Dfo.Server.Persistence.Administration.SqliteGmPlayerDirectoryPersistence>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Administration.IGmMailPersistence, Dfo.Server.Persistence.Administration.SqliteGmMailPersistence>();
-        services.TryAddSingleton<Dfo.Server.Abstractions.Administration.IGmMailGrantSettingsPersistence, Dfo.Server.Persistence.Administration.SqliteGmMailGrantSettingsPersistence>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Initialization.IInitializationPersistence, Dfo.Server.Persistence.Initialization.SqliteInitializationPersistence>();
         services.TryAddSingleton<Dfo.Server.Abstractions.Administration.IGmCeraPersistence, Dfo.Server.Persistence.Administration.SqliteGmCeraPersistence>();
         services.TryAddSingleton<Dfo.Server.Abstractions.PlayerPortal.IPlayerPortalPersistence, Dfo.Server.Persistence.PlayerPortal.SqlitePlayerPortalPersistence>();

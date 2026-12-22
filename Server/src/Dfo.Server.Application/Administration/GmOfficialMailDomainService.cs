@@ -4,19 +4,21 @@ using Dfo.Server.Abstractions.Administration;
 using Dfo.Server.Abstractions.Mail;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Persistence;
+using Dfo.Server.Abstractions.PlayerPortal;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.Mail;
+using Dfo.Server.Data.PlayerPortal;
 
 namespace Dfo.Server.Application.Administration;
 
 internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence, IGmAccessDomainService access,
     IGmMailRuleService rules, IItemCatalogDomainService catalog, OfficialMailDelivery delivery,
     ICharacterTable characters, IGmAuditDomainService audit, IDomainTransactionAccessor transactions,
-    IGmMailGrantSettingsDomainService grantSettings, TimeProvider clock) : IGmOfficialMailDomainService
+    IPlayerPortalPersistence portal, TimeProvider clock) : IGmOfficialMailDomainService
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     /// <summary>How many characters one whole-server page holds; the page, not the server, bounds the send's memory.</summary>
@@ -65,7 +67,7 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
                 // The whole-server audience is counted, never enumerated: the preview must not scale with the server.
                 var audience = content.AllPlayers ? await persistence.RecipientCountAsync(token) : picked.Count;
                 if (content.AllPlayers && audience == 0) throw Error(GmMailRefusal.Invalid, "全服没有可接收邮件的角色。");
-                var grants = await rules.PrepareItemsAsync(content, clock.GetUtcNow(), await grantSettings.EffectiveAsync(token), token);
+                var grants = await rules.PrepareItemsAsync(content, clock.GetUtcNow(), await GrantRulesAsync(token), MailGrantKind.OfficialGrant, token);
                 var text = rules.DisplayText(content);
                 return new(new GmMailPreview(content, text, Utf8.GetByteCount(text), picked.Select(Recipient).ToArray(), grants.Select(x => x.Preview).ToArray(),
                     content.Gold * audience, content.Items.Sum(x => (long)x.Count) * audience, content.AllPlayers ? (int)audience : null));
@@ -122,8 +124,8 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
         if (targets is not null && !targets.Select(x => new AccountId(x.AccountId)).Distinct().OrderBy(x => x.Value).SequenceEqual(preparation.Accounts.Distinct().OrderBy(x => x.Value)))
             throw Error(GmMailRefusal.Changed, "收件人的账号归属已改变，请重新预览。");
         var at = clock.GetUtcNow(); var expires = at + OfficialMailDelivery.Lifetime;
-        // The ceilings are read inside the sending transaction, so one send never mixes two revisions of them.
-        var grants = await rules.PrepareItemsAsync(input, at, await grantSettings.EffectiveAsync(token), token);
+        // The per-item rules are read inside the sending transaction, so one send never mixes two revisions of them.
+        var grants = await rules.PrepareItemsAsync(input, at, await GrantRulesAsync(token), MailGrantKind.OfficialGrant, token);
         var sent = new List<GmMailSentRecipient>();
         var allPlayers = input.AllPlayers ? await DeliverAllPlayersAsync(input, grants, expires, token) : (int?)null;
         if (targets is not null)
@@ -152,6 +154,13 @@ internal sealed class GmOfficialMailDomainService(IGmMailPersistence persistence
         if (!actor.Permissions.HasFlag(GmPermission.SendMail)) throw Error(GmMailRefusal.Forbidden, "没有发送官方邮件的权限。");
         return actor;
     }
+    /// <summary>
+    /// The per-item rules an official mail obeys. They live with the player portal's item policy because that is where
+    /// an administrator edits them; only the grant side of each rule is read here, so a rule never changes what a
+    /// player may claim for themselves.
+    /// </summary>
+    private async ValueTask<IReadOnlyList<PlayerPortalItemRule>> GrantRulesAsync(CancellationToken token) =>
+        (await portal.ReadSettingsAsync(token)).ItemPolicy.Overrides;
     /// <summary>Pages the whole server inside the command transaction: the batch stays all-or-nothing while memory stays bounded.</summary>
     private async ValueTask<int> DeliverAllPlayersAsync(GmMailInput input, IReadOnlyList<GmMailPreparedItem> grants, DateTimeOffset expires, CancellationToken token)
     {

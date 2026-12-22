@@ -7,7 +7,17 @@ public sealed record PlayerPortalLimits(long CeraPerGrant, long CeraPerDay, long
     public static PlayerPortalLimits None { get; } = new(0, 0, 0, 0, 0, 0);
 }
 
-/// <summary>One explicit per-item rule: it overrides the category switch and may lower the single-mail cap.</summary>
+/// <summary>
+/// One explicit per-item rule. <see cref="Allowed"/> overrides the player portal's category switch, and
+/// <see cref="MaxPerMail"/> is the one cap on how many copies of the item a single mail may carry: a positive number
+/// binds a player's self-service mail and a GM official mail alike.
+/// </summary>
+/// <remarks>
+/// A null cap means "this rule does not tighten the item", which leaves the item's own carry limit to decide. A cap of
+/// zero means "players may not claim this item at all": it refuses the player's self-service mail outright, while a GM's
+/// official mail — the highest authority, never blocked by an operator's switch — reads it as no cap and falls back to
+/// the carry limit. <see cref="Allowed"/> is separate again: it only overrides which category switch applies to a claim.
+/// </remarks>
 public sealed record PlayerPortalItemRule(int ItemId, bool Allowed, int? MaxPerMail = null);
 
 /// <summary>
@@ -18,9 +28,6 @@ public sealed record PlayerPortalItemRule(int ItemId, bool Allowed, int? MaxPerM
 public sealed record PlayerPortalItemPolicy(bool Equipment, bool Material, bool Consumable, bool Quest, bool Other, bool Mall,
     IReadOnlyList<PlayerPortalItemRule> Overrides)
 {
-    /// <summary>Hard cap the GM may lower but never raise for a player's single mail.</summary>
-    public const int DefaultMaxPerMail = Dfo.Server.Data.Administration.GmMailLimits.MaximumSingleGrant;
-
     public static PlayerPortalItemPolicy Default { get; } = new(false, true, true, true, true, false, []);
 
     public bool AllowsCategory(string category, bool mall = false) => mall ? Mall : category switch
@@ -33,19 +40,21 @@ public sealed record PlayerPortalItemPolicy(bool Equipment, bool Material, bool 
         _ => false,
     };
 
-    public bool? OverrideFor(int itemId)
-    {
-        foreach (var rule in Overrides)
-            if (rule.ItemId == itemId) return rule.Allowed;
-        return null;
-    }
+    public bool? OverrideFor(int itemId) => RuleFor(Overrides, itemId)?.Allowed;
 
     public bool Allows(string category, int itemId, bool mall = false) => OverrideFor(itemId) ?? AllowsCategory(category, mall);
 
-    public int? MaxPerMailFor(int itemId)
+    /// <summary>
+    /// The cap one mail of this item obeys, or null when the item's own carry limit decides. Zero refuses a player's
+    /// claim and is no cap at all for a GM's official mail, which the rule service decides by the mail's kind.
+    /// </summary>
+    public int? MaxPerMailFor(int itemId) => RuleFor(Overrides, itemId)?.MaxPerMail;
+
+    /// <summary>The one rule an item has, or null when it follows its category switch and its own carry limit.</summary>
+    public static PlayerPortalItemRule? RuleFor(IReadOnlyList<PlayerPortalItemRule> rules, int itemId)
     {
-        foreach (var rule in Overrides)
-            if (rule.ItemId == itemId) return rule.MaxPerMail;
+        foreach (var rule in rules)
+            if (rule.ItemId == itemId) return rule;
         return null;
     }
 }

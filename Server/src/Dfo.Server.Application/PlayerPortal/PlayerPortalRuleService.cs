@@ -55,9 +55,9 @@ internal sealed class PlayerPortalRuleService
         var policy = change.ItemPolicy ?? PlayerPortalItemPolicy.Default;
         var overrides = policy.Overrides ?? [];
         if (overrides.Count > MaximumItemRules) throw new ArgumentException($"单物品规则最多 {MaximumItemRules} 条。");
-        if (overrides.Any(rule => rule is null || rule.ItemId <= 0
-                || rule.MaxPerMail is < 1 or > PlayerPortalItemPolicy.DefaultMaxPerMail))
-            throw new ArgumentException($"单物品规则中的物品 ID 必须为正整数，单次上限须为 1..{PlayerPortalItemPolicy.DefaultMaxPerMail}。");
+        // The cap may be left out, which hands the decision to the item's own carry limit; a cap of zero closes the claim.
+        if (overrides.Any(rule => rule is null || rule.ItemId <= 0 || rule.MaxPerMail is < 0))
+            throw new ArgumentException($"单物品规则中的物品 ID 必须为正整数，单次上限须为 0..{MaximumLimit} 的整数（0 表示禁止玩家自助领取）。");
         var ordered = overrides.OrderBy(rule => rule.ItemId).ToArray();
         if (ordered.Select(rule => rule.ItemId).Distinct().Count() != ordered.Length)
             throw new ArgumentException("单物品规则不能重复配置同一物品。");

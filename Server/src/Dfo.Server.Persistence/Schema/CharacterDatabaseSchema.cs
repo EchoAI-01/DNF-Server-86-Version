@@ -19,7 +19,7 @@ namespace Dfo.Server.Persistence.Schema;
 internal static class CharacterDatabaseSchema
 {
     /// <summary>The shape this server reads and writes, as stamped in <c>user_version</c>.</summary>
-    public const int Version = 115;
+    public const int Version = 116;
 
     internal const string AuctionRestockSettingsDeclaration = """
         CREATE TABLE IF NOT EXISTS auction_restock_settings(
@@ -34,20 +34,6 @@ internal static class CharacterDatabaseSchema
     /// <summary>Creates the one-row auction restock preset table (schema 113 to 114).</summary>
     internal static void DeclareAuctionRestockSettings(SqliteConnection connection, SqliteTransaction? transaction) =>
         Apply(connection, transaction, [AuctionRestockSettingsDeclaration.TrimEnd(';')]);
-
-    internal const string GmMailGrantSettingsDeclaration = """
-        CREATE TABLE IF NOT EXISTS gm_mail_grant_settings(
-            id INTEGER PRIMARY KEY CHECK(id=1),
-            revision INTEGER NOT NULL CHECK(revision>=1),
-            input TEXT NOT NULL,
-            updated_at INTEGER NOT NULL,
-            updated_by TEXT NOT NULL
-        );
-        """;
-
-    /// <summary>Creates the one-row GM mail per-item grant ceiling table (schema 114 to 115).</summary>
-    internal static void DeclareGmMailGrantSettings(SqliteConnection connection, SqliteTransaction? transaction) =>
-        Apply(connection, transaction, [GmMailGrantSettingsDeclaration.TrimEnd(';')]);
 
     internal const string PcRoomTimePointDeclaration = """
         CREATE TABLE IF NOT EXISTS event_pcroom_timepoint (
@@ -168,7 +154,7 @@ internal static class CharacterDatabaseSchema
     private static readonly string[] Tables = (TableDeclarations + "\n" + PvpTotalMatchTeamsDeclaration + "\n"
         + PvpMatchRatingResultsDeclaration + "\n" + PvpTotalMatchRatingResultsDeclaration + "\n" + PvpDailyMissionsDeclaration
         + "\n" + PvpDailyMissionMetricsDeclaration + "\n" + PvpColosseumDeclaration + "\n" + PcRoomTimePointDeclaration
-        + "\n" + AuctionRestockSettingsDeclaration + "\n" + GmMailGrantSettingsDeclaration)
+        + "\n" + AuctionRestockSettingsDeclaration)
         .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static readonly string[] Indexes = (IndexDeclarations + "\n" + PvpMatchRatingResultsIndexDeclaration + "\n"

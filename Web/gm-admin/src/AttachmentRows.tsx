@@ -5,10 +5,12 @@ import { EquipModal } from './EquipEditor';
 import { briefOf, ItemIcon, ItemName } from './itemInfo';
 import { equipKey, equipText, equipmentTypes, itemCategories, itemRarities, type ItemCatalogDetails, type ItemEquipmentOptions, type ItemInput } from './items';
 
-/* Attachment rows shared by mail / template (equipment configurable) and initialization (count only). */
-export function AttachmentRows({ items, details, failed, onRetry, onChange, equipConfig = true, perLabel = '/人', empty, locked = false }: {
+/* Attachment rows shared by mail / template (equipment configurable) and initialization (count only).
+   `noteOf` adds one line under an item's own text; it never blocks the row, so it is where a rule's side effect is said. */
+export function AttachmentRows({ items, details, failed, onRetry, onChange, equipConfig = true, perLabel = '/人', empty, locked = false, noteOf }: {
   items: ItemInput[]; details: Record<number, ItemCatalogDetails | undefined>; failed?: Record<number, string>; onRetry?: () => void;
   onChange: (items: ItemInput[]) => void; equipConfig?: boolean; perLabel?: string; empty: string; locked?: boolean;
+  noteOf?: (itemId: number) => string | undefined;
 }) {
   const [editing, setEditing] = useState<number | null>(null);
   if (items.length === 0) return <div className="empty-line">{empty}</div>;
@@ -28,6 +30,7 @@ export function AttachmentRows({ items, details, failed, onRetry, onChange, equi
           {itemCategories[entry!.category] ?? entry!.category}{entry!.equipmentType ? ` · ${equipmentTypes[entry!.equipmentType] ?? entry!.equipmentType}` : ''}{entry!.level !== null ? ` · Lv.${entry!.level}` : ''}
           {entry!.rarity !== null && <> · <span className={`r${entry!.rarity}`}>{itemRarities[entry!.rarity]}</span></>}
           {eq && equipConfig && <> · <span className={state ? 'state-on' : ''}>{state || '默认状态（最上级）'}</span> · 每件占 1 格</>}</>}</span>
+        {noteOf?.(item.itemId) && <span className="meta note">{noteOf(item.itemId)}</span>}
       </div>
       <div className="att-side">
         {eq && equipConfig && <Button size="small" icon={<ToolOutlined />} disabled={locked} aria-label={`配置附件 ${index + 1}`} onClick={() => setEditing(index)}>配置</Button>}

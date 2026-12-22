@@ -184,22 +184,35 @@ public sealed class PlayerPortalMailHttpTests
         Assert.Equal("发给 小明：正文", (await SentAsync(await player.SendMailAsync(csrf, A1, body: "只有正文"))).GetProperty("receipt").GetProperty("summary").GetString());
     }
 
-    /// <summary>A GM per-item cap lowers the default 1000; the shared mail rule still enforces the hard 1000.</summary>
+    /// <summary>
+    /// The per-item cap as a player's own mail reads it: the item's own carry limit refuses first, a configured cap
+    /// tightens it, and a cap of zero closes the item to self-service instead of limiting it.
+    /// </summary>
     [Fact]
-    public async Task Per_item_and_hard_single_mail_caps_refuse_oversized_attachments()
+    public async Task The_per_item_caps_refuse_an_oversized_and_a_forbidden_attachment()
     {
         var (host, player, csrf) = await StartAsync();
         await using var _ = host; using var __ = player;
+        // Item 3 is one 1000-piece pile and has no rule yet, so its carry limit is what refuses.
+        var pile = await AssertRefusedAsync(await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 1001 }]),
+            HttpStatusCode.Conflict, "limit_exceeded");
+        Assert.Equal("物品 3 单次最多发放 1000 个。", pile.GetProperty("message").GetString());
+
         await host.ExecuteAsync("""UPDATE player_portal_settings SET item_overrides='[{"itemId":3,"allowed":true,"maxPerMail":5}]',revision=revision+1;""");
         var over = await AssertRefusedAsync(await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 6 }]),
             HttpStatusCode.Conflict, "limit_exceeded");
-        Assert.Equal("物品 3 单次最多 5 个。", over.GetProperty("message").GetString());
-        var hard = await player.SendMailAsync(csrf, A1, items: [new { itemId = 3037, count = 1001 }]);
-        Assert.Equal(HttpStatusCode.BadRequest, hard.StatusCode);
-        Assert.Equal("物品 3037 单次最多发放 1000 个。", (await JsonAsync(hard)).GetProperty("message").GetString());
+        Assert.Equal("物品 3 单次最多发放 5 个。", over.GetProperty("message").GetString());
         Assert.Equal("0:0:0", await MailboxAsync(host));
         using var accepted = await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 5 }]);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(["5"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments WHERE item_template_id=3;"));
+
+        // A cap of zero closes the item to self-service, it is not a very small limit: even a single copy is refused.
+        // A GM's official mail is not touched by it, which GmMailGrantLimitHttpTests covers on the other side.
+        await host.ExecuteAsync("""UPDATE player_portal_settings SET item_overrides='[{"itemId":3,"allowed":true,"maxPerMail":0}]',revision=revision+1;""");
+        var forbidden = await AssertRefusedAsync(await player.SendMailAsync(csrf, A1, items: [new { itemId = 3, count = 1 }]),
+            HttpStatusCode.BadRequest, "invalid");
+        Assert.Equal("物品 3 已禁止自助领取。", forbidden.GetProperty("message").GetString());
         Assert.Equal(["5"], await host.ReadAsync("SELECT item_count FROM mailbox_attachments WHERE item_template_id=3;"));
     }
 

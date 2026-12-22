@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Input, InputNumber, Popconfirm, Select, Table } from 'antd';
 import { CloseOutlined, ExclamationCircleFilled, GlobalOutlined, PlusOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons';
 import { api, ApiError, type PlayerPage } from './api';
+import { quietApi } from './quietApi';
+import type { PlayerPortalSettings } from './playerApi';
 import { useNav } from './AdminApp';
 import { AttachmentRows } from './AttachmentRows';
 import { careerName, DEFAULT_MAIL_BODY, mailDisplayText, nf, numberFormat, utf8Bytes } from './format';
@@ -58,6 +60,19 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
   useEffect(() => { if (revision === undefined && draft.data) setRevision(draft.data.revision); }, [draft.data, revision]);
   const templates = useGmRead<MailDocument[]>('mail/templates', onExpired, onDenied);
   const items = useItemDetails('mail', input.items.map(item => item.itemId), access);
+  // A rule capped at zero closes the item to a player's own claim; a GM's mail is not touched by it, so the panel only
+  // says it. The rules live behind the portal settings route, so only a full administrator can read them at all.
+  const [claimClosed, setClaimClosed] = useState<Record<number, true>>({});
+  useEffect(() => {
+    let active = true;
+    if (!nav.can('All')) return;
+    void quietApi<PlayerPortalSettings>('player-portal/settings').then(settings => {
+      if (active && settings) setClaimClosed(Object.fromEntries(settings.itemPolicy.overrides
+        .filter(rule => rule.maxPerMail === 0).map(rule => [rule.itemId, true as const])));
+    });
+    return () => { active = false; };
+  }, [nav.can('All')]);
+  const claimClosedOf = (itemId: number) => claimClosed[itemId] ? '该物品已禁止玩家自助领取，不影响这封邮件' : undefined;
   const [step, setStep] = useState(0); const [preview, setPreview] = useState<MailPreview>(); const requestId = useRef('');
   const [picker, setPicker] = useState(false);
   const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -130,10 +145,10 @@ export function MailComposer({ seed, onExpired, onDenied }: { seed?: MailSeed } 
               <MailFields input={input} update={update} prefix="mail" locked={locked} />
             </Panel>
             <Panel title="附件" count={`${items.ready ? used : '…'}/10 格`} flush tools={<>
-              {nav.can('All') && <Button size="small" type="text" disabled={locked} onClick={() => nav.go('/mail-limits')}>单物品上限</Button>}
+              {nav.can('All') && <Button size="small" type="text" disabled={locked} onClick={() => nav.go('/player-portal')}>单物品规则</Button>}
               <Button size="small" icon={<PlusOutlined />} disabled={locked} onClick={() => setPicker(true)}>添加物品</Button></>}>
               <AttachmentRows items={input.items} details={items.details} failed={items.failed} onRetry={items.retry} locked={locked} onChange={rows => update({ items: rows })}
-                empty="背包空空如也，点右上角“添加物品”" />
+                noteOf={claimClosedOf} empty="背包空空如也，点右上角“添加物品”" />
             </Panel>
           </>}
           {step === 1 && <Recipients input={input} known={known} locked={locked} {...access} onSeen={rows => setKnown(old => ({ ...old, ...Object.fromEntries(rows.map(r => [r.characterId, r])) }))}

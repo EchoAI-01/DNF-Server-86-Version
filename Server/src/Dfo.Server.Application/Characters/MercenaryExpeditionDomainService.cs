@@ -77,7 +77,8 @@ internal sealed class MercenaryExpeditionDomainService(ICharacterTable rosterTab
         IReadOnlyList<GmMailPreparedItem> grants;
         try
         {
-            grants = await mailRules.PrepareItemsAsync(input, now, GmMailGrantSettings.Empty, ct).ConfigureAwait(false);
+            // The expedition's reward is the game's own mail, not an operator's grant, so no per-item rule tightens it.
+            grants = await mailRules.PrepareItemsAsync(input, now, [], MailGrantKind.OfficialGrant, ct).ConfigureAwait(false);
         }
         catch (GmMailException error) when (item is not null && error.Reason == GmMailRefusal.Invalid)
         {

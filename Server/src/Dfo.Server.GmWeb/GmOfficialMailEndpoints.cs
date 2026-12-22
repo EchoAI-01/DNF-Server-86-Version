@@ -1,7 +1,6 @@
 using Dfo.Server.Data.Inventory;
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Dfo.Server.Abstractions.Administration;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Application.Administration;
@@ -20,7 +19,6 @@ namespace Dfo.Server.GmWeb;
 internal static class GmOfficialMailEndpoints
 {
     private const string Prefix = "/api/gm/v1/mail";
-    private static readonly JsonSerializerOptions LimitsJson = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     internal static void Map(RouteGroupBuilder group)
     {
         Get("/draft", GmMailQuery.Draft); Get("/templates", GmMailQuery.Templates);
@@ -39,12 +37,6 @@ internal static class GmOfficialMailEndpoints
         Edit("/templates/{id}", "PUT", GmMailEdit.UpdateTemplate, HttpRouteOperation.MailUpdateTemplate);
         Edit("/templates/{id}", "DELETE", GmMailEdit.DeleteTemplate, HttpRouteOperation.MailDeleteTemplate);
         Map("POST", "/send", HttpRouteOperation.MailSend, async (HttpContext c) => new SendGmMailCommand(Secret(c), await Read(c)));
-        // The per-item ceilings decide how much one mail may hand out, so only a full administrator reads or replaces the list.
-        var limits = new GmRequiredPermission(GmPermission.All);
-        GmRouteMapping.Map(group, "GET", Prefix + "/grant-limits", HttpRouteOperation.MailGrantLimits,
-            (HttpContext c) => new QueryGmMailGrantLimitsCommand(Secret(c)), limits, GmFailurePolicy.OfficialMail);
-        GmRouteMapping.Map(group, "PUT", Prefix + "/grant-limits", HttpRouteOperation.MailGrantLimitsChange,
-            async (HttpContext c) => new SaveGmMailGrantLimitsCommand(Secret(c), await ReadGrantLimits(c)), limits, GmFailurePolicy.OfficialMail);
         void Get(string path, GmMailQuery kind) => Map("GET", path, kind switch
         {
             GmMailQuery.Draft => HttpRouteOperation.MailDraft, GmMailQuery.Templates => HttpRouteOperation.MailTemplates,
@@ -72,14 +64,6 @@ internal static class GmOfficialMailEndpoints
     private static IResult Error(int status, string message, string? outcome = null) => Results.Json(new { message, outcome }, statusCode: status);
     private static string Secret(HttpContext context) => context.Request.Cookies[GmAccessBoundary.SessionCookie]!;
     private static Guid Id(string id) => Guid.TryParse(id, out var value) && value != Guid.Empty ? value : throw new GmMailException(GmMailRefusal.Invalid, "编号无效。");
-    /// <summary>The ceiling list is one document: 500 entries of it stay well inside the route body limit.</summary>
-    private static async Task<GmMailGrantSettingsChange> ReadGrantLimits(HttpContext context)
-    {
-        if (!context.Request.HasJsonContentType() || context.Request.ContentLength > 65536)
-            throw new GmMailException(GmMailRefusal.Invalid, "发放上限请求超过 64 KiB 或不是 JSON。");
-        return await context.Request.ReadFromJsonAsync<GmMailGrantSettingsChange>(LimitsJson, cancellationToken: context.RequestAborted)
-            ?? throw new GmMailException(GmMailRefusal.Invalid, "发放上限字段缺失。");
-    }
     private static GmMailInput Input(GmMailEditorRequest input) => new(input.Title, input.Body, input.RecipientIds, input.Items, input.Gold, input.AllPlayers);
     private static async Task<GmMailEditorRequest> Read(HttpContext context)
     {

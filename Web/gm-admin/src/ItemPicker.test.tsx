@@ -48,6 +48,21 @@ beforeEach(() => {
   mocked.mockImplementation(async (path, payload, method) => path === 'mail/draft' && payload ? { ...draft, revision: draft.revision + 1, input: payload } : original(path, payload, method));
 });
 
+it('附件面板提示已禁止玩家自助领取的物品，不阻止这封邮件', async () => {
+  const original = mocked.getMockImplementation()!;
+  const settings = { enabled: true, goldEnabled: true, ceraEnabled: true, mailEnabled: true, revision: 1,
+    limits: { ceraPerGrant: 0, ceraPerDay: 0, tokenCeraPerGrant: 0, tokenCeraPerDay: 0, mailGoldPerMail: 0, mailsPerDay: 0 },
+    itemPolicy: { equipment: true, material: true, consumable: true, quest: true, other: true, mall: false,
+      overrides: [{ itemId: 3037, allowed: true, maxPerMail: 0 }] } };
+  mocked.mockImplementation(async (path, payload, method) => path === 'player-portal/settings' ? settings
+    : path === 'auth/session' ? { ...identity, permissions: ['QueryPlayers', 'SendMail', 'GrantCera', 'ViewAudit'] }
+    : original(path, payload, method));
+  await composeWith([{ itemId: 3037, count: 5 }]);
+  expect(await screen.findByText('该物品已禁止玩家自助领取，不影响这封邮件')).toBeTruthy();
+  // The note is said and that is all: the quantity stays editable and the row stays in the mail.
+  expect((screen.getByLabelText('附件 1 数量') as HTMLInputElement).disabled).toBe(false);
+});
+
 it('连续配置多张卡片，统一加入：堆叠物只带数量，装备带品级、强化与锻造', async () => {
   await composeWith(); const dialog = await picker();
   fireEvent.click(await within(dialog).findByRole('button', { name: '添加物品 3037' }));

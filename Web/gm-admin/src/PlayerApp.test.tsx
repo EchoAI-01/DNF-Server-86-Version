@@ -221,6 +221,14 @@ describe('发邮件', () => {
     const count = await screen.findByLabelText('数量 1') as HTMLInputElement;
     expect(count.getAttribute('aria-valuemax')).toBe('5');
   });
+  it('上限为 0 的物品不能再自助领取', async () => {
+    me.portal.itemLimits = [{ itemId: 3037, maxPerMail: 0 }];
+    await open('/player/mail');
+    fireEvent.click(await screen.findByRole('radio', { name: /角色一/ }));
+    fireEvent.change(screen.getByLabelText('物品搜索'), { target: { value: '晶块' } });
+    fireEvent.click(await screen.findByRole('button', { name: '添加物品 3037' }));
+    expect(await screen.findByText('该物品已禁止自助领取')).toBeTruthy();
+  });
   it('物品堆叠上限也会限制输入数量', async () => {
     materialDetails.stackLimit = 100;
     await open('/player/mail');

@@ -236,6 +236,8 @@ kbd { font-family: var(--font-data); font-size: 10.5px; padding: 1px 5px; border
 .att:last-child { border-bottom: 0; }
 .att .info { min-width: 0; display: grid; gap: 2px; }
 .att .meta { font-size: 12px; color: var(--ink-3); }
+/* A rule's side effect under an attachment: said, never a reason to block the row. */
+.att .meta.note { color: var(--attn, #b45309); }
 .equip { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; font-size: 12.5px; }
 .att-side { display: flex; gap: 4px; align-items: center; }
 .tile { width: 34px; height: 34px; border-radius: 3px; border: 1.5px solid; background: var(--slot); display: grid; place-items: center; font-family: var(--font-letter); font-weight: 700; font-size: 14px; flex-shrink: 0; }
