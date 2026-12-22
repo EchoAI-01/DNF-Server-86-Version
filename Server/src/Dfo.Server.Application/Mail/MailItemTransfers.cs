@@ -85,12 +85,8 @@ internal sealed class MailItemTransfers(IItemPlacementRuleService placements,
         {
             var amount = Math.Min(count, item.Count);
             var record = await container.TakeAsync(item, amount, ct).ConfigureAwait(false);
-            if (transferredAttribute is { } attribute)
-            {
-                var snapshot = record.Snapshot;
-                await lifecycle.DeleteItemAsync(record, ct).ConfigureAwait(false);
-                record = await lifecycle.CreateAsync(snapshot with { Attribute = attribute }, ct).ConfigureAwait(false);
-            }
+            record = await ItemTransfer.ApplyTransferredAttributeAsync(
+                lifecycle, record, transferredAttribute, ct).ConfigureAwait(false);
             records.Add(record);
             changes.Add(new(character, new(container.Space, item.SlotIndex), itemId, -amount, null));
             count -= amount;

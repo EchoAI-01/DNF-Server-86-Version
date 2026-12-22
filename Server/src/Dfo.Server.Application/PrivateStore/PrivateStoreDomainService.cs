@@ -11,6 +11,7 @@ using Dfo.Server.Abstractions.Sessions;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Abstractions.World;
 using Dfo.Server.Application.Activities;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Application.Mail;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
@@ -209,12 +210,8 @@ internal sealed class PrivateStoreDomainService(
         if (record.IsPile)
         {
             var decision = await transferRules.CanSendAsync(record.Snapshot, sameAccount: false, ct).ConfigureAwait(false);
-            if (decision.TransferredAttribute is { } attribute)
-            {
-                var snapshot = record.Snapshot;
-                await lifecycle.DeleteItemAsync(record, ct).ConfigureAwait(false);
-                record = await lifecycle.CreateAsync(snapshot with { Attribute = attribute }, ct).ConfigureAwait(false);
-            }
+            record = await ItemTransfer.ApplyTransferredAttributeAsync(
+                lifecycle, record, decision.TransferredAttribute, ct).ConfigureAwait(false);
         }
         var changes = new List<MailAssetChange> { new(buyer.CharacterId, null, 0, -(int)price, buyerGold) };
         if (!await TryPutAsync(buyer.CharacterId, record, changes, ct).ConfigureAwait(false)) throw Refuse(PrivateStoreRefusal.NoRoom);

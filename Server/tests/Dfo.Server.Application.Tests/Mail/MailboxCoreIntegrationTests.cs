@@ -410,6 +410,39 @@ public sealed partial class MailboxCoreIntegrationTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Limited_mail_skips_spent_stacks_and_only_changes_the_sent_parts(bool sameAccount)
+    {
+        const int limited = 1002;
+        await TestGameplay.RunAsync(async () =>
+        {
+            using var fixture = new MailFixture();
+            if (!sameAccount)
+                fixture.Sql("INSERT INTO accounts(account_id,m_id) VALUES(2,'mail-other'); UPDATE characters SET account_id=2 WHERE character_id=2;");
+            await fixture.SeedStackAsync(Sender, 121, limited, 3, 3);
+            await fixture.SeedStackAsync(Sender, 122, limited, 2, 3, attribute: 0x25);
+            await fixture.SeedStackAsync(Sender, 123, limited, 5, 3, attribute: 0x45);
+            var mail = new MailBuilder(MailSource.FromCharacter(Sender), Recipient).AddStackable(limited, 4).Build();
+
+            fixture.Sql("CREATE TRIGGER fail_limited_mail BEFORE INSERT ON mailbox_messages BEGIN SELECT RAISE(ABORT,'mail test failure'); END");
+            await Assert.ThrowsAsync<SqliteException>(() => fixture.Mail.SendAsync(mail).AsTask());
+            Assert.Equal(new (int, byte)[] { (3, 0), (2, 0x25), (5, 0x45) },
+                await fixture.StackPartsAsync(Sender, limited));
+            Assert.Equal(0, fixture.InboxRows(Recipient));
+            fixture.Sql("DROP TRIGGER fail_limited_mail");
+
+            var sent = await fixture.Mail.SendAsync(mail);
+            Assert.Equal(new[] { -2, -2 }, sent.Changes.Where(change => change.ItemId == limited).Select(change => change.Count));
+            Assert.Equal(new (int, byte)[] { (3, 0), (3, 0x45) }, await fixture.StackPartsAsync(Sender, limited));
+            var attachment = Assert.Single(Assert.Single(await fixture.Mail.InboxAsync(Recipient)).Attachments);
+            await fixture.Mail.ClaimAsync(Recipient, attachment.Id);
+            Assert.Equal(new (int, byte)[] { (2, 0x05), (2, 0x25) },
+                (await fixture.StackPartsAsync(Recipient, limited)).OrderBy(part => part.Attribute));
+        });
+    }
+
     [Fact]
     public async Task AccountMaterialAttachmentsUseAccountBalanceAndRollbackWithMail()
     {
@@ -590,7 +623,7 @@ public sealed partial class MailboxCoreIntegrationTests
         public MailFixture Reopen() => new(directory, Clock, false, configure);
 
         public async Task SeedStackAsync(CharacterId owner, int slot, int itemId, int count, byte kind,
-            InventoryContainerType container = InventoryContainerType.Main, int expireTime = 0)
+            InventoryContainerType container = InventoryContainerType.Main, int expireTime = 0, byte attribute = 0)
         {
             var scope = (DomainTransactionScope)provider.GetRequiredService<IDomainTransactionAccessor>();
             await using var transaction = scope.Begin();
@@ -599,7 +632,8 @@ public sealed partial class MailboxCoreIntegrationTests
             var id = ContainerId.ForCharacter(owner, container);
             if (await session.GetAsync(id, slot, default) is { } old)
                 await session.DeleteItemAsync(await session.TakeAsync(old, null, default), default);
-            await session.PutAsync(id, slot, await session.CreateAsync(ItemSnapshot.FromCore(StackableItemCore.Create(kind, itemId, count) with { ExpireTime = expireTime }, true), default), default);
+            var core = StackableItemCore.Create(kind, itemId, count) with { ExpireTime = expireTime, Attribute = attribute };
+            await session.PutAsync(id, slot, await session.CreateAsync(ItemSnapshot.FromCore(core, true), default), default);
             await transaction.CommitAsync(default);
         }
 
@@ -638,14 +672,18 @@ public sealed partial class MailboxCoreIntegrationTests
         public int EquipmentSlots(CharacterId owner, int uid) => Scalar(
             $"SELECT COUNT(*) FROM item_slots WHERE owner_scope='character' AND owner_id={owner.Value} AND core_uid={uid}");
 
-        public async Task<int> StackAsync(CharacterId owner, int itemId)
+        public async Task<int> StackAsync(CharacterId owner, int itemId) =>
+            (await StackPartsAsync(owner, itemId)).Sum(part => part.Count);
+
+        public async Task<(int Count, byte Attribute)[]> StackPartsAsync(CharacterId owner, int itemId)
         {
             var store = provider.GetRequiredService<IItemDomainStore>();
             var tx = new DomainTransaction();
             try
             {
                 var rows = await store.SessionIn(tx).GetAllAsync(ContainerId.ForCharacter(owner, InventoryContainerType.Main), default);
-                return rows.Where(x => x.ItemId == itemId).Sum(x => x.Count);
+                return rows.Where(x => x.ItemId == itemId).OrderBy(x => x.SlotIndex)
+                    .Select(x => (x.Count, x.Core.Attribute)).ToArray();
             }
             finally { await tx.RollbackAsync(); }
         }
@@ -682,12 +720,18 @@ public sealed partial class MailboxCoreIntegrationTests
         private sealed class MailDefinitions : IMailItemDefinitionSource
         {
             public ValueTask<MailItemDefinition?> GetAsync(int itemId, CancellationToken ct) =>
-                ValueTask.FromResult<MailItemDefinition?>(new(itemId is 2000 or 3001 ? MailItemAttachType.Trade : itemId == 1001 ? MailItemAttachType.Account : MailItemAttachType.Free, "test declaration", null));
+                ValueTask.FromResult<MailItemDefinition?>(new(itemId switch
+                {
+                    2000 or 3001 => MailItemAttachType.Trade,
+                    1001 => MailItemAttachType.Account,
+                    1002 => MailItemAttachType.TradeLimit,
+                    _ => MailItemAttachType.Free,
+                }, "test declaration", null));
         }
         private sealed class MailPlacements : IItemPlacementDefinitionSource
         {
             public ValueTask<ItemPlacement?> GetAsync(int itemId, CancellationToken ct) => itemId == int.MaxValue
-                ? ValueTask.FromResult<ItemPlacement?>(null) : itemId == 1001
+                ? ValueTask.FromResult<ItemPlacement?>(null) : itemId is 1001 or 1002
                 ? ValueTask.FromResult<ItemPlacement?>(new ItemPlacement(3, 1000, new BusinessSlotRange(BusinessInventorySpace.Material, 0, 55)))
                 : itemId == 3037
                 ? ValueTask.FromResult<ItemPlacement?>(new ItemPlacement(11, 1000, new BusinessSlotRange(BusinessInventorySpace.Material, 0, 1)))
