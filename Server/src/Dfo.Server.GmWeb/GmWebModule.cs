@@ -42,7 +42,11 @@ public sealed class GmWebModule(IConfiguration configuration) : IHttpApiFeature
         {
             var forwarded = new ForwardedHeadersOptions
             {
-                ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+                // The host must be forwarded too: the same-origin check compares the browser's Origin
+                // against Scheme://Host, and behind a reverse proxy the listener's own host is the
+                // proxy's upstream address, which never matches what the browser used.
+                ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+                    | ForwardedHeaders.XForwardedHost,
                 ForwardLimit = 1,
             };
             // The defaults trust 127.0.0.0/8 and ::1; only the configured addresses may forward.
