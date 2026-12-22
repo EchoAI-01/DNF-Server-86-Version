@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Cryptography;
 using System.Text;
 using Dfo.Server.Abstractions.Administration;
@@ -6,7 +8,7 @@ using Dfo.Server.Data.Administration;
 namespace Dfo.Server.Application.Administration;
 
 internal sealed class GmAccessDomainService(IGmAdministrationPersistence persistence,
-    IGmAuditDomainService audit, TimeProvider clock) : IGmAccessDomainService
+    IGmAuditDomainService audit, [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock) : IGmAccessDomainService
 {
     public ValueTask<bool> IsInitializedAsync(CancellationToken cancellationToken) => persistence.HasAdministratorAsync(cancellationToken);
     public async ValueTask<bool> BootstrapAsync(string loginName, string? passwordRecord, GmPermission permissions, CancellationToken cancellationToken)

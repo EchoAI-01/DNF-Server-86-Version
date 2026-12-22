@@ -76,14 +76,14 @@ public sealed class GmAuthenticationHttpTests
     public async Task MissingBootstrapFieldAndExpiredSessionAreRejected()
     {
         await using (var missing = await GmTestHost.StartAsync(password: "")) Assert.Empty(await missing.ReadAsync("SELECT id FROM gm_administrators;"));
-        var clock = new GmTestClock(); await using var host = await GmTestHost.StartAsync(clock: clock);
+        var clock = new GmTestClock(); await using var host = await GmTestHost.StartAsync(infrastructureClock: clock);
         Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync(await host.CsrfAsync())).StatusCode); clock.Advance(TimeSpan.FromHours(8));
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/gm/v1/auth/session")).StatusCode);
     }
     [Fact]
     public async Task FailuresAreAuditedAndLimitedWithoutRevokingExistingSession()
     {
-        var clock = new GmTestClock(); await using var host = await GmTestHost.StartAsync(clock: clock);
+        var clock = new GmTestClock(); await using var host = await GmTestHost.StartAsync(infrastructureClock: clock);
         Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync(await host.CsrfAsync())).StatusCode); var csrf = await host.CsrfAsync();
         for (var i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await host.LoginAsync(csrf, password: "wrong-password")).StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await host.LoginAsync(csrf, password: "wrong-password")).StatusCode);

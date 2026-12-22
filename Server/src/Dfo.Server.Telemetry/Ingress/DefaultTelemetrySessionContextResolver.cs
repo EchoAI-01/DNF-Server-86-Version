@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Abstractions.Telemetry;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.Telemetry;
@@ -7,7 +9,7 @@ namespace Dfo.Server.Telemetry.Ingress;
 /// <summary>
 /// Fallback session context resolver when the telemetry module is composed without the Application module.
 /// </summary>
-internal sealed class DefaultTelemetrySessionContextResolver(TimeProvider clock) : ITelemetrySessionContextResolver
+internal sealed class DefaultTelemetrySessionContextResolver([FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock) : ITelemetrySessionContextResolver
 {
     public TelemetrySessionResolution Resolve(NetworkConnectionContext connection)
     {

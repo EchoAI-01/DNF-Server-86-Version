@@ -36,7 +36,8 @@ internal sealed class GmTestHost(IHost host, HttpClient client, string directory
     internal static async Task<GmTestHost> StartAsync(string? administrator = "operator", string password = Password, string permissions = "All", string? directory = null,
         CookieContainer? cookies = null, TimeProvider? clock = null, bool remoteConnection = false, bool https = false, GmAuditFault? fault = null,
         IReadOnlyDictionary<string, string?>? configuration = null, Action<IServiceCollection>? configureServices = null, int? listenerPort = null,
-        bool realContent = false, Func<IHttpApiFeature, IHttpApiFeature>? wrapFeature = null, bool peerOverride = false)
+        bool realContent = false, Func<IHttpApiFeature, IHttpApiFeature>? wrapFeature = null, bool peerOverride = false,
+        TimeProvider? infrastructureClock = null)
     {
         directory ??= NewDirectory();
         // Keep the ephemeral port listening until Kestrel takes the same socket.
@@ -66,7 +67,16 @@ internal sealed class GmTestHost(IHost host, HttpClient client, string directory
             var builder = Microsoft.Extensions.Hosting.Host.CreateDefaultBuilder().ConfigureLogging(logging => logging.AddProvider(logs))
                 .ConfigureAppConfiguration((_, sources) => { sources.Sources.Clear(); sources.AddConfiguration(config); })
                 .AddServerModules(new InfrastructureModule(), new PersistenceModule(), new ApplicationModule()).ConfigureGameServer()
-                .ConfigureServices(services => { if (!realContent) GmMailTestContent.Register(services); if (clock is not null) services.AddSingleton(clock); if (fault is not null) services.AddSingleton<IGmAuditDomainService>(provider => new GmFaultAudit(provider.GetRequiredService<IGmAdministrationPersistence>(), fault)); configureServices?.Invoke(services); });
+                .ConfigureServices(services =>
+                {
+                    if (!realContent) GmMailTestContent.Register(services);
+                    if (clock is not null) services.AddSingleton(clock);
+                    if (infrastructureClock is not null)
+                        services.AddKeyedSingleton(Dfo.Server.Abstractions.Timing.InfrastructureTime.Key, infrastructureClock);
+                    if (fault is not null)
+                        services.AddSingleton<IGmAuditDomainService>(provider => new GmFaultAudit(provider.GetRequiredService<IGmAdministrationPersistence>(), fault));
+                    configureServices?.Invoke(services);
+                });
             var listenerUsed = false;
             if (listener is not null)
             {

@@ -108,7 +108,7 @@ public sealed class GameAcceptQuestCommandHandler(
                             material.SlotIndex,
                             material.ItemId,
                             material.Value))],
-                        DateTimeOffset.UtcNow)],
+                        clock.GetUtcNow())],
                     []),
                 cancellationToken).ConfigureAwait(false);
         }

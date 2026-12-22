@@ -160,7 +160,7 @@ public sealed class AccountEntryLoadCharacterizationTests
             new SqliteAccountSettingsTable(database),
             new PremiumServiceDomainService(new SqliteAccountPremiumTable(database), TestRequired.TransactionScope(), TimeProvider.System, null!, new DisabledDefaultPremiumSettings(), Dfo.Server.Application.PremiumContracts.PremiumContractsRegistration.BuiltIn),
             new SqliteAccountLotteryProgressTable(database),
-            new SqliteCharacterTable(database),
+            new SqliteCharacterTable(database, TimeProvider.System),
             new SqliteCharacterConditionTable(database),
             new SqliteCharacterBuyRestrictTable(database),
             new SqliteCharacterMercenarySupportTable(database));

@@ -40,6 +40,7 @@ public sealed class GamePrivateStoreCommandHandler(
     ICommandWorkUnits units,
     IGameCommandOutbox outbox,
     ICommandProjections projections,
+    TimeProvider clock,
     ILogger<GamePrivateStoreCommandHandler> logger) : ICommandHandler<GamePrivateStoreCommand, bool>
 {
     // 70 error codes (ENUM_* in df_game_r): 62 cannot create, 63 no permission, 57 no such slot,
@@ -236,7 +237,7 @@ public sealed class GamePrivateStoreCommandHandler(
         _ = await projections.ProjectAsync(new NotificationAudience.TheseSessions(watchers), new PrivateStoreBroadcast(left), ct).ConfigureAwait(false);
         if (purchase.SellerGold is { } gold)
             _ = await projections.ProjectAsync(new NotificationAudience.TheseSessions([sellerSession]),
-                new PrivateStoreBroadcast(GameInventoryDelivery.CarriedGoldNotification(gold, DateTimeOffset.UtcNow)), ct).ConfigureAwait(false);
+                new PrivateStoreBroadcast(GameInventoryDelivery.CarriedGoldNotification(gold, clock.GetUtcNow())), ct).ConfigureAwait(false);
     }
 
     private SelectedSessionRecipient CaptureSeller(SelectedSessionIdentity seller)

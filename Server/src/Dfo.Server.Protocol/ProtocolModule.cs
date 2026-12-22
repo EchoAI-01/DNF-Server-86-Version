@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Protocol.Game.CaptureObjectMission;
 using Dfo.Server.Protocol.Game.ImageCommunication;
 using Dfo.Server.Protocol.Game.ExpertJobs;
@@ -381,6 +382,7 @@ public sealed class ProtocolModule : IServerModule
         services.AddCrystalContractSlice();
         services.AddTownProjectionSlice();
         services.AddAccountRosterSlice();
+        services.AddInfrastructureTime();
         services.TryAddSingleton<ChannelProtocolKeyProvider>();
         services.AddSelectCharacterSlice();
         Dfo.Server.Protocol.Game.OnlineTicketRefill.OnlineTicketRefillProtocolRegistration.AddOnlineTicketRefillSlice(services);

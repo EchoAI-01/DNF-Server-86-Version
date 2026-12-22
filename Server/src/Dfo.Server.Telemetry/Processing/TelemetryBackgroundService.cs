@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Frozen;
 using Dfo.Server.Abstractions.Telemetry;
 using Dfo.Server.Data.Networking;
@@ -32,7 +34,7 @@ internal sealed class TelemetryBackgroundService : BackgroundService
         IEnumerable<ITelemetryPayloadParser> parsers,
         TelemetrySqliteStore store,
         TelemetryOptions options,
-        TimeProvider clock,
+        [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock,
         ILogger<TelemetryBackgroundService> logger)
     {
         ArgumentNullException.ThrowIfNull(pipeline);

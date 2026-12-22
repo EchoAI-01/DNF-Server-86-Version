@@ -115,7 +115,7 @@ public sealed class PlayerPortalAuthenticationHttpTests
     public async Task A_session_expires_eight_hours_after_login_however_it_is_used()
     {
         var clock = new GmTestClock();
-        await using var host = await GmTestHost.StartAsync(clock: clock);
+        await using var host = await GmTestHost.StartAsync(infrastructureClock: clock);
         await SeedAccountAsync(host, 1, "alice"); await SetPortalAsync(host);
         using var player = new PlayerClient(host); await player.SignInAsync("alice");
         clock.Advance(TimeSpan.FromHours(7));

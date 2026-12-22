@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Abstractions;
 using Dfo.Server.Abstractions.Telemetry;
 using Dfo.Server.Data.Networking;
@@ -28,6 +29,7 @@ public sealed class TelemetryModule : IServerModule
 
         var options = BindOptions(configuration);
         services.AddSingleton(options);
+        services.AddInfrastructureTime();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ITelemetrySessionContextResolver, DefaultTelemetrySessionContextResolver>();
 

@@ -110,7 +110,7 @@ internal sealed class DirectCommandBus(
         Dfo.Server.Protocol.Game.IGameMessageSender sender,
         Microsoft.Extensions.Logging.ILogger<Dfo.Server.Protocol.Game.TaggedIdReport.TaggedIdReportHandler> logger)
     {
-        report = new Dfo.Server.Protocol.Game.TaggedIdReport.GameTaggedIdReportCommandHandler(users,sessions,            rewards,reward!.Containers,reward.Delivery,ProtocolAlgorithmFixture.Default<ITutorialCompletionDomainService>(),this,new TestOutbox(sender),logger);
+        report = new Dfo.Server.Protocol.Game.TaggedIdReport.GameTaggedIdReportCommandHandler(users,sessions,            rewards,reward!.Containers,reward.Delivery,ProtocolAlgorithmFixture.Default<ITutorialCompletionDomainService>(),this,new TestOutbox(sender),TimeProvider.System,logger);
         return new(this);
     }
     private sealed class TestOutbox(Dfo.Server.Protocol.Game.IGameMessageSender sender):Dfo.Server.Protocol.Game.IGameCommandOutbox {

@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Application.Execution;
@@ -42,7 +44,7 @@ internal sealed class CommandGhostCleanup(GhostSessionMailbox mailbox, ICommandS
     }
 }
 
-internal sealed class GhostSessionSweep(ICommandBus commands, GhostSessionMailbox mailbox, TimeProvider clock,
+internal sealed class GhostSessionSweep(ICommandBus commands, GhostSessionMailbox mailbox, [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock,
     ILogger<GhostSessionSweep> logger) : TypedGameplayTimerSource(commands, logger)
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(3);

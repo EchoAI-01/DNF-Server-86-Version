@@ -1,12 +1,14 @@
 using Dfo.Server.Application;
 using Dfo.Server.GameServer;
 using Dfo.Server.GmWeb;
+using Dfo.Server.Host.Clock;
 using Dfo.Server.Host.Modules;
 using Dfo.Server.HttpApi;
 using Dfo.Server.Infrastructure;
 using Dfo.Server.Persistence;
 using Dfo.Server.Telemetry;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace Dfo.Server.Host;
@@ -24,6 +26,15 @@ internal static class ServerComposition
             {
                 options.ValidateOnBuild = true;
                 options.ValidateScopes = true;
+            })
+            .ConfigureServices(services =>
+            {
+                var settings = ClockSettings.From(configuration);
+                services.AddSingleton(settings);
+                if (settings.Instance is not null)
+                    services.AddSingleton<TimeProvider>(_ => new ScenarioTimeProvider(
+                        settings.InitialUtc ?? TimeProvider.System.GetUtcNow(), settings.StartPaused));
+                services.AddHostedService<ClockControl>();
             })
             .AddServerModules(new InfrastructureModule(), new PersistenceModule(), new ApplicationModule(), new TelemetryModule())
             .ConfigureGameServer()

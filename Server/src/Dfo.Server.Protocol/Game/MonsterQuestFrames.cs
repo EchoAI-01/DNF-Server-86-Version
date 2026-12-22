@@ -26,12 +26,12 @@ using Microsoft.Extensions.Logging;
 namespace Dfo.Server.Protocol.Game;
 internal static class MonsterQuestFrames
 {
-    internal static IReadOnlyList<IGameServerMessage> Of(MonsterKillEffects? applied)
+    internal static IReadOnlyList<IGameServerMessage> Of(MonsterKillEffects? applied, DateTimeOffset now)
     {
         var frames = new List<IGameServerMessage>();
         if (applied?.QuestItems is { } items) frames.Add(GameInventoryDelivery.Notification(items));
         if (applied?.AccountMaterials is { Count: > 0 } shared)
-            frames.Add(GameInventoryDelivery.VirtualResourceNotification(shared, DateTimeOffset.UtcNow));
+            frames.Add(GameInventoryDelivery.VirtualResourceNotification(shared, now));
         if (applied?.QuestProgress?.Quests is { } quests)
             frames.Add(new AcceptedQuestProgressMessage([.. quests.OrderBy(x => x.Slot)
                 .Select(x => new AcceptedQuestProgressState(checked((ushort)x.QuestId), unchecked((uint)x.TriggerValue)))]));

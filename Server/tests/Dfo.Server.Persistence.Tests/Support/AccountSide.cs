@@ -27,7 +27,7 @@ internal sealed class AccountSide
         new SqliteAccountSettingsTable(this.database),
         new PremiumServiceDomainService(new SqliteAccountPremiumTable(this.database), this.Scope, TimeProvider.System, null!, new DisabledDefaultPremiumSettings(), Dfo.Server.Application.PremiumContracts.PremiumContractsRegistration.BuiltIn),
         new SqliteAccountLotteryProgressTable(this.database),
-        new SqliteCharacterTable(this.database),
+        new SqliteCharacterTable(this.database, TimeProvider.System),
         new SqliteCharacterConditionTable(this.database),
         new SqliteCharacterBuyRestrictTable(this.database),
         new SqliteCharacterMercenarySupportTable(this.database));

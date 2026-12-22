@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Execution;
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Application.Execution;
 using Dfo.Server.Application.Notifications;
 using Dfo.Server.Application.Tests.Scheduling;
@@ -43,6 +44,7 @@ internal sealed class TimerSourceHost : IAsyncDisposable
         new Dfo.Server.Networking.NetworkingModule().ConfigureServices(services, configuration);
         new ProtocolModule().ConfigureServices(services, configuration);
         services.AddSingleton<TimeProvider>(Clock);
+        services.AddKeyedSingleton<TimeProvider>(InfrastructureTime.Key, Clock);
         services.AddSingleton<IGameplayQueue>(sp =>
         {
             IGameplayQueue queue = new GameplayQueue(sp.GetRequiredService<GameplayShardSelector>());

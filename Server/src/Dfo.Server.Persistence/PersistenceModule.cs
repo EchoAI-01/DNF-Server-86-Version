@@ -156,8 +156,7 @@ public sealed class PersistenceModule : IServerModule
         services.TryAddSingleton<IAccountLotteryProgressTable>(
             provider => new SqliteAccountLotteryProgressTable(
                 provider.GetRequiredService<SqliteDatabase>()));
-        services.TryAddSingleton<ICharacterTable>(
-            provider => new SqliteCharacterTable(provider.GetRequiredService<SqliteDatabase>()));
+        services.TryAddSingleton<ICharacterTable, SqliteCharacterTable>();
         services.TryAddSingleton<ICharacterTutorialRepository>(provider => (ICharacterTutorialRepository)provider.GetRequiredService<ICharacterTable>());
         services.TryAddSingleton<ICharacterCareerChangeTable>(provider =>
             (ICharacterCareerChangeTable)provider.GetRequiredService<ICharacterTable>());
@@ -166,9 +165,7 @@ public sealed class PersistenceModule : IServerModule
         services.TryAddSingleton<ICharacterSkillTable>(
             provider => new SqliteCharacterSkillTable(
                 provider.GetRequiredService<SqliteDatabase>()));
-        services.TryAddSingleton<IDungeonEffectOutboxTable>(
-            provider => new SqliteDungeonEffectOutboxTable(
-                provider.GetRequiredService<SqliteDatabase>()));
+        services.TryAddSingleton<IDungeonEffectOutboxTable, SqliteDungeonEffectOutboxTable>();
         services.TryAddSingleton<ICharacterBuyRestrictTable>(
             provider => new SqliteCharacterBuyRestrictTable(
                 provider.GetRequiredService<SqliteDatabase>()));
@@ -276,8 +273,7 @@ public sealed class PersistenceModule : IServerModule
         services.TryAddSingleton<ICharacterLetheSnapshotTable>(
             provider => new SqliteCharacterLetheSnapshotTable(provider.GetRequiredService<SqliteDatabase>()));
         services.TryAddSingleton<IMailboxRepository, SqliteMailboxRepository>();
-        services.TryAddSingleton<IMailboxMessageTable>(
-            provider => new SqliteMailboxMessageTable(provider.GetRequiredService<SqliteDatabase>()));
+        services.TryAddSingleton<IMailboxMessageTable, SqliteMailboxMessageTable>();
         services.TryAddSingleton<IMailboxAttachmentTable>(
             provider => new SqliteMailboxAttachmentTable(provider.GetRequiredService<SqliteDatabase>()));
         // The one store whose commit can still fail, and so the one a use case may hold. It is

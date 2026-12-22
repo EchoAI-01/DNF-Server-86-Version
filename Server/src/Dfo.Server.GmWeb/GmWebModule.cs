@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.HttpApi;
 using Microsoft.AspNetCore.Builder;
@@ -25,8 +26,9 @@ public sealed class GmWebModule(IConfiguration configuration) : IHttpApiFeature
         services.AddSingleton(new GateAdminAddress(new Uri(options.ListenUrl!, "gm/").AbsoluteUri));
         services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddAntiforgery(options => { options.HeaderName = "X-GM-CSRF"; options.Cookie.Name = "Dfo.Gm.Csrf"; options.Cookie.SameSite = SameSiteMode.Strict; options.Cookie.HttpOnly = true; });
+        services.AddInfrastructureTime();
         services.AddSingleton<GmLoginLimiter>();
-        services.AddKeyedSingleton(GmLoginLimiter.PlayerKey, (provider, _) => new GmLoginLimiter(provider.GetRequiredService<TimeProvider>()));
+        services.AddKeyedSingleton(GmLoginLimiter.PlayerKey, (provider, _) => new GmLoginLimiter(provider.GetRequiredKeyedService<TimeProvider>(InfrastructureTime.Key)));
         services.AddSingleton<PlayerRequestLimiter>();
         services.AddSingleton<GmIconPackStore>();
         services.AddHostedService<GmBootstrapService>();

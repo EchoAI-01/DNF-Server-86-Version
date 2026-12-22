@@ -50,7 +50,8 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
         this.timeout = timeout;
     }
 
-    public static async Task<EndToEndHostHarness> StartAsync(string? databaseSnapshot = null)
+    public static async Task<EndToEndHostHarness> StartAsync(string? databaseSnapshot = null,
+        IReadOnlyList<string>? hostArgs = null, bool withoutPvf = false)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"dfo-auth-e2e-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -72,7 +73,9 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
             secondGameListenerPort,
             saintHornListenerPort,
             token,
-            output);
+            output,
+            hostArgs,
+            withoutPvf);
         var http = GateProbe.Client(new Uri($"http://127.0.0.1:{httpPort}"), token);
         var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var routes = new Dictionary<AdvertisedEndpoint, IPEndPoint>
@@ -114,6 +117,7 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
             new { loginId, password },
             this.timeout.Token);
         Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
+        await WaitForRegisteredAccountAsync(loginId);
 
         using var login = await this.http.PostAsJsonAsync(
             GateProbe.Login,
@@ -282,6 +286,7 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
         const string password = "equipment lock fixture password";
         using var registration = await http.PostAsJsonAsync(GateProbe.Register, new { loginId, password }, timeout.Token);
         Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
+        await WaitForRegisteredAccountAsync(loginId);
         var (mId, ticket) = await LoginEquipmentLockPlayerAsync();
         var endpoint = new AdvertisedEndpoint(GameHost, AdvertisedGamePort);
         using (var game = await LoginGameAsync(endpoint, mId, ticket))
@@ -300,6 +305,9 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
         }
 
         await using var source = await OpenFixtureDatabaseAsync();
+        await using var pending = source.CreateCommand();
+        pending.CommandText = "SELECT equipment_unlock_at_utc_ticks IS NOT NULL FROM items WHERE item_uid=9001";
+        await WaitForFixtureValueAsync(pending, 1L);
         await using var snapshot = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = snapshotPath,
@@ -355,9 +363,30 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
         return database;
     }
 
+    private async Task WaitForRegisteredAccountAsync(string loginId)
+    {
+        await using var database = await OpenFixtureDatabaseAsync();
+        await using var query = database.CreateCommand();
+        query.CommandText = "SELECT 1 FROM accounts WHERE m_id=@login";
+        query.Parameters.AddWithValue("@login", loginId);
+        await WaitForFixtureValueAsync(query, 1L);
+    }
+
+    private async Task WaitForFixtureValueAsync(SqliteCommand query, object expected)
+    {
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        bound.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!Equals(await query.ExecuteScalarAsync(bound.Token), expected))
+            await Task.Delay(TimeSpan.FromMilliseconds(20), bound.Token);
+    }
+
     private async Task SeedLockEquipmentAsync()
     {
         await using var database = await OpenFixtureDatabaseAsync();
+        await using var character = database.CreateCommand();
+        character.CommandText = "SELECT 1 FROM characters WHERE name='LockTester'";
+        await WaitForFixtureValueAsync(character, 1L);
+
         await using var seed = database.CreateCommand();
         seed.CommandText = """
             INSERT INTO items(item_uid,item_core) VALUES(9001,@core);
@@ -491,15 +520,7 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
             : null,
         this.timeout.Token);
 
-    private static Process StartHost(
-        string directory,
-        int httpPort,
-        int channelListenerPort,
-        int gameListenerPort,
-        int secondGameListenerPort,
-        int saintHornListenerPort,
-        string gateToken,
-        StringBuilder output)
+    internal async Task<(int ExitCode, string Output, string Error)> RunClockAsync(string instance, params string[] command)
     {
         var startInfo = new ProcessStartInfo("dotnet")
         {
@@ -509,6 +530,60 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
             UseShellExecute = false,
         };
         startInfo.ArgumentList.Add(typeof(Program).Assembly.Location);
+        startInfo.ArgumentList.Add("clock");
+        startInfo.ArgumentList.Add("--instance");
+        startInfo.ArgumentList.Add(instance);
+        foreach (var argument in command) startInfo.ArgumentList.Add(argument);
+
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        using var cli = StartObservedProcess(startInfo, stdout, stderr);
+        try
+        {
+            using var cliTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await cli.WaitForExitAsync(cliTimeout.Token);
+            cli.WaitForExit();
+            return (cli.ExitCode, Snapshot(stdout), Snapshot(stderr));
+        }
+        finally
+        {
+            if (!cli.HasExited)
+            {
+                cli.Kill();
+                await cli.WaitForExitAsync();
+            }
+        }
+    }
+
+    private static Process StartHost(
+        string directory,
+        int httpPort,
+        int channelListenerPort,
+        int gameListenerPort,
+        int secondGameListenerPort,
+        int saintHornListenerPort,
+        string gateToken,
+        StringBuilder output,
+        IReadOnlyList<string>? hostArgs,
+        bool withoutPvf)
+    {
+        var startInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = directory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        startInfo.ArgumentList.Add(typeof(Program).Assembly.Location);
+        foreach (var argument in hostArgs ?? []) startInfo.ArgumentList.Add(argument);
+        foreach (var key in startInfo.Environment.Keys.Where(key => key.StartsWith("Clock__", StringComparison.OrdinalIgnoreCase)).ToArray())
+            startInfo.Environment.Remove(key);
+        if (withoutPvf)
+        {
+            startInfo.Environment.Remove("PVF_ARCHIVE_PATH");
+            startInfo.Environment.Remove("Pvf__ArchivePath");
+            startInfo.Environment["ContentWarmup__Enabled"] = "false";
+        }
         startInfo.Environment["LauncherAuth__Enabled"] = "true";
         startInfo.Environment["LauncherAuth__ListenUrl"] = $"http://127.0.0.1:{httpPort}";
         startInfo.Environment["LauncherAuth__PublicChannel__Host"] = ChannelHost;
@@ -532,13 +607,20 @@ internal sealed partial class EndToEndHostHarness : IAsyncDisposable
         startInfo.Environment["GameLogin__EndpointPortA"] = FollowUpPortA.ToString();
         startInfo.Environment["GameLogin__EndpointPortB"] = FollowUpPortB.ToString();
         startInfo.Environment["Database__Path"] = Path.Combine(directory, "whole-route.db");
+        startInfo.Environment["Telemetry__DatabasePath"] = Path.Combine(directory, "telemetry.db");
+        startInfo.Environment["GmWeb__Enabled"] = "false";
         // Set explicitly, never on the command line, so the test process's own variable cannot leak in.
         startInfo.Environment["LauncherAuth__GateToken"] = gateToken;
 
+        return StartObservedProcess(startInfo, output, output);
+    }
+
+    private static Process StartObservedProcess(ProcessStartInfo startInfo, StringBuilder stdout, StringBuilder stderr)
+    {
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("The Host process could not be started.");
-        process.OutputDataReceived += (_, args) => Append(output, args.Data);
-        process.ErrorDataReceived += (_, args) => Append(output, args.Data);
+        process.OutputDataReceived += (_, args) => Append(stdout, args.Data);
+        process.ErrorDataReceived += (_, args) => Append(stderr, args.Data);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         return process;

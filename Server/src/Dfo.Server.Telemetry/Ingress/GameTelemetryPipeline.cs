@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Frozen;
 using System.Threading.Channels;
 using Dfo.Server.Abstractions.Telemetry;
@@ -37,7 +39,7 @@ internal sealed class GameTelemetryPipeline : IGameTelemetryIngress, ITelemetryC
         TelemetryOptions options,
         IEnumerable<TelemetryRouteRegistration> routes,
         ITelemetrySessionContextResolver sessionResolver,
-        TimeProvider clock,
+        [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock,
         ILogger<GameTelemetryPipeline> logger)
     {
         ArgumentNullException.ThrowIfNull(options);

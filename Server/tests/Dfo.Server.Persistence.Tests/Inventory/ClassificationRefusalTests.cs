@@ -105,7 +105,7 @@ public sealed class ClassificationRefusalTests
 
     private static ICharacterRepository Roster(TestDatabase database, ItemWorldClass declared) =>
         new CharacterRosterService(
-            new SqliteCharacterTable(database.Value),
+            new SqliteCharacterTable(database.Value, TimeProvider.System),
             new SqliteCharacterSkillTable(database.Value),
             new SqliteCharacterConditionTable(database.Value),
             new SqliteCharacterStatsTable(database.Value),

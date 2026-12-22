@@ -26,7 +26,7 @@ public sealed class GameTaggedIdReportCommandHandler(
     ICharacterContainerDomainService containers,
     IItemDeliveryDomainService delivery,
     ITutorialCompletionDomainService tutorial,
-    ICommandWorkUnits units, IGameCommandOutbox sender, ILogger<TaggedIdReportHandler> logger)
+    ICommandWorkUnits units, IGameCommandOutbox sender, TimeProvider clock, ILogger<TaggedIdReportHandler> logger)
     : ICommandHandler<GameTaggedIdReportCommand, bool>
 {
     public async ValueTask<bool> HandleAsync(
@@ -100,7 +100,7 @@ public sealed class GameTaggedIdReportCommandHandler(
                     material.SlotIndex,
                     material.ItemId,
                     material.Value))],
-                DateTimeOffset.UtcNow));
+                clock.GetUtcNow()));
         }
 
         await sender.RegisterExplicitAsync(

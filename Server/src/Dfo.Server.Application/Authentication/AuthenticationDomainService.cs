@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Abstractions.Authentication;
 using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Authentication;
@@ -7,7 +9,7 @@ using Dfo.Server.Application.Users;
 namespace Dfo.Server.Application.Authentication;
 
 internal sealed class AuthenticationDomainService(
-    IAuthenticationPersistence persistence, TimeProvider clock,
+    IAuthenticationPersistence persistence, [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock,
     LoginSessionRegistry sessions, LoginSessionOptions sessionOptions, Dfo.Server.Abstractions.Initialization.IInitializationDomainService initialization) : IAuthenticationDomainService
 {
     private const int MIdEncodedLength = 6;

@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Abstractions.Execution;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -28,7 +30,7 @@ namespace Dfo.Server.Application.Authentication;
 /// </remarks>
 internal sealed class LoginSessionRegistry(
     IDomainTransactionAccessor transactions,
-    TimeProvider clock,
+    [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock,
     LoginSessionOptions options,
     IOnlineUserDomainService onlineUsers,
     INetworkConnectionCloser closer)

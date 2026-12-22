@@ -5,7 +5,7 @@ using Dfo.Server.Persistence.Database;
 
 namespace Dfo.Server.Persistence.Administration;
 
-internal sealed class SqliteGmCeraPersistence(SqliteDatabase database) : IGmCeraPersistence
+internal sealed class SqliteGmCeraPersistence(SqliteDatabase database, TimeProvider clock) : IGmCeraPersistence
 {
     public async ValueTask AcquireWriteAsync(CancellationToken token) =>
         _ = await database.ExecuteAsync("UPDATE gm_cera_operations SET request_id=request_id WHERE 0;", _ => { }, token);
@@ -30,7 +30,7 @@ internal sealed class SqliteGmCeraPersistence(SqliteDatabase database) : IGmCera
         var total = Convert.ToInt64(await command.ExecuteScalarAsync(ct)); command.Parameters.AddWithValue("@limit", size); command.Parameters.AddWithValue("@offset", (long)(page - 1) * size);
         command.CommandText = "SELECT receipt FROM gm_cera_operations WHERE administrator_id=@admin ORDER BY committed_at DESC,request_id DESC LIMIT @limit OFFSET @offset;";
         var rows = new List<GmCeraReceipt>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct)) rows.Add(Read(reader.GetString(0)));
-        return new GmPage<GmCeraReceipt>(rows, total, page, size, DateTimeOffset.UtcNow);
+        return new GmPage<GmCeraReceipt>(rows, total, page, size, clock.GetUtcNow());
     }, token);
     public async ValueTask SaveOperationAsync(long administrator, GmCeraOperation operation, CancellationToken token) =>
         _ = await database.ExecuteAsync("INSERT INTO gm_cera_operations(administrator_id,request_id,payload_hash,committed_at,receipt) VALUES(@admin,@id,@hash,@time,@receipt);",

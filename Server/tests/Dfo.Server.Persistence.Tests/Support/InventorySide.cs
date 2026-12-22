@@ -115,7 +115,7 @@ internal sealed class InventorySide
     }
 
     public IDailyRefillDomainService Mutations => new DailyRefillDomainService(
-        new SqliteCharacterTable(this.database),
+        new SqliteCharacterTable(this.database, TimeProvider.System),
         new SqliteCharacterDailyCounterTable(this.database),
         new DailyRefillRuleService(new TestReset(), []),
         new CharacterBusinessInventoryDomainService(this.Containers,
@@ -266,7 +266,7 @@ internal sealed class InventorySide
     }
 
     private InventoryEntryAssembly Assembly => new(
-        new SqliteCharacterTable(this.database),
+        new SqliteCharacterTable(this.database, TimeProvider.System),
         new CharacterBusinessInventoryDomainService(new CharacterContainerDomainService(TestRequired.TransactionScope()),
                 new ItemPlacementRuleService(this.placements, new NoWearables()), new ItemArrivalRuleService(),
                 items: new SqliteItemDomainStore(this.databasePath, TestRequired.NoContentsEvents), transactions: this.Scope, slotRules: new ItemSlotRuleService(), creatures: null!, capacities: null!, lifecycle: null!),
