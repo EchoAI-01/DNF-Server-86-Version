@@ -38,7 +38,8 @@ internal sealed partial class GameSetPlayResultCommandHandler(
     IDungeonCardPresentationControl cardPresentation,
     IDarkElfRuinsDomainService ruins,
     IPartyHellInterestDomainService partyInterest,
-    IPartyAncientGateInterestDomainService gateInterest)
+    IPartyAncientGateInterestDomainService gateInterest,
+    TimeProvider clock)
     : ICommandHandler<GameSetPlayResultCommand, bool>
 {
     public async ValueTask<bool> HandleAsync(CommandExecutionContext execution, GameSetPlayResultCommand command, CancellationToken cancellationToken)
@@ -133,7 +134,7 @@ internal sealed partial class GameSetPlayResultCommandHandler(
             var paidFlipCost =
                 settled.PaidFlipCost ?? DungeonClearPayloadCodec.UnpricedPaidFlipCost;
 
-            var elapsed = DateTimeOffset.UtcNow - run.StartedAt;
+            var elapsed = clock.GetUtcNow() - run.StartedAt;
             var clearTime = (int)Math.Clamp(elapsed.TotalMilliseconds, 0, int.MaxValue);
 
             var character = characters.Get(session.CharacterId);

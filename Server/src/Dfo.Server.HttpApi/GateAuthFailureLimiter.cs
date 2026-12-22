@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 
 namespace Dfo.Server.HttpApi;
@@ -7,7 +9,7 @@ namespace Dfo.Server.HttpApi;
 /// it never counts successes or account names, and it only decides between 401 and 429: a valid
 /// token is never consulted against it.
 /// </summary>
-internal sealed class GateAuthFailureLimiter(TimeProvider clock, GateOptions options)
+internal sealed class GateAuthFailureLimiter([FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock, GateOptions options)
 {
     internal const int Capacity = 4096;
     private const string UnknownSource = "unknown";

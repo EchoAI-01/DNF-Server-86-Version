@@ -24,7 +24,7 @@ public sealed class ExpiredCharacterItemCleanupTests
                 var scope = TestRequired.TransactionScope();
                 var database = new SqliteDatabase(path, scope);
                 var cleanup = new ExpiredCharacterItemCleanupDomainService(
-                    new SqliteCharacterTable(database), new SqliteCharacterItemTable(database),
+                    new SqliteCharacterTable(database, TimeProvider.System), new SqliteCharacterItemTable(database),
                     scope, TimeProvider.System, new SqliteItemDomainStore(path, TestRequired.NoContentsEvents));
                 await SeedAsync(path);
 
@@ -67,7 +67,7 @@ public sealed class ExpiredCharacterItemCleanupTests
                 var scope = TestRequired.TransactionScope();
                 var database = new SqliteDatabase(path, scope);
                 var cleanup = new ExpiredCharacterItemCleanupDomainService(
-                    new SqliteCharacterTable(database), new SqliteCharacterItemTable(database),
+                    new SqliteCharacterTable(database, TimeProvider.System), new SqliteCharacterItemTable(database),
                     scope, TimeProvider.System, new SqliteItemDomainStore(path, TestRequired.NoContentsEvents));
                 await SeedAsync(path);
 

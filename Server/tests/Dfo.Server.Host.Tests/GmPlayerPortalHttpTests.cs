@@ -109,14 +109,19 @@ public sealed class GmPlayerPortalHttpTests
 
     /// <summary>AC-023: live sessions only, kicking one account leaves the others, kicking all ends every session.</summary>
     [Fact]
-    public async Task Administrators_list_and_kick_player_sessions()
+    public async Task Administrators_list_and_kick_player_sessions_across_a_scenario_jump()
     {
-        await using var host = await GmTestHost.StartAsync();
+        var clock = new GmTestClock();
+        await using var host = await GmTestHost.StartAsync(clock: clock);
         await SeedAccountAsync(host, 1, "alice"); await SeedAccountAsync(host, 2, "bob"); await SetPortalAsync(host);
         var csrf = await GmCeraHttpTests.Login(host);
         using var alice = new PlayerClient(host); await alice.SignInAsync("alice");
         using var bob = new PlayerClient(host); await bob.SignInAsync("bob");
         await host.ExecuteAsync("INSERT INTO player_portal_sessions(token_hash,account_id,created_at,expires_at) VALUES('EXPIRED',2,0,1);");
+
+        clock.Advance(TimeSpan.FromDays(10));
+        Assert.Equal(HttpStatusCode.OK, (await alice.Client.GetAsync("/api/player/v1/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bob.Client.GetAsync("/api/player/v1/me")).StatusCode);
 
         var sessions = (await JsonAsync(await host.Client.GetAsync("/api/gm/v1/player-portal/sessions"))).EnumerateArray().ToArray();
         Assert.Equal(["alice", "bob"], sessions.Select(s => s.GetProperty("loginName").GetString()).Order());

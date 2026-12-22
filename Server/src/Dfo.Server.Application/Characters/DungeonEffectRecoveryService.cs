@@ -29,7 +29,7 @@ internal sealed class DungeonEffectRecoveryService(
     ICharacterTable characters,
     IExperienceRuleService experienceRules,
     IDungeonEffectRuleService rules, ICharacterDomainService characterInstances,
-    Dfo.Server.Abstractions.Rental.IAccountLuckyStarDomainService luckyStars) : IDungeonPersistentEffectRecoveryRepository
+    Dfo.Server.Abstractions.Rental.IAccountLuckyStarDomainService luckyStars, TimeProvider clock) : IDungeonPersistentEffectRecoveryRepository
 {
     /// <summary>How long a claim holds before another recovery may take the effect.</summary>
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(1);
@@ -37,7 +37,7 @@ internal sealed class DungeonEffectRecoveryService(
     public async ValueTask<DungeonPersistentEffectRecoveryOutcome> RecoverAsync(
         AccountId accountId, CharacterId characterId, CancellationToken cancellationToken)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         var waiting = await outbox.ReadClaimableAsync(
             characterId, now.ToUnixTimeMilliseconds(), cancellationToken).ConfigureAwait(false);
 
@@ -47,7 +47,7 @@ internal sealed class DungeonEffectRecoveryService(
         foreach (var effect in waiting)
         {
             var leaseId = Guid.NewGuid().ToString("N");
-            var claimedAt = DateTimeOffset.UtcNow;
+            var claimedAt = clock.GetUtcNow();
             if (!await outbox.TryClaimAsync(
                     effect, leaseId, claimedAt.Add(Lease).ToUnixTimeMilliseconds(),
                     claimedAt.ToUnixTimeMilliseconds(), cancellationToken).ConfigureAwait(false))

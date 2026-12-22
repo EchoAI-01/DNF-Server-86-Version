@@ -30,7 +30,7 @@ internal static class CharacterIdList
 }
 
 /// <summary>The <c>characters</c> table.</summary>
-internal sealed class SqliteCharacterTable(SqliteDatabase database)
+internal sealed class SqliteCharacterTable(SqliteDatabase database, TimeProvider clock)
     : ICharacterTable, ICharacterTutorialRepository, ICharacterCareerChangeTable
 {
     /// <summary>
@@ -229,7 +229,7 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
         var created = await database.WriteReturningAsync(
             """
             INSERT INTO characters (account_id, name, name_bytes, job, grow_type, level, slot_index, created_at)
-            VALUES (@aid, @name, @nameBytes, @job, 0, 1, @slot, unixepoch())
+            VALUES (@aid, @name, @nameBytes, @job, 0, 1, @slot, @createdAt)
             RETURNING character_id;
             """,
             parameters =>
@@ -239,6 +239,7 @@ internal sealed class SqliteCharacterTable(SqliteDatabase database)
                 parameters.AddWithValue("@nameBytes", nameBytes);
                 parameters.AddWithValue("@job", job);
                 parameters.AddWithValue("@slot", slotIndex);
+                parameters.AddWithValue("@createdAt", clock.GetUtcNow().ToUnixTimeSeconds());
             },
             reader => (object)new CharacterId(reader.GetInt32(0)),
             cancellationToken).ConfigureAwait(false);

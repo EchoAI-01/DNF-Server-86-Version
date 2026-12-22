@@ -1,6 +1,9 @@
 using Dfo.Server.Host;
+using Dfo.Server.Host.Clock;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+
+if (args is ["clock", ..]) return await ClockControl.RunCliAsync(args, Console.Out, Console.Error);
 
 try
 {

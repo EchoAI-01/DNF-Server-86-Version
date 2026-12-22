@@ -29,7 +29,7 @@ public sealed class CharacterExperienceStoragePolicyTests
             var policy = new CharacterExperienceStoragePolicy(database);
             var scale = new CharacterExperienceScale([100,250,450,700]);
             await policy.InstallAsync(scale, default);
-            var table = new SqliteCharacterTable(database);
+            var table = new SqliteCharacterTable(database, TimeProvider.System);
             var capped = await table.FindProgressAsync(new(1), default);
             Assert.Equal(5, capped!.Level);
             Assert.Equal(700, capped.Experience);

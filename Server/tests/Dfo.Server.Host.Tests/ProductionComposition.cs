@@ -4,18 +4,22 @@ using Microsoft.Extensions.Hosting;
 
 namespace Dfo.Server.Host.Tests;
 
-/// <summary>The executable's composition, every component switched on, over a throwaway database; built, not started.</summary>
+/// <summary>The executable's composition over a throwaway database, with listeners selected by the fixture.</summary>
 internal sealed class ProductionComposition : IDisposable
 {
     private readonly string directory;
     private readonly IHost host;
+    private readonly ConfigurationManager configuration;
 
-    private ProductionComposition(string directory, IHost host, IServiceCollection services) =>
-        (this.directory, this.host, Services) = (directory, host, services);
+    private ProductionComposition(string directory, IHost host, IServiceCollection services, ConfigurationManager configuration) =>
+        (this.directory, this.host, Services, this.configuration) = (directory, host, services, configuration);
 
     public IServiceCollection Services { get; }
 
     public IServiceProvider Provider => host.Services;
+
+    public Task StartAsync(CancellationToken token) => host.StartAsync(token);
+    public Task StopAsync(CancellationToken token) => host.StopAsync(token);
 
     /// <summary>
     /// This server's classes the container constructs: registered implementation types, and the instances factory
@@ -33,17 +37,17 @@ internal sealed class ProductionComposition : IDisposable
             .Distinct().ToArray();
     }
 
-    public static ProductionComposition Build(Action<IServiceCollection>? configure = null)
+    public static ProductionComposition Build(Action<IServiceCollection>? configure = null, IReadOnlyList<string>? hostArgs = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"required-dependencies-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
-        // The shipped appsettings, as the executable loads them, with both HTTP features on so their services are in
-        // the graph; the host is built, never started, so nothing listens.
-        using var configuration = ServerConfiguration.Load(
+        // Build the shipped composition with both HTTP features by default so graph assertions cover them.
+        var configuration = ServerConfiguration.Load(
         [
             $"--Database:Path={Path.Combine(directory, "test.db")}", "--ContentWarmup:Enabled=false", "--Networking:Enabled=false",
             "--LauncherAuth:Enabled=true", "--LauncherAuth:ListenUrl=http://127.0.0.1:41831/",
             "--GmWeb:Enabled=true", "--GmWeb:ListenUrl=http://127.0.0.1:41832/",
+            .. hostArgs ?? [],
         ], out _);
         IServiceCollection? captured = null;
         try
@@ -63,10 +67,11 @@ internal sealed class ProductionComposition : IDisposable
                     captured = services;
                 })
                 .Build();
-            return new(directory, host, captured!);
+            return new(directory, host, captured!, configuration);
         }
         catch
         {
+            configuration.Dispose();
             Directory.Delete(directory, recursive: true);
             throw;
         }
@@ -75,6 +80,7 @@ internal sealed class ProductionComposition : IDisposable
     public void Dispose()
     {
         host.Dispose();
+        configuration.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try { Directory.Delete(directory, recursive: true); } catch (IOException) { }
     }

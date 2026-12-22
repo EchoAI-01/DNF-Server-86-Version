@@ -12,7 +12,7 @@ namespace Dfo.Server.Persistence.Characters;
 /// claimed one also name the lease. That is what keeps one recovery from finishing an effect
 /// another recovery has taken: the row it names is the row it claimed, or no row at all.
 /// </remarks>
-internal sealed class SqliteDungeonEffectOutboxTable(SqliteDatabase database)
+internal sealed class SqliteDungeonEffectOutboxTable(SqliteDatabase database, TimeProvider clock)
     : IDungeonEffectOutboxTable
 {
     /// <summary>How many are taken in one go.</summary>
@@ -91,7 +91,7 @@ internal sealed class SqliteDungeonEffectOutboxTable(SqliteDatabase database)
                 parameters.AddWithValue("@error", failureReason);
                 parameters.AddWithValue("@result", resultJson);
                 parameters.AddWithValue("@lease", leaseId);
-                parameters.AddWithValue("@now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                parameters.AddWithValue("@now", clock.GetUtcNow().ToUnixTimeMilliseconds());
                 Identify(parameters, effect);
             },
             cancellationToken).ConfigureAwait(false);

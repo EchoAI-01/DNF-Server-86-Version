@@ -482,7 +482,7 @@ public sealed class CharacterItemUseTests
                     Assert.Equal(1, await insert.ExecuteNonQueryAsync(CancellationToken.None));
                 }
 
-                var usability = ItemUse(new SqliteCharacterTable(database), new ItemUseRuleService(new FakeItemUseRules((8474, ItemUseRules.PersistentPotion()))),
+                var usability = ItemUse(new SqliteCharacterTable(database, TimeProvider.System), new ItemUseRuleService(new FakeItemUseRules((8474, ItemUseRules.PersistentPotion()))),
                 new OnlineCharacterRuntimeDomainService(
                         new AdvanceableTimeProvider(
                             new DateTimeOffset(2026, 8, 19, 12, 0, 0, TimeSpan.Zero)), new OnlineCharacterLocationDomainService()),

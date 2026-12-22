@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Abstractions.Execution;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Application.Execution;
@@ -32,7 +34,7 @@ internal sealed class SweepLoginSessionsCommandHandler(Dfo.Server.Abstractions.A
     { sessions.SweepExpired(); return ValueTask.FromResult(true); }
 }
 internal sealed class LoginSessionMaintenanceService(Dfo.Server.Application.Commands.ICommandBus commands,
-    TimeProvider clock, ILogger<LoginSessionMaintenanceService> logger) : TypedGameplayTimerSource(commands, logger)
+    [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock, ILogger<LoginSessionMaintenanceService> logger) : TypedGameplayTimerSource(commands, logger)
 {
     internal TimeSpan SweepInterval { get; init; } = TimeSpan.FromSeconds(30);
     protected override string SourceName => "timer:LoginSessionMaintenanceService";

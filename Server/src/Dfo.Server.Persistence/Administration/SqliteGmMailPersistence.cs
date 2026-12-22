@@ -6,7 +6,7 @@ using Dfo.Server.Persistence.Database;
 
 namespace Dfo.Server.Persistence.Administration;
 
-internal sealed class SqliteGmMailPersistence(SqliteDatabase database) : IGmMailPersistence
+internal sealed class SqliteGmMailPersistence(SqliteDatabase database, TimeProvider clock) : IGmMailPersistence
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public async ValueTask AcquireWriteAsync(CancellationToken token) =>
@@ -45,7 +45,7 @@ internal sealed class SqliteGmMailPersistence(SqliteDatabase database) : IGmMail
         var total = Convert.ToInt64(await command.ExecuteScalarAsync(ct)); command.Parameters.AddWithValue("@limit", size); command.Parameters.AddWithValue("@offset", (long)(page - 1) * size);
         command.CommandText = "SELECT receipt FROM gm_mail_operations WHERE administrator_id=@admin ORDER BY committed_at DESC,request_id DESC LIMIT @limit OFFSET @offset;";
         var values = new List<GmMailReceipt>(); await using var reader = await command.ExecuteReaderAsync(ct); while (await reader.ReadAsync(ct)) values.Add(Read<GmMailReceipt>(reader.GetString(0)));
-        return new GmPage<GmMailReceipt>(values, total, page, size, DateTimeOffset.UtcNow);
+        return new GmPage<GmMailReceipt>(values, total, page, size, clock.GetUtcNow());
     }, token);
     public async ValueTask SaveOperationAsync(long administrator, GmMailOperation operation, CancellationToken token) =>
         _ = await database.ExecuteAsync("INSERT INTO gm_mail_operations(administrator_id,request_id,payload_hash,committed_at,receipt) VALUES(@admin,@id,@hash,@time,@receipt);",

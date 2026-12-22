@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Abstractions.Telemetry;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -23,7 +25,7 @@ internal sealed class TelemetrySqliteDatabase
 
     public TelemetrySqliteDatabase(
         TelemetryOptions options,
-        TimeProvider clock,
+        [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock,
         ILogger<TelemetrySqliteDatabase> logger)
     {
         ArgumentNullException.ThrowIfNull(options);

@@ -127,7 +127,7 @@ public sealed class GameDeleteItemCommandHandler(
             if (message.OperationType == 2 && message.Metadata.SequenceIsFresh && message.Metadata.InboundOrdinal is > 0 and { } ordinal)
                 awakening.RecordPaidCubes(session!, ordinal, debit);
             await notifications.ProjectAsync(new NotificationAudience.TheseCharacters([session!.CharacterId]),
-                new MaterialsConsumed(session, debit, DateTimeOffset.UtcNow), ct);
+                new MaterialsConsumed(session, debit, clock.GetUtcNow()), ct);
         }
         else if (session is null || sessions.IsInWorld(session))
             await outbox.RegisterCmdAsync(dispatch.Connection.ConnectionId,

@@ -52,7 +52,7 @@ public sealed class GuildDomainTests : IDisposable
         store = new SqliteGuildDomainStore(database);
         points = new(database);
         warehouse = new(database);
-        characters = new(database);
+        characters = new(database, clock);
         players = new CharacterDomainService(new SqliteCharacterCarriedGoldTable(database),
             TestRequired.Absent<ICarriedGoldRuleService>(), characters, TestRequired.Absent<ICharacterSkillPointDomainService>(),
             TestRequired.Absent<ICharacterStatRuleService>(), TestRequired.Absent<ICharacterSkillStateDomainService>(),

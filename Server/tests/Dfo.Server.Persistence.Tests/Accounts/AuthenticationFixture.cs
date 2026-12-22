@@ -1,4 +1,5 @@
 using Dfo.Server.Abstractions.Authentication;
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Application;
 using Dfo.Server.Application.Authentication;
 using Dfo.Server.Application.Commands;
@@ -33,6 +34,7 @@ internal sealed class AuthenticationFixture : IDisposable
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddProvider(Logs));
         services.AddSingleton<TimeProvider>(Clock);
+        services.AddKeyedSingleton<TimeProvider>(InfrastructureTime.Key, Clock);
         services.AddSingleton<IPasswordCredentialRuleService>(passwords ?? new PasswordCredentialService(100));
         new ApplicationModule().ConfigureServices(services, configuration);
         new PersistenceModule().ConfigureServices(services, configuration);

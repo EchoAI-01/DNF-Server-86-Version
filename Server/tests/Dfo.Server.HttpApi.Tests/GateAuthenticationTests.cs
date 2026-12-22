@@ -433,7 +433,7 @@ public sealed class GateAuthenticationTests
             builder.Configuration.AddInMemoryCollection(values);
             builder.Services.AddRouting();
             var clock = new ManualTimeProvider();
-            builder.Services.AddSingleton<TimeProvider>(clock);
+            builder.Services.AddKeyedSingleton<TimeProvider>(Dfo.Server.Abstractions.Timing.InfrastructureTime.Key, clock);
             new HttpApiModule().ConfigureServices(builder.Services, builder.Configuration);
             return new GateHarness(builder.Build(), clock, logs);
         }

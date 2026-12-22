@@ -4,7 +4,7 @@ using Dfo.Server.Persistence.Database;
 
 namespace Dfo.Server.Persistence.Accounts;
 
-internal sealed class SqliteAuthenticationPersistence(SqliteDatabase database) : IAuthenticationPersistence
+internal sealed class SqliteAuthenticationPersistence(SqliteDatabase database, TimeProvider clock) : IAuthenticationPersistence
 {
     // A zero-row write takes SQLite's writer reservation before the credential snapshot exists.
     // It belongs to the same participant and stays held through KDF and an optional credential
@@ -15,8 +15,13 @@ internal sealed class SqliteAuthenticationPersistence(SqliteDatabase database) :
         new SqliteAccountTable(database).FindByLoginIdAsync(loginId, cancellationToken);
     public async ValueTask<AccountId?> TryCreateAsync(string loginId, string passwordRecord, CancellationToken cancellationToken) =>
         (await database.WriteReturningAsync(
-            "INSERT INTO accounts(m_id,password_hash) VALUES(@login,@record) ON CONFLICT(m_id) DO NOTHING RETURNING account_id;",
-            p => { p.AddWithValue("@login", loginId); p.AddWithValue("@record", passwordRecord); },
+            "INSERT INTO accounts(m_id,password_hash,created_at) VALUES(@login,@record,datetime(@now,'unixepoch')) ON CONFLICT(m_id) DO NOTHING RETURNING account_id;",
+            p =>
+            {
+                p.AddWithValue("@login", loginId);
+                p.AddWithValue("@record", passwordRecord);
+                p.AddWithValue("@now", clock.GetUtcNow().ToUnixTimeSeconds());
+            },
             r => new Identity(new AccountId(r.GetInt32(0))), cancellationToken))?.Value;
     public async ValueTask<bool> TryReplaceCredentialAsync(AccountId accountId, string expected, string replacement, CancellationToken cancellationToken) =>
         await database.ExecuteAsync("UPDATE accounts SET password_hash=@replacement WHERE account_id=@aid AND password_hash=@expected;",

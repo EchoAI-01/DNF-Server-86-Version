@@ -1,3 +1,4 @@
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Application.PremiumContracts;
 using Dfo.Server.Application.Activities;
 using Dfo.Server.Application.Pvp;
@@ -73,6 +74,7 @@ public sealed class ApplicationModule : IServerModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        services.AddInfrastructureTime();
         services.TryAddSingleton(TimeProvider.System);
         services.AddTaskScheduling();
         services.AddOnlineExpiredItemCleanup();

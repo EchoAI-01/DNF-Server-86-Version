@@ -6,11 +6,10 @@ namespace Dfo.Server.Persistence.Characters;
 
 /// <summary>The <c>mailbox_messages</c> table.</summary>
 /// <remarks>
-/// Two of the columns are not stored: whether the message is still live, and how many seconds it
-/// has left. Both are the stored expiry measured against now, and now belongs to the database --
-/// working them out anywhere else would compare a text timestamp against a different clock.
+/// Expiry is stored as UTC text. Bind one business clock sample in Unix seconds for all batches
+/// so remaining time and availability have the same boundary.
 /// </remarks>
-internal sealed class SqliteMailboxMessageTable(SqliteDatabase database) : IMailboxMessageTable
+internal sealed class SqliteMailboxMessageTable(SqliteDatabase database, TimeProvider clock) : IMailboxMessageTable
 {
     /// <summary>
     /// How many ids go into one statement.
@@ -28,24 +27,25 @@ internal sealed class SqliteMailboxMessageTable(SqliteDatabase database) : IMail
     {
         ArgumentNullException.ThrowIfNull(messageIds);
         var rows = new List<MailboxMessageRow>(messageIds.Count);
+        var now = clock.GetUtcNow().ToUnixTimeSeconds();
         foreach (var batch in messageIds.Chunk(Batch))
         {
-            rows.AddRange(await ReadBatchAsync(batch, cancellationToken).ConfigureAwait(false));
+            rows.AddRange(await ReadBatchAsync(batch, now, cancellationToken).ConfigureAwait(false));
         }
 
         return rows;
     }
 
     private ValueTask<IReadOnlyList<MailboxMessageRow>> ReadBatchAsync(
-        long[] messageIds, CancellationToken cancellationToken) =>
+        long[] messageIds, long now, CancellationToken cancellationToken) =>
         database.ReadAllAsync(
             """
             SELECT message_id, sender_character_id, sender_name, mail_type,
                    source_protocol, title, body,
                    CASE WHEN unlimited_flag!=0 OR expire_at >= '9999-01-01 00:00:00' THEN 0
-                        ELSE MIN(2147483647, MAX(0, CAST(strftime('%s',expire_at) AS INTEGER)-CAST(strftime('%s','now') AS INTEGER))) END,
+                        ELSE MIN(2147483647, MAX(0, CAST(strftime('%s',expire_at) AS INTEGER)-@now)) END,
                    CAST(strftime('%s',created_at) AS INTEGER),
-                   CASE WHEN unlimited_flag != 0 OR datetime(expire_at) > CURRENT_TIMESTAMP
+                   CASE WHEN unlimited_flag != 0 OR CAST(strftime('%s',expire_at) AS INTEGER) > @now
                         THEN 1 ELSE 0 END
             FROM mailbox_messages
             WHERE message_id IN (
@@ -54,6 +54,7 @@ internal sealed class SqliteMailboxMessageTable(SqliteDatabase database) : IMail
             + ")",
             parameters =>
             {
+                parameters.AddWithValue("@now", now);
                 for (var index = 0; index < messageIds.Length; index++)
                 {
                     parameters.AddWithValue($"@m{index}", messageIds[index]);

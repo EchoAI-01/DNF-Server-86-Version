@@ -121,7 +121,7 @@ internal sealed class GameAltarCommandHandler(IAltarDungeonDomainService altars,
         }
         return cohort.Select(member => new SelectedSessionRecipient(member, member == reporter ? physical : null, metadata)).ToArray();
     }
-    private static IReadOnlyList<IGameServerMessage> KillFrames(MonsterDeathParticipantResult participant, MonsterDeathNotification death)
+    private IReadOnlyList<IGameServerMessage> KillFrames(MonsterDeathParticipantResult participant, MonsterDeathNotification death)
     {
         var award = participant.Effects.Award;
         var frames = new List<IGameServerMessage>
@@ -129,7 +129,7 @@ internal sealed class GameAltarCommandHandler(IAltarDungeonDomainService altars,
             new ExperienceNotification(participant.Progress.Level, award?.NotificationTotal ?? participant.Progress.Experience,
                 participant.SkillPoints, participant.Honor, ExperienceBonusLines.Of(award), GrowthCapsuleExperience: participant.GrowthCapsuleExperience), death,
         };
-        frames.AddRange(MonsterQuestFrames.Of(participant.Effects));
+        frames.AddRange(MonsterQuestFrames.Of(participant.Effects, clock.GetUtcNow()));
         if (participant.AvailableQuests is { } quests) frames.Add(new AvailableQuestListMessage(participant.Progress.Level, quests));
         return frames;
     }

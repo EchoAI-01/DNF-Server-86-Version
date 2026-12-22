@@ -52,7 +52,7 @@ internal sealed class CharacterSide
     /// (length(item_core) = 82)</c>, so the table will not hold a core the read would reject.
     /// </remarks>
     public ICharacterRepository RosterOver(ICharacterItemTable items) => new CharacterRosterService(
-        new SqliteCharacterTable(this.database),
+        new SqliteCharacterTable(this.database, TimeProvider.System),
         new SqliteCharacterSkillTable(this.database),
         new SqliteCharacterConditionTable(this.database),
         new SqliteCharacterStatsTable(this.database),
@@ -112,7 +112,7 @@ internal sealed class CharacterSide
     /// The narrow reads keyed on a character's own identifier answer nobody through the roster, so
     /// a test about which column lands in which field has to ask the table.
     /// </remarks>
-    public ICharacterTable Characters => new SqliteCharacterTable(this.database);
+    public ICharacterTable Characters => new SqliteCharacterTable(this.database, TimeProvider.System);
 
     public Dfo.Server.Application.Pvp.PvpSkillInitializer PvpProfile => new(
         this.Characters,
@@ -128,22 +128,22 @@ internal sealed class CharacterSide
         IExpertSkillContractRuleService rules) =>
         new ExpertSkillContractReconciliationService(
             new PremiumServiceDomainService(new SqliteAccountPremiumTable(this.database), this.Scope, TimeProvider.System, null!, new DisabledDefaultPremiumSettings(), Dfo.Server.Application.PremiumContracts.PremiumContractsRegistration.BuiltIn),
-            new SqliteCharacterTable(this.database),
+            new SqliteCharacterTable(this.database, TimeProvider.System),
             new SqliteCharacterSkillTable(this.database),
             rules);
 
     public IDungeonPersistentEffectRecoveryRepository DungeonRecovery(
         IExperienceRuleService experienceRules, IDungeonEffectRuleService rules) =>
         new DungeonEffectRecoveryService(
-            new SqliteDungeonEffectOutboxTable(this.database),
+            new SqliteDungeonEffectOutboxTable(this.database, TimeProvider.System),
             new SqliteAccountTable(this.database),
-            new SqliteCharacterTable(this.database),
-            experienceRules, rules, new CharacterDomainService(null!, null!, new SqliteCharacterTable(database), null!, null!, null!,
+            new SqliteCharacterTable(this.database, TimeProvider.System),
+            experienceRules, rules, new CharacterDomainService(null!, null!, new SqliteCharacterTable(database, TimeProvider.System), null!, null!, null!,
                 experienceRules, new ExperienceCapsuleDomainService(new SqliteAccountTable(database), experienceRules, rules, Scope),
                 new Dfo.Server.Application.Accounts.AccountHonorDomainService(new SqliteAccountTable(database), experienceRules),
                 Scope, new Dfo.Server.Testing.DiscardingEventService()),
             new Dfo.Server.Application.Rental.AccountLuckyStarDomainService(new SqliteLuckyStarDomainStore(database),
-                new Dfo.Server.Application.Rental.LuckyStarRuleService(new LuckyStarContent(),null!),null!,null!,Scope, events: TestRequired.Absent<Dfo.Server.Abstractions.DomainEvents.IEventService>()));
+                new Dfo.Server.Application.Rental.LuckyStarRuleService(new LuckyStarContent(),null!),null!,null!,Scope, events: TestRequired.Absent<Dfo.Server.Abstractions.DomainEvents.IEventService>()), TimeProvider.System);
 
     private sealed class LuckyStarContent : Dfo.Server.Abstractions.Rental.ILuckyStarRentalContentSource
     {
@@ -223,7 +223,7 @@ internal sealed class CharacterSide
             new SqliteCharacterCollectionBoxTable(this.database),
             new SqliteCharacterPvpMissionTable(this.database),
             new Dfo.Server.Application.Mail.MailboxQueryDomainService(new Dfo.Server.Persistence.Mail.SqliteMailboxRepository(this.database, transactions: TestRequired.TransactionScope(), items: TestRequired.Absent<Dfo.Server.Abstractions.Inventory.IItemDomainStore>()), TimeProvider.System,
-                new SqliteMailboxMessageTable(this.database), new SqliteMailboxAttachmentTable(this.database),
+                new SqliteMailboxMessageTable(this.database, TimeProvider.System), new SqliteMailboxAttachmentTable(this.database),
                 new Dfo.Server.Application.Characters.CharacterIdentityQueryDomainService(new Dfo.Server.Persistence.Characters.SqliteCharacterIdentityRepository(this.database))),
             goldLimits, new PremiumServiceUsageDomainService(
                 new PremiumServiceDomainService(new SqliteAccountPremiumTable(this.database), this.Scope, TimeProvider.System, null!, new DisabledDefaultPremiumSettings(), Dfo.Server.Application.PremiumContracts.PremiumContractsRegistration.BuiltIn),

@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Cryptography;
 using System.Text;
 using Dfo.Server.Abstractions.Administration;
@@ -14,7 +16,7 @@ namespace Dfo.Server.Application.PlayerPortal;
 /// lifetime that is never extended (RQ-005).
 /// </remarks>
 internal sealed class PlayerPortalAccessDomainService(IPlayerPortalPersistence portal, IAuthenticationPersistence accounts,
-    IGmPlayerDirectoryPersistence directory, IGmAuditDomainService audit, TimeProvider clock) : IPlayerPortalAccessDomainService
+    IGmPlayerDirectoryPersistence directory, IGmAuditDomainService audit, [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock) : IPlayerPortalAccessDomainService
 {
     internal static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
 

@@ -37,7 +37,7 @@ public sealed class SqliteResidentRowsTests : IAsyncDisposable
     {
         var scope = TestRequired.TransactionScope();
         await using var database = new SqliteDatabase(this.path, scope, keepConnections: true);
-        var table = new SqliteCharacterTable(database);
+        var table = new SqliteCharacterTable(database, TimeProvider.System);
         var entry = new SqliteCharacterEntryTable(database);
 
         var progress = await TestGameplay.RunAsync(() => table.FindProgressAsync(First, default).AsTask());
@@ -56,7 +56,7 @@ public sealed class SqliteResidentRowsTests : IAsyncDisposable
     {
         var scope = TestRequired.TransactionScope();
         await using var database = new SqliteDatabase(this.path, scope, keepConnections: true);
-        var table = new SqliteCharacterTable(database);
+        var table = new SqliteCharacterTable(database, TimeProvider.System);
 
         var (changed, untouched) = await TestGameplay.RunAsync(async () =>
         {
@@ -77,7 +77,7 @@ public sealed class SqliteResidentRowsTests : IAsyncDisposable
     {
         var scope = TestRequired.TransactionScope();
         await using var database = new SqliteDatabase(this.path, scope, keepConnections: true);
-        var table = new SqliteCharacterTable(database);
+        var table = new SqliteCharacterTable(database, TimeProvider.System);
         var entry = new SqliteCharacterEntryTable(database);
 
         var (progress, moved, bonus, rewarded) = await TestGameplay.RunAsync(async () =>
@@ -101,7 +101,7 @@ public sealed class SqliteResidentRowsTests : IAsyncDisposable
     {
         var scope = TestRequired.TransactionScope();
         await using var database = new SqliteDatabase(this.path, scope, keepConnections: true);
-        var table = new SqliteCharacterTable(database);
+        var table = new SqliteCharacterTable(database, TimeProvider.System);
 
         var (during, after) = await TestGameplay.RunAsync(async () =>
         {
@@ -130,7 +130,7 @@ public sealed class SqliteResidentRowsTests : IAsyncDisposable
     {
         var scope = TestRequired.TransactionScope();
         await using var database = new SqliteDatabase(this.path, scope, keepConnections: true);
-        var table = new SqliteCharacterTable(database);
+        var table = new SqliteCharacterTable(database, TimeProvider.System);
 
         var after = await TestGameplay.RunAsync(async () =>
         {
@@ -155,7 +155,7 @@ public sealed class SqliteResidentRowsTests : IAsyncDisposable
     {
         var scope = TestRequired.TransactionScope();
         await using var database = new SqliteDatabase(this.path, scope, keepConnections: true);
-        var table = new SqliteCharacterTable(database);
+        var table = new SqliteCharacterTable(database, TimeProvider.System);
 
         var (owner, progress, goneOwner, goneProgress) = await TestGameplay.RunAsync(async () =>
         {
@@ -181,7 +181,7 @@ public sealed class SqliteResidentRowsTests : IAsyncDisposable
     {
         var scope = TestRequired.TransactionScope();
         await using var database = new SqliteDatabase(this.path, scope, keepConnections: true);
-        var table = new SqliteCharacterTable(database);
+        var table = new SqliteCharacterTable(database, TimeProvider.System);
 
         await TestGameplay.RunAsync(() => table.FindProgressAsync(First, default).AsTask());
         this.External("UPDATE characters SET level=43 WHERE character_id=1");

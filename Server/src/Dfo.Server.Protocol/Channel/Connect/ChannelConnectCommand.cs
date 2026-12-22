@@ -1,3 +1,5 @@
+using Dfo.Server.Abstractions.Timing;
+using Microsoft.Extensions.DependencyInjection;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Data.Networking;
@@ -12,7 +14,7 @@ public sealed record ChannelConnectCommand(NetworkDispatchContext Dispatch, Chan
     public ProtocolFrameMetadata Frame => new ProtocolFrameMetadata.Channel(Request.Metadata);
 }
 
-public sealed class ChannelConnectCommandHandler(TimeProvider timeProvider, ICommandMessageOutbox outbox)
+public sealed class ChannelConnectCommandHandler([FromKeyedServices(InfrastructureTime.Key)] TimeProvider timeProvider, ICommandMessageOutbox outbox)
     : ICommandHandler<ChannelConnectCommand, ChannelConnectCompleted>
 {
     public async ValueTask<ChannelConnectCompleted> HandleAsync(CommandExecutionContext context,

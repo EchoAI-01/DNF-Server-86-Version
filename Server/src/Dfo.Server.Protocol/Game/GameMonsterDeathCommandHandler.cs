@@ -156,7 +156,7 @@ internal sealed partial class GameMonsterDeathCommandHandler : ICommandHandler<G
             var objects = await DestroyObjectAsync(execution, reporter, run.RunId, run.RoomVersion, code, participants, ct).ConfigureAwait(false);
             if (objects.Rewards is null) return;
             var targets = objects.Rewards.Where(x => sessions.IsInWorld(x.Session))
-                .Select(x => GameExplicitMessageTarget.ForSession(x.Session, MonsterQuestFrames.Of(x.Effects))).ToArray();
+                .Select(x => GameExplicitMessageTarget.ForSession(x.Session, MonsterQuestFrames.Of(x.Effects, clock.GetUtcNow()))).ToArray();
             await DeliverAsync(reporter, targets, ct).ConfigureAwait(false);
             // A destroyed object may be the maze's last [destroy object] condition (70
             // DestroyPassiveObject @ 0x085B6540 -> ClearDungeon); 1842's boss room has no other way out.
@@ -263,7 +263,7 @@ internal sealed partial class GameMonsterDeathCommandHandler : ICommandHandler<G
         frames.AddRange(autoKilled.Select(MonsterDeathNotification.Empty));
         if (feverPercent is { } percent) frames.Add(new DungeonFeverGaugeMessage(percent));
         if (participant.ConsumedBossBuffId is { } buffId) frames.Add(new CharacterBuffs.CharacterBuffRemoved(buffId));
-        frames.AddRange(MonsterQuestFrames.Of(participant.Effects));
+        frames.AddRange(MonsterQuestFrames.Of(participant.Effects, clock.GetUtcNow()));
         if (participant.Effects.EquipmentGrowth is { } growth)
             frames.Add(Dfo.Server.Protocol.Game.EquipmentGrowth.EquipmentGrowthFrames.Of(growth));
         if (participant.AvailableQuests is { } quests) frames.Add(new AvailableQuestListMessage(participant.Progress.Level, quests));

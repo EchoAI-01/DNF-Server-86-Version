@@ -1,9 +1,11 @@
 using Dfo.Server.Abstractions.OnlineUsers;
 using Dfo.Server.Abstractions.Telemetry;
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Application.Authentication;
 using Dfo.Server.Application.Commands;
 using Dfo.Server.Data.Networking;
 using Dfo.Server.Data.Telemetry;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dfo.Server.Application.Telemetry;
 
@@ -15,7 +17,7 @@ internal sealed class TelemetrySessionContextResolver(
     IOnlineUserQueryDomainService onlineUsers,
     SelectedSessionSafety sessionSafety,
     LoginSessionRegistry loginSessions,
-    TimeProvider clock) : ITelemetrySessionContextResolver
+    [FromKeyedServices(InfrastructureTime.Key)] TimeProvider clock) : ITelemetrySessionContextResolver
 {
     public TelemetrySessionResolution Resolve(NetworkConnectionContext connection)
     {

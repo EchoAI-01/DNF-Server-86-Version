@@ -1,14 +1,17 @@
 using System.Globalization;
 using Dfo.Server.Abstractions.Administration;
 using Dfo.Server.Abstractions.PlayerPortal;
+using Dfo.Server.Abstractions.Timing;
 using Dfo.Server.Data.Administration;
 using Dfo.Server.Data.PlayerPortal;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dfo.Server.Application.PlayerPortal;
 
 /// <remarks>Same level as the daily refill: only a full-permission administrator reads or changes the portal (RQ-020).</remarks>
 internal sealed class PlayerPortalAdministrationDomainService(IGmAccessDomainService access, IPlayerPortalPersistence portal,
-    PlayerPortalRuleService rules, IGmAuditDomainService audit, TimeProvider clock) : IPlayerPortalAdministrationDomainService
+    PlayerPortalRuleService rules, IGmAuditDomainService audit, TimeProvider clock,
+    [FromKeyedServices(InfrastructureTime.Key)] TimeProvider authenticationClock) : IPlayerPortalAdministrationDomainService
 {
     private async ValueTask<GmIdentity> AuthorizeAsync(string secret, CancellationToken token)
     {
@@ -45,7 +48,7 @@ internal sealed class PlayerPortalAdministrationDomainService(IGmAccessDomainSer
     public async ValueTask<IReadOnlyList<PlayerPortalSessionEntry>> SessionsAsync(string gmSecret, CancellationToken token)
     {
         await AuthorizeAsync(gmSecret, token);
-        return await portal.ListActiveSessionsAsync(clock.GetUtcNow(), token);
+        return await portal.ListActiveSessionsAsync(authenticationClock.GetUtcNow(), token);
     }
 
     public async ValueTask<int> KickAsync(string gmSecret, int? accountId, CancellationToken token)
