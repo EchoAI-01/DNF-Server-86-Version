@@ -35,3 +35,9 @@ dotnet test Server/tests/Dfo.Server.Host.Tests -c Release -m:1 -nr:false --filte
 ```
 
 实机状态为未执行。当前证据来自 .NET 自动测试、真实 PVF 样本和临时 SQLite。
+
+## PR 合并前单元验证
+
+[PR #203 首轮 Linux CI](https://github.com/Gloria-GK-406/DNF-Server-86-Version/actions/runs/50948355426/job/157281321784) 发现执行器守护表仍引用旧方法签名。同步 `GameplayWriteEntryTableTests` 中 `AltarDungeonEngine` 的两条记录，入场保留写分类，配额读取保留读分类。独立只读复核通过。
+
+在 Windows 运行 `dotnet test Server/86JP.Server.slnx -c Release -m:1 -nr:false --filter 'Category=Unit'`，通过 3567 项，失败 0 项，跳过 3 项需要 PVF 的 Host 用例。生产代码与已验收候选一致。
