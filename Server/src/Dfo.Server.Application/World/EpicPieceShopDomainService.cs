@@ -43,7 +43,7 @@ internal sealed class EpicPieceShopDomainService(IEpicPieceShopRunDomainService 
                 ? new(true, restored, RestoreListChanges: offer.ListChanges) : EpicPieceShopResult.Refused;
         }
 
-        var materials = await rules.DrawAsync(terms, targetPieceId, [], ct).ConfigureAwait(false);
+        var materials = await rules.DrawAsync(terms, targetPieceId, [], Random.Shared.Next(), ct).ConfigureAwait(false);
         if (materials.IsEmpty) return EpicPieceShopResult.Refused;
         var quote = new EpicPieceShopOffer(targetPieceId, materials, terms.RequiredPerKind, 0, visit.RoomVersion);
         return runs.TryStageOffer(session, visit, quote) ? new(true, quote) : EpicPieceShopResult.Refused;
@@ -53,7 +53,7 @@ internal sealed class EpicPieceShopDomainService(IEpicPieceShopRunDomainService 
         EpicPieceShopOffer offer, EpicPieceShopTerms terms, IDomainTransaction transaction, CancellationToken ct)
     {
         if (offer.ListChanges >= terms.ListChangeLimit) return EpicPieceShopResult.Refused;
-        var materials = await rules.DrawAsync(terms, offer.TargetPieceId, offer.Materials, ct).ConfigureAwait(false);
+        var materials = await rules.DrawAsync(terms, offer.TargetPieceId, offer.Materials, Random.Shared.Next(), ct).ConfigureAwait(false);
         if (materials.IsEmpty || await characters.Get(session.CharacterId).TrySpendGoldAsync(terms.ListChangeGold, ct)
             .ConfigureAwait(false) is not { } gold) return EpicPieceShopResult.Refused;
 

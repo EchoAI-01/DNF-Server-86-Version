@@ -40,9 +40,9 @@ internal sealed class MoroLaboratoryRuleService(ITownDefinitionSource towns, IDu
         };
     }
 
-    public async ValueTask<DungeonLayout?> PrepareAsync(DungeonEntryFacts facts, byte enemyLevel, CancellationToken ct)
+    public async ValueTask<DungeonLayout?> PrepareAsync(DungeonEntryFacts facts, byte enemyLevel, int seed, CancellationToken ct)
     {
-        var layout = await layouts.ResolveAsync(MoroLaboratory.DungeonId, facts, Random.Shared.Next(), ct).ConfigureAwait(false);
+        var layout = await layouts.ResolveAsync(MoroLaboratory.DungeonId, facts, seed, ct).ConfigureAwait(false);
         if (layout is null || !layout.Cells.TryGetValue(layout.BossCell, out var boss)
             || !boss.BossMapCandidates.SequenceEqual([DefenseMapId])
             || await items.FindAsync(FragmentItemId, ct).ConfigureAwait(false) is not { Category: "material" })

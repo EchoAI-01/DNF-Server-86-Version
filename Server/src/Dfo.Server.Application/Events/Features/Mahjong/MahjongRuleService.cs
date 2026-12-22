@@ -88,12 +88,12 @@ internal sealed class MahjongRuleService(IMahjongDefinitionSource source, IDunge
         await dungeons.GetAsync(dungeonId, ct).ConfigureAwait(false) is { } dungeon
         && DungeonRecommendation.IsRecommended(dungeon, level);
 
-    internal static byte[] NewDeck()
+    internal static byte[] NewDeck(int seed)
     {
         var tiles = Enumerable.Range(1, 3)
             .SelectMany(suit => Enumerable.Range(1, 9).SelectMany(value => Enumerable.Repeat((byte)(suit * 10 + value), 4)))
             .ToArray();
-        Random.Shared.Shuffle(tiles);
+        new Random(seed).Shuffle(tiles);
         return tiles;
     }
 

@@ -348,7 +348,7 @@ public sealed class CeraShopPurchaseTests
         Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
         using var shop = new CeraShopFixture(useArchive:true);
         var rules=shop.Host.Services.GetRequiredService<ICeraShopRuleService>();
-        var quote=await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry(100538)),20,CeraShopTestContent.Now,default);
+        var quote=await rules.QuoteAsync(CeraShopTestContent.Input(CeraShopTestContent.Entry(100538)),20,CeraShopTestContent.Now,1,default);
         Assert.NotNull(quote.Quote);
         var plan=rules.Plan(quote.Quote,new Dictionary<BusinessInventorySpace,IReadOnlyList<ItemReference>>(),0,new(1000,0,0),1);
         Assert.NotNull(plan.Plan);
@@ -576,7 +576,7 @@ public sealed class CeraShopPurchaseTests
             entry with { CouponSlot = 65 }, entry with { ProductId = 110000 } })
             Assert.Equal(CeraShopRejection.InvalidRequest, (await shop.Buy(invalid)).Rejection);
         var gift = await shop.Content.Rules().QuoteAsync(CeraShopTestContent.Input(entry) with
-            { Header1 = 1, GiftRecipientName = "gift3"u8.ToArray() }, 85, CeraShopTestContent.Now, default);
+            { Header1 = 1, GiftRecipientName = "gift3"u8.ToArray() }, 85, CeraShopTestContent.Now, 1, default);
         Assert.Equal(CeraShopRejection.InvalidRequest, gift.Rejection);
         Assert.Equal(1, shop.Host.Count(3));
         Assert.Equal(100000, shop.Cera);

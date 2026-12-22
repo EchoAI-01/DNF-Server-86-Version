@@ -241,6 +241,28 @@ public sealed class AntonRaidRewardSettlementTests
             players.Select(player => player.Character).ToArray(), players);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void Reward_draw_replays_both_weight_boundaries_and_filters_gold_by_rank()
+    {
+        const int seed = 47;
+        var draws = new Random(seed);
+        var poolBoundary = (int)draws.NextInt64(1000);
+        var itemBoundary = (int)draws.NextInt64(1000);
+        var phase = new AntonRaidPhaseRewardDefinition([], [
+            new(AntonRaidRewardKind.Gold, 2, 1000, 7, [new(1, new(0, 500))]),
+            new(AntonRaidRewardKind.Gold, 3, poolBoundary, 8, [new(1, new(0, 1000))]),
+            new(AntonRaidRewardKind.Gold, 3, 1000 - poolBoundary, 9,
+                [new(itemBoundary, new(0, 1500)), new(1000 - itemBoundary, new(0, 2000))]),
+        ]);
+
+        var draw = AntonRaidRewardRuleService.Draw(phase, AntonRaidRewardKind.Gold, 0, seed);
+        Assert.Equal((new AntonRaidRewardItem(0, 2000), (byte)9), draw);
+        Assert.Equal(draw, AntonRaidRewardRuleService.Draw(phase, AntonRaidRewardKind.Gold, 0, seed));
+        Assert.Equal((new AntonRaidRewardItem(0, 500), (byte)7),
+            AntonRaidRewardRuleService.Draw(phase, AntonRaidRewardKind.Gold, 1, seed));
+    }
+
     private static AntonRaidRewardSettlementDomainService Create() => new(new AntonRaidRewardRuleService(new TestContent()), new WakeProbe());
 
     private sealed class WakeProbe : IDungeonDeadlineWake

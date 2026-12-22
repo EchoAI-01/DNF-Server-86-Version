@@ -52,6 +52,36 @@ public sealed class MercenaryExpeditionTests
         Assert.Equal(85, Assert.Single(inserted).Level);
     }
 
+    [Fact]
+    public void Reward_replays_the_hit_group_and_item_boundaries()
+    {
+        const int seed = 47;
+        var draws = new Random(seed);
+        var hit = draws.Next(10_000);
+        var groupBoundary = (int)draws.NextInt64(1000);
+        var itemBoundary = (int)draws.NextInt64(1000);
+        var areas = new MercenaryArea[]
+        {
+            new(12, 70, true,
+            [
+                new(-1, [new(99, 1)]),
+                new(groupBoundary, [new(98, 1)]),
+                new(1000 - groupBoundary, [new(97, 0), new(96, itemBoundary), new(3, 1000 - itemBoundary)]),
+            ]),
+        };
+        var assignment = new MercenaryAssignment(71, 85, 0, 0, 0, 7200, 3600, 1);
+        MercenaryExpeditionRuleService Rules(int chance) => new(TestRequired.Absent<IMercenaryExpeditionContentSource>(
+            (method, _) => method.Name == nameof(IMercenaryExpeditionContentSource.Read)
+                ? new MercenaryContent(3600, [], areas, [new(70, 345, chance)])
+                : null));
+
+        Assert.Equal((345, (int?)null), Rules(hit).CalculateReward(assignment, 3600, seed));
+        Assert.Equal((345, (int?)3), Rules(hit + 1).CalculateReward(assignment, 3600, seed));
+        Assert.Equal((345, (int?)3), Rules(hit + 1).CalculateReward(assignment, 3600, seed));
+        Assert.Equal((0, (int?)null), Rules(hit + 1).CalculateReward(assignment, 3599, seed));
+        Assert.Equal((345, (int?)null), Rules(hit + 1).CalculateReward(assignment with { Area = 1 }, 3600, seed));
+    }
+
     private static ICharacter Character(int id) => TestRequired.Absent<ICharacter>((method, _) =>
         method.Name == nameof(ICharacter.ProgressAsync)
             ? ValueTask.FromResult<CharacterProgressionState?>(new(id == 71 ? (byte)85 : (byte)69, 0))

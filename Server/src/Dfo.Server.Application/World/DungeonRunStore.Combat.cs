@@ -165,7 +165,7 @@ internal sealed partial class DungeonRunStore
                     && aggregate.Layout.Mode is DungeonRunMode.Hell hell && hell.Plan.Cell == claim.Actor.Cell
                     && cell.IsCleared && cell.HellPartyDefeated)
                 {
-                    epicPieceShopAppeared = this.epicPieceShop.RollAppearance();
+                    epicPieceShopAppeared = this.epicPieceShop.RollAppearance(Random.Shared.Next());
                     aggregate.ModeState = new DungeonRunModeState.Hell(epicPieceShopAppeared);
                 }
                 DungeonTimedEntranceCompletion? timedEntranceCompletion = null;

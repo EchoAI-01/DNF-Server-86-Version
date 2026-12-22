@@ -33,14 +33,14 @@ internal sealed class CraneMinigameDomainService(CraneMinigameRuleService rules,
         // Pickup has no round ID, so keep its indices out of new boards until it would have expired.
         if (current?.Active is { } previous && previous.ExpiresAt > now)
             foreach (var prize in previous.Board) retired[prize.Index] = previous.ExpiresAt;
-        if (await rules.CreateBoardAsync(retired, ct).ConfigureAwait(false) is not { } offer)
+        if (await rules.CreateBoardAsync(retired, Random.Shared.Next(), ct).ConfigureAwait(false) is not { } offer)
             return null;
         var debit = await inventory.ConsumeAsync(session, [new(source, offer.Definition.CoinId, offer.Definition.CoinCost)], ct)
             .ConfigureAwait(false);
         if (!debit.Success) return null;
 
         // Freeze the chance rolls inside the paid round so a failed delivery can retry without rerolling.
-        var winningIndices = offer.Board.Where(CraneMinigameRuleService.Hit).Select(prize => prize.Index).ToHashSet();
+        var winningIndices = offer.DrawWinningIndices();
         Stage(session, new(new(Guid.NewGuid(), offer.Board, winningIndices, now + CraneMinigameRuleService.RoundLifetime), retired));
         return new(debit.Debits.Single(), offer.Board);
     }

@@ -49,7 +49,7 @@ public interface ICeraShopRuleService
     CeraShopRestrictionPlanningResult PlanRestrictions(CeraShopQuote quote, CeraShopRestrictionSnapshot state, DateTimeOffset now);
     CeraShopRestrictionPlanningResult PlanPurchaseGroups(CeraShopQuote quote, IReadOnlyCollection<int> purchasedGroupIds);
     ValueTask<CeraShopQuoteResult> QuoteAsync(CeraShopPurchaseInput input, int characterLevel,
-        DateTimeOffset now, CancellationToken cancellationToken, int characterJob = 0);
+        DateTimeOffset now, int seed, CancellationToken cancellationToken, int characterJob = 0);
     CeraShopPlanningResult Plan(CeraShopQuote quote,
         IReadOnlyDictionary<BusinessInventorySpace, IReadOnlyList<ItemReference>> held,
         int gold, AccountCeraBalances balances, int identitySeed);

@@ -50,7 +50,7 @@ internal sealed class MoroLaboratoryEntryDomainService(IDungeonAdmissionDomainSe
 
         var facts = context.Facts with { Difficulty = DungeonDifficulty.Normal };
         DungeonLayout? layout;
-        try { layout = await rules.PrepareAsync(facts, enemyLevel, ct).ConfigureAwait(false); }
+        try { layout = await rules.PrepareAsync(facts, enemyLevel, Random.Shared.Next(), ct).ConfigureAwait(false); }
         catch (InvalidDataException error) { return DungeonEntryAttempt.Refused(DungeonEntryFailure.ConfigurationInvalid, error.Message); }
         if (layout is null)
             return DungeonEntryAttempt.Refused(DungeonEntryFailure.ConfigurationInvalid);

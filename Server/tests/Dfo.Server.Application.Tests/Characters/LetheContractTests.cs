@@ -511,6 +511,7 @@ public sealed class LetheContractTests
             new CeraShopPurchaseInput(0, 0, 0, [CeraShopTestContent.Entry(117465)]),
             85,
             shop.Host.Clock.GetUtcNow(),
+            1,
             default);
         Assert.Null(quote.Quote);
 

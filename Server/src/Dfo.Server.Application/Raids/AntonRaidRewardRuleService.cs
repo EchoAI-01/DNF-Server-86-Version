@@ -24,19 +24,20 @@ internal sealed class AntonRaidRewardRuleService(IAntonRaidRewardContentSource s
     }
 
     internal static (AntonRaidRewardItem Item, byte Flags) Draw(AntonRaidPhaseRewardDefinition phase,
-        AntonRaidRewardKind kind, byte rank)
+        AntonRaidRewardKind kind, byte rank, int seed)
     {
         // Until the client mapping is confirmed, award higher nominal gold grades for fewer deaths.
         var goldState = rank switch { 0 => 3, 1 => 2, _ => -1 };
         var state = kind == AntonRaidRewardKind.Gold ? goldState : -1;
         var pools = phase.Pools.Where(pool => pool.Kind == kind && pool.State == state).ToArray();
-        var pool = Weighted(pools, candidate => candidate.Weight);
-        return (Weighted(pool.Choices, choice => choice.Weight).Item, pool.Flags);
+        var random = new Random(seed);
+        var pool = Weighted(pools, candidate => candidate.Weight, random);
+        return (Weighted(pool.Choices, choice => choice.Weight, random).Item, pool.Flags);
     }
 
-    private static T Weighted<T>(IReadOnlyList<T> choices, Func<T, int> weight)
+    private static T Weighted<T>(IReadOnlyList<T> choices, Func<T, int> weight, Random random)
     {
-        var current = Random.Shared.NextInt64(choices.Sum(choice => (long)weight(choice)));
+        var current = random.NextInt64(choices.Sum(choice => (long)weight(choice)));
         foreach (var choice in choices)
         {
             current -= weight(choice);

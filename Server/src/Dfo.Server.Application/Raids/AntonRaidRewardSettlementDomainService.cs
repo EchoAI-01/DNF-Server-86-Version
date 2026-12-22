@@ -317,7 +317,7 @@ internal sealed class AntonRaidRewardSettlementDomainService(
                 Deadline = PendingMovies.Count == 0 ? now : now + guard;
                 SquadCards = Participants.Values.Select(participant =>
                 {
-                    var (item, flags) = AntonRaidRewardRuleService.Draw(phase, AntonRaidRewardKind.SquadItem, Rank);
+                    var (item, flags) = AntonRaidRewardRuleService.Draw(phase, AntonRaidRewardKind.SquadItem, Rank, Random.Shared.Next());
                     return new AntonRaidRewardCard(participant.Recipient.Character,
                         AntonRaidRewardKind.SquadItem, 1, flags, item);
                 }).ToArray();
@@ -390,6 +390,7 @@ internal sealed class AntonRaidRewardSettlementDomainService(
         internal bool[] Occupied { get; } = new bool[4];
         internal Dictionary<AntonRaidRewardKind, (AntonRaidRewardItem Item, byte Flags)[]> Cards { get; } =
             new[] { AntonRaidRewardKind.PartyCard, AntonRaidRewardKind.Gold }.ToDictionary(kind => kind,
-                kind => Enumerable.Range(0, 4).Select(_ => AntonRaidRewardRuleService.Draw(phase, kind, rank)).ToArray());
+                kind => Enumerable.Range(0, 4)
+                    .Select(_ => AntonRaidRewardRuleService.Draw(phase, kind, rank, Random.Shared.Next())).ToArray());
     }
 }

@@ -59,7 +59,7 @@ internal sealed class MahjongDomainService(IEventPersistence events,
                 : current is not { Stage: MahjongStage.NextRound } || value != current.Round + 1 || value > definition.Rounds.Length)
                 return new();
 
-            var deck = MahjongRuleService.NewDeck();
+            var deck = MahjongRuleService.NewDeck(Random.Shared.Next());
             var next = new MahjongHand(fresh ? Guid.NewGuid() : current!.GameId, session, town.VisitId, value,
                 MahjongStage.Draw, definition.Rounds[value - 1].Exchanges, deck[..13], deck, 13);
             await store.SaveAsync(session.AccountId, configuration.Season, date,
