@@ -29,6 +29,8 @@ public sealed class RealConsumableIntegrationTests
 
     [PvfTheory]
     [InlineData(490003164, 1800)]
+    [InlineData(10005376, 1800)]
+    [InlineData(10087825, 1800)]
     [InlineData(490003405, 600)]
     [InlineData(490001881, 0)]
     [InlineData(490001882, 0)]
@@ -66,7 +68,7 @@ public sealed class RealConsumableIntegrationTests
             Assert.Equal(1, SourceCount(f, InventoryContainerType.Main, 69));
             var active = Assert.Single(benefits.Read().Active).Benefit;
             Assert.InRange((active.EndsAt!.Value - clock.GetUtcNow()).TotalSeconds, seconds - 5, seconds);
-            if (itemId == 490003164) Assert.IsType<PreventWeakness>(Assert.Single(active.Effects));
+            if (itemId is 490003164 or 10005376 or 10087825) Assert.IsType<PreventWeakness>(Assert.Single(active.Effects));
             else
             {
                 Assert.True(rule.ExpBonusRate > 0);
@@ -396,7 +398,7 @@ public sealed class RealConsumableIntegrationTests
             ValueTask.FromResult<ItemPlacement?>(itemId switch
             {
                 24 or 25 => new(7, 1000, new(BusinessInventorySpace.CreatureConsumable, 0, 50)),
-                10008223 or 490003224 or 3 or 8 or 1085 or 2600010 or 490003164 or 490003405 or 490001881 or 490001882 or 490003159 or 490003277
+                10008223 or 490003224 or 3 or 8 or 1085 or 2600010 or 490003164 or 10005376 or 10087825 or 490003405 or 490001881 or 490001882 or 490003159 or 490003277
                     or 10002384 or 7432 or 7434 or 7457 or 490003400 or 10_006_007 => new(2, 1000, new(BusinessInventorySpace.Consumable, 0, 55)),
                 63001 => new(5, 1, new(BusinessInventorySpace.CreatureInventory, 0, 139))
                     { WorldClass = ItemWorldClass.Creature },

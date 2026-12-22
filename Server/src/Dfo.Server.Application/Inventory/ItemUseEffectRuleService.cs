@@ -14,7 +14,12 @@ namespace Dfo.Server.Application.Inventory;
 internal sealed class ItemUseEffectRuleService(IItemUseRuleService judgement, IStackableActionDefinitionSource stackableActions,
     Dfo.Server.Abstractions.Configuration.IDailyResetRuleService days) : IItemUseEffectRuleService
 {
-    private const int WeaknessPotion = 490003164;
+    /// <summary>
+    /// Every prevent-weakness potion settles the same way: a 30-minute immunity and nothing else. The PVF
+    /// ships three templates that differ only in how they were distributed, and players hold whichever one
+    /// an event handed out, so the ordinary-use path has to accept all of them -- not just one ID.
+    /// </summary>
+    private static readonly FrozenSet<int> WeaknessPotions = new[] { 490003164, 10005376, 10087825 }.ToFrozenSet();
     internal const string RentPointAction = "[rent point]";
 
     private static readonly FrozenSet<string> OrdinaryItemTags = new[]
@@ -114,8 +119,9 @@ internal sealed class ItemUseEffectRuleService(IItemUseRuleService judgement, IS
         if (clientEffectTag is not null && rule is { StackableType: "[waste]", IsConsumedOnUse: true }
             && rule.RootTags.Contains(clientEffectTag))
             return rule.RootTags.All(tag => OrdinaryItemTags.Contains(tag) || tag == clientEffectTag) ? rule : null;
-        // The daily purchase reset is shop metadata. This template has no explicit immunity tag.
-        if (itemId == WeaknessPotion)
+        // The daily purchase reset is shop metadata. None of these templates carries an explicit immunity tag;
+        // the duration alone is what the client reads, and the server settles it as the benefit below.
+        if (WeaknessPotions.Contains(itemId))
             return rule is { StackableType: "[waste]", IsConsumedOnUse: true, EffectDurationMilliseconds: > 0 }
                 && rule.RootTags.All(tag => OrdinaryItemTags.Contains(tag) || tag == "[reset daily purchase item]")
                 ? rule : null;
@@ -275,7 +281,7 @@ internal sealed class ItemUseEffectRuleService(IItemUseRuleService judgement, IS
             effects.Add(new GrantPotionBuffEffect(item.ItemId, buff.Kind, selected.BuffId,
                 TimeSpan.FromMilliseconds(rule.EffectDurationMilliseconds)));
         }
-        if (item.ItemId == WeaknessPotion)
+        if (WeaknessPotions.Contains(item.ItemId))
             effects.Add(new GrantSessionBenefitEffect(PotionBenefits.Protection(TimeSpan.FromMilliseconds(rule.EffectDurationMilliseconds))));
         if (rule.ExpBonusRate > 0 && rule.EffectDurationMilliseconds > 0)
             effects.Add(new GrantSessionBenefitEffect(PotionBenefits.Experience(rule.ExpBonusRate,
