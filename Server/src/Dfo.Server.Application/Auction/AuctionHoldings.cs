@@ -4,6 +4,7 @@ using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Mail;
 using Dfo.Server.Abstractions.Transactions;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Data.Accounts;
 using Dfo.Server.Data.Characters;
 using Dfo.Server.Data.Inventory;
@@ -102,12 +103,8 @@ internal sealed class AuctionLotHandling(
             if (consumeTransfer && record.IsPile)
             {
                 var decision = await transferRules.CanSendAsync(record.Snapshot, sameAccount: false, ct).ConfigureAwait(false);
-                if (decision.TransferredAttribute is { } attribute)
-                {
-                    var snapshot = record.Snapshot;
-                    await lifecycle.DeleteItemAsync(record, ct).ConfigureAwait(false);
-                    record = await lifecycle.CreateAsync(snapshot with { Attribute = attribute }, ct).ConfigureAwait(false);
-                }
+                record = await ItemTransfer.ApplyTransferredAttributeAsync(
+                    lifecycle, record, decision.TransferredAttribute, ct).ConfigureAwait(false);
             }
             MailAsset asset = record.IsPile
                 ? new MailAsset.Stackable(record.ItemId, record.Count)

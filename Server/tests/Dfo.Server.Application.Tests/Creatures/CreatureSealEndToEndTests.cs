@@ -1,12 +1,14 @@
 using System.Buffers.Binary;
 using Dfo.Server.Abstractions.Auction;
 using Dfo.Server.Abstractions.Characters;
+using Dfo.Server.Abstractions.Content;
 using Dfo.Server.Abstractions.Creatures;
 using Dfo.Server.Abstractions.Guilds;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Mail;
 using Dfo.Server.Abstractions.Networking;
 using Dfo.Server.Abstractions.PrivateStore;
+using Dfo.Server.Abstractions.Trade;
 using Dfo.Server.Abstractions.Transactions;
 using Dfo.Server.Application.Inventory;
 using Dfo.Server.Application.Tests.Inventory;
@@ -44,6 +46,7 @@ public sealed class CreatureSealEndToEndTests
     private const int PackageHatchedOnly = 100330962;
     private const int PackageHatchedOnlyCapsule = 1007168;
     private const int UnsealableWithNormalTool = PackageEgg;
+    private const int LimitedStack = 2600001;
 
     [SkippableFact]
     public async Task Normal_and_sacred_seal_tools_seal_supported_creatures_atomically_and_persist_across_reload()
@@ -341,41 +344,100 @@ public sealed class CreatureSealEndToEndTests
     }
 
     [SkippableFact]
-    public async Task PrivateStore_buy_consumes_capsule_trade_count_and_close_preserves_it()
+    public async Task Trade_settlement_updates_only_the_delivered_part_and_rolls_back_failed_placement()
     {
         Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
-        using var shop = new CeraShopFixture(useArchive: true);
-        shop.Host.Sql("INSERT INTO accounts(account_id,m_id,cera) VALUES(2,'buyer',100000); INSERT INTO characters(character_id,account_id,name,job,level,slot_index) VALUES(3,2,'buyer3',12,85,0); INSERT INTO character_stats(character_id,carried_gold) VALUES(3,500000);");
-        shop.Host.Sql($"INSERT INTO account_premiums(account_id,premium_type,end_time) VALUES(1,{(int)Dfo.Server.Abstractions.Accounts.PremiumServiceType.PrivateStoreLicense},2147400000)");
-        RegisterContainers(shop, new AccountId(2), new CharacterId(3), includeCargo: false);
+        using var shop = LimitedStackFixture();
+        var buyer = AddBuyer(shop);
+        var source = new BusinessSlot(BusinessInventorySpace.Consumable, 0);
+        await SeedStackAsync(shop, shop.Host.Session.CharacterId, source, LimitedStack, 0x20, count: 3);
+        var before = (await GetSlotAsync(shop, source))!.Snapshot;
+        var assets = shop.Host.Services.GetRequiredService<PlayerTradeAssets>();
+        var trade = new PlayerTradeSession(shop.Host.Session, buyer, 3, shop.Host.Clock.GetUtcNow().AddMinutes(1));
+        var offer = await RunTxAsync(shop, () => assets.QuoteAsync(shop.Host.Session, new TradeSource(source, LimitedStack), 1, default));
+        Assert.NotNull(offer);
+        trade.Left.Offers.Add(1, offer);
 
-        SelectedSessionIdentity buyerSession = null!;
-        var registry = shop.Host.Services.GetRequiredService<OnlineStateRegistry>();
-        TestGameplay.Run(shop.Host.Services, () =>
+        shop.Host.Sql("""
+            CREATE TRIGGER reject_trade_item BEFORE INSERT ON item_slots
+            WHEN NEW.owner_scope='character' AND NEW.owner_id=3
+            BEGIN SELECT RAISE(ABORT,'forced trade placement failure'); END;
+            """);
+        await Assert.ThrowsAsync<SqliteException>(() => RunTxAsync(shop, () => assets.ExchangeAsync(trade, default)));
+        Assert.Equal(before, (await GetSlotAsync(shop, source))!.Snapshot);
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM item_slots WHERE owner_scope='character' AND owner_id=3"));
+        shop.Host.Sql("DROP TRIGGER reject_trade_item");
+
+        Assert.True(await RunTxAsync(shop, () => assets.ExchangeAsync(trade, default)));
+        Assert.Equal(before with { Count = 2 }, (await GetSlotAsync(shop, source))!.Snapshot);
+        var received = await GetSlotAsync(shop, buyer.CharacterId, new(BusinessInventorySpace.QuickSlot, 0))
+            ?? await GetSlotAsync(shop, buyer.CharacterId, source);
+        Assert.Equal(before with { Count = 1, Attribute = 0 }, received!.Snapshot);
+    }
+
+    [SkippableFact]
+    public async Task Partial_auction_sale_spends_only_the_bought_part_and_cancel_preserves_the_rest()
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+        using var shop = LimitedStackFixture();
+        var buyer = AddBuyer(shop);
+        var seller = shop.Host.Session.CharacterId;
+        var source = new BusinessSlot(BusinessInventorySpace.Consumable, 0);
+        await SeedStackAsync(shop, seller, source, LimitedStack, 0x20, count: 3);
+        var auction = shop.Host.Services.GetRequiredService<IAuctionHouseDomainService>();
+        var mailbox = shop.Host.Services.GetRequiredService<IMailboxDomainService>();
+        var listed = await RunTxAsync(shop, () => auction.ListAsync(seller, new AuctionListingRequest(
+            AuctionMarket.Items, new AuctionLotSource.CarriedItem(source, LimitedStack, 2),
+            new AuctionPricing(null, 10000, 5000)), default));
+        Assert.True(listed.Succeeded);
+        var id = listed.Receipt!.Listing;
+        Assert.Equal(1, (await GetSlotAsync(shop, source))!.Count);
+
+        shop.Host.Sql("CREATE TRIGGER reject_auction_sale BEFORE INSERT ON auction_trades BEGIN SELECT RAISE(ABORT,'forced auction failure'); END;");
+        await Assert.ThrowsAsync<SqliteException>(() => RunTxAsync(shop, () => auction.BuyPiecesAsync(buyer.CharacterId, id, 1, 5000, default)));
+        Assert.Equal(2, shop.Host.Scalar("SELECT item_count FROM auction_custody"));
+        Assert.Equal(500000, shop.Host.Scalar("SELECT carried_gold FROM character_stats WHERE character_id=3"));
+        Assert.Empty(await TestUseCase.Mailbox(shop.Host.Services).InboxAsync(buyer.CharacterId));
+        shop.Host.Sql("DROP TRIGGER reject_auction_sale");
+
+        Assert.True((await RunTxAsync(shop, () => auction.BuyPiecesAsync(buyer.CharacterId, id, 1, 5000, default))).Succeeded);
+        Assert.Equal(1, shop.Host.Scalar("SELECT item_count FROM auction_custody"));
+        await RunTxAsync(shop, () => auction.CancelAsync(seller, AuctionMarket.Items, id, default));
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM auction_custody"));
+        Assert.Equal((byte)0x20, (await GetSlotAsync(shop, source))!.Snapshot.Attribute);
+
+        foreach (var (recipient, expected) in new (CharacterId, byte)[] { (buyer.CharacterId, 0), (seller, 0x20) })
         {
-            var conn = new NetworkConnectionContext(new("buyer-conn"), NetworkEndpointKind.Game, 10011);
-            var online = registry.RegisterConnection(conn).OnlineUserId;
-            registry.Authenticate(online, new(2));
-            buyerSession = SelectedSessionIdentity.Create(new(2), new(3), conn.ConnectionId,
-                registry.GetRequiredUser(online).Generation, 10011);
-            registry.Select(buyerSession);
-            registry.EnterWorld(buyerSession);
-        });
+            var inbox = await TestUseCase.Mailbox(shop.Host.Services).InboxAsync(recipient);
+            var attachment = Assert.Single(inbox.SelectMany(message => message.Attachments),
+                item => item.Asset is MailAsset.Stackable { ItemId: LimitedStack, Count: 1 });
+            var receipt = await RunTxAsync(shop, () => mailbox.ClaimAsync(recipient, attachment.Id, default));
+            var slot = Assert.Single(receipt.Changes, item => item.ItemId == LimitedStack).Slot!.Value;
+            Assert.Equal(expected, (await GetSlotAsync(shop, recipient, slot))!.Snapshot.Attribute);
+        }
+    }
+
+    [SkippableFact]
+    public async Task PrivateStore_partial_buy_spends_only_the_sold_part_and_full_bag_rolls_back()
+    {
+        Skip.If(new PvfContentOptions().ResolveArchivePath() is null, "PVF_ARCHIVE_PATH is not available.");
+        using var shop = LimitedStackFixture();
+        var buyerSession = AddBuyer(shop);
+        shop.Host.Sql($"INSERT INTO account_premiums(account_id,premium_type,end_time) VALUES(1,{(int)Dfo.Server.Abstractions.Accounts.PremiumServiceType.PrivateStoreLicense},2147400000)");
 
         TestGameplay.Run(shop.Host.Services, () =>
             shop.Host.Services.GetRequiredService<IOnlineCharacterRuntimeDomainService>().Begin(
                 shop.Host.Session, new TownAreaKey(1, 11, 1, 1), new(11, 1, 100, 100, 0), true, 100));
 
-        await SeedCapsuleAsync(shop, new CharacterId(1), 0, NormalCapsule, attribute: 0x20);
-        await SeedCapsuleAsync(shop, new CharacterId(1), 1, NormalCapsule, attribute: 0x20);
+        var source = new BusinessSlot(BusinessInventorySpace.Consumable, 0);
+        await SeedStackAsync(shop, new(1), source, LimitedStack, attribute: 0x20, count: 3);
 
         var stores = shop.Host.Services.GetRequiredService<IPrivateStoreDomainService>();
         var spot = new PrivateStoreSpot(1, 11, 1, 100, 100);
         await RunTxAsync(shop, () => stores.OpenAsync(shop.Host.Session, spot, null, default));
         await RunTxAsync(shop, () => stores.DisplayAsync(shop.Host.Session, "cap"u8.ToArray(),
         [
-            new(0, 5000, new(BusinessInventorySpace.Consumable, 0), 1),
-            new(1, 5000, new(BusinessInventorySpace.Consumable, 1), 1),
+            new(0, 5000, new(BusinessInventorySpace.Consumable, 0), 2),
         ], default));
 
         // Visitor inspects displayed stall inside a read-only transaction (matches GamePrivateStoreCommand.EnterAsync).
@@ -386,24 +448,95 @@ public sealed class CreatureSealEndToEndTests
             await readOnlyTx.CommitAsync(default);
             return goods;
         });
-        Assert.Equal(2, viewed.Count);
-        Assert.All(viewed, line => Assert.Equal((byte)0x20, line.Snapshot.Attribute));
+        var line = Assert.Single(viewed);
+        Assert.Equal(2, line.Snapshot.Count);
+        Assert.Equal((byte)0x20, line.Snapshot.Attribute);
+        Assert.Equal(1, (await GetSlotAsync(shop, source))!.Count);
 
         // Buyer purchases slot 0 -> receives capsule with Attribute == 0x00.
         var purchase = await RunTxAsync(shop, () => stores.BuyAsync(buyerSession, new(1), 0, 1, default));
+        Assert.Equal(1, purchase.RemainingCount);
         Assert.Equal((byte)0x00, purchase.Bought.Attribute);
-        var buyerCapSlot = Assert.Single(purchase.BuyerChanges, c => c.ItemId == NormalCapsule && c.Slot is not null).Slot!.Value;
+        var buyerCapSlot = Assert.Single(purchase.BuyerChanges, c => c.ItemId == LimitedStack && c.Slot is not null).Slot!.Value;
         var buyerCap = await GetSlotAsync(shop, new CharacterId(3), buyerCapSlot);
         Assert.NotNull(buyerCap);
         Assert.Equal((byte)0x00, buyerCap.Snapshot.Attribute);
 
-        // Seller closes stall -> unsold slot 1 returns to seller with Attribute == 0x20 preserved.
+        var buyerBag = shop.Host.Services.GetRequiredService<ICharacterBusinessInventoryDomainService>()
+            .GetPersistentStore(new(InventoryOwnerType.Character, buyerSession.CharacterId.Value), BusinessInventoryStoreKind.Item);
+        foreach (var space in new[] { BusinessInventorySpace.Consumable, BusinessInventorySpace.QuickSlot })
+        {
+            var openSlots = await RunTxAsync(shop, () => buyerBag.GetContainer(space).OpenSlotCountAsync(default));
+            for (var index = 0; index < openSlots; index++)
+            {
+                var slot = new BusinessSlot(space, index);
+                if (slot != buyerCapSlot)
+                    await SeedStackAsync(shop, buyerSession.CharacterId, slot, LimitedStack, attribute: 0x20);
+            }
+        }
+        // Prevent another delivery from merging with the first purchase.
+        await RunTxAsync(shop, async () =>
+        {
+            var container = buyerBag.GetContainer(buyerCapSlot.Space);
+            var item = await container.GetAsync(buyerCapSlot.Index, default);
+            await container.UpdateAsync(item!, snapshot => snapshot with { Attribute = 1 }, default);
+            return true;
+        });
+        var buyerGold = shop.Host.Scalar("SELECT carried_gold FROM character_stats WHERE character_id=3");
+        var sellerGold = shop.Host.Scalar("SELECT carried_gold FROM character_stats WHERE character_id=1");
+        var full = await Assert.ThrowsAsync<PrivateStoreRefusedException>(() =>
+            RunTxAsync(shop, () => stores.BuyAsync(buyerSession, new(1), 0, 1, default)));
+        Assert.Equal(PrivateStoreRefusal.NoRoom, full.Refusal);
+        Assert.Equal(buyerGold, shop.Host.Scalar("SELECT carried_gold FROM character_stats WHERE character_id=3"));
+        Assert.Equal(sellerGold, shop.Host.Scalar("SELECT carried_gold FROM character_stats WHERE character_id=1"));
+        var unsold = Assert.Single(await RunTxAsync(shop, () => stores.ReadGoodsAsync(new(1), default)));
+        Assert.Equal(line.Snapshot with { Count = 1 }, unsold.Snapshot);
+
         var closed = await RunTxAsync(shop, () => stores.CloseAsync(shop.Host.Session, default));
         Assert.NotNull(closed);
-        var sellerCapSlot = Assert.Single(closed.Changes, c => c.ItemId == NormalCapsule && c.Slot is not null).Slot!.Value;
+        var sellerCapSlot = Assert.Single(closed.Changes, c => c.ItemId == LimitedStack && c.Slot is not null).Slot!.Value;
         var sellerCap = await GetSlotAsync(shop, new CharacterId(1), sellerCapSlot);
         Assert.NotNull(sellerCap);
         Assert.Equal((byte)0x20, sellerCap.Snapshot.Attribute);
+        Assert.Equal(0, shop.Host.Scalar("SELECT COUNT(*) FROM private_store_custody"));
+    }
+
+    private static CeraShopFixture LimitedStackFixture() =>
+        new(useArchive: true, configure: services =>
+        {
+            services.AddSingleton<PvfMailItemDefinitionSource>();
+            services.AddSingleton<IMailItemDefinitionSource, LimitedStackMailDefinitions>();
+        });
+
+    // Native creature capsules have a stack limit of one. Use a stackable consumable
+    // with a test-only transfer limit to exercise true partial transfers.
+    private sealed class LimitedStackMailDefinitions(PvfMailItemDefinitionSource archive) : IMailItemDefinitionSource
+    {
+        public ValueTask<MailItemDefinition?> GetAsync(int itemId, CancellationToken ct) => itemId == LimitedStack
+            ? ValueTask.FromResult<MailItemDefinition?>(new(MailItemAttachType.TradeLimit, "test declaration", 1))
+            : archive.GetAsync(itemId, ct);
+    }
+
+    private static SelectedSessionIdentity AddBuyer(CeraShopFixture shop)
+    {
+        shop.Host.Sql("""
+            INSERT INTO accounts(account_id,m_id,cera) VALUES(2,'buyer',100000);
+            INSERT INTO characters(character_id,account_id,name,job,level,slot_index) VALUES(3,2,'buyer3',12,85,0);
+            INSERT INTO character_stats(character_id,carried_gold) VALUES(3,500000);
+            """);
+        RegisterContainers(shop, new(2), new(3), includeCargo: false);
+        var registry = shop.Host.Services.GetRequiredService<OnlineStateRegistry>();
+        return TestGameplay.Run(shop.Host.Services, () =>
+        {
+            var conn = new NetworkConnectionContext(new("buyer-conn"), NetworkEndpointKind.Game, 10011);
+            var online = registry.RegisterConnection(conn).OnlineUserId;
+            registry.Authenticate(online, new(2));
+            var buyer = SelectedSessionIdentity.Create(new(2), new(3), conn.ConnectionId,
+                registry.GetRequiredUser(online).Generation, 10011);
+            registry.Select(buyer);
+            registry.EnterWorld(buyer);
+            return buyer;
+        });
     }
 
     private static Task<CreatureSealOutcome> SealAsync(
@@ -462,16 +595,19 @@ public sealed class CreatureSealEndToEndTests
         });
 
     private static Task SeedCapsuleAsync(CeraShopFixture shop, CharacterId characterId, int slotIndex, int capsuleId, byte attribute) =>
+        SeedStackAsync(shop, characterId, new(BusinessInventorySpace.Consumable, slotIndex), capsuleId, attribute);
+
+    private static Task SeedStackAsync(CeraShopFixture shop, CharacterId characterId, BusinessSlot slot, int itemId, byte attribute, int count = 1) =>
         RunTxAsync(shop, async () =>
         {
             var lifecycle = shop.Host.Services.GetRequiredService<IItemLifecycleDomainService>();
             var container = shop.Host.Services.GetRequiredService<ICharacterBusinessInventoryDomainService>()
-                .GetStore(characterId, BusinessInventoryStoreKind.Item)
-                .GetContainer(BusinessInventorySpace.Consumable);
+                .GetPersistentStore(new(InventoryOwnerType.Character, characterId.Value), BusinessInventoryStoreKind.Item)
+                .GetContainer(slot.Space);
             var record = await lifecycle.CreateAsync(new ItemSnapshot
             {
-                ItemId = capsuleId,
-                Count = 1,
+                ItemId = itemId,
+                Count = count,
                 IsPile = true,
                 Type = ItemTraits.Consumable,
                 LegacyKind = 2,
@@ -479,7 +615,7 @@ public sealed class CreatureSealEndToEndTests
                 Marker16 = -1,
                 RandomOptionChangedIndex = byte.MaxValue,
             }, default);
-            await container.PutAsync(slotIndex, record, default);
+            await container.PutAsync(slot.Index, record, default);
             return true;
         });
 

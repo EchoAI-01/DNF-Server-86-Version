@@ -2,6 +2,7 @@ using Dfo.Server.Abstractions.Characters;
 using Dfo.Server.Abstractions.Inventory;
 using Dfo.Server.Abstractions.Persistence;
 using Dfo.Server.Abstractions.Trade;
+using Dfo.Server.Application.Inventory;
 using Dfo.Server.Data.Inventory;
 using Dfo.Server.Data.World;
 
@@ -81,14 +82,8 @@ public sealed class PlayerTradeAssets(
         foreach (var item in items)
         {
             var record = await item.Container.TakeAsync(item.Reference, item.Count, ct).ConfigureAwait(false);
-            if (item.TransferredAttribute is { } attribute)
-            {
-                // A pile has no unique item identity. Only the transferred portion spends one use.
-                var snapshot = record.Snapshot;
-                await lifecycle.DeleteItemAsync(record, ct).ConfigureAwait(false);
-                record = await lifecycle.CreateAsync(snapshot with { Attribute = attribute },
-                    ct).ConfigureAwait(false);
-            }
+            record = await ItemTransfer.ApplyTransferredAttributeAsync(
+                lifecycle, record, item.TransferredAttribute, ct).ConfigureAwait(false);
             await item.Container.FlushAsync(ct).ConfigureAwait(false);
             grants.Add(new(record.ItemId, record.Count, Instance: record));
         }
