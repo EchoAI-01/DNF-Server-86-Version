@@ -190,7 +190,7 @@ public sealed partial class AuctionCustodyAndStoreTests
     private AuctionHouseDomainService RestockHouse()
     {
         var database = new SqliteDatabase(path, scope);
-        var owners = new SqliteCharacterTable(database);
+        var owners = new SqliteCharacterTable(database, TimeProvider.System);
         var events = new DiscardingEventService();
         var clock = new SettlementClock();
         var store = Items();
