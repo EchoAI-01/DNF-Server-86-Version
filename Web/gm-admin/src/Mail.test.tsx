@@ -395,7 +395,7 @@ it('记录与回执把全服发送显示为人数，不列角色', async () => {
   const original = mocked.getMockImplementation()!;
   mocked.mockImplementation(async (path, payload) => path.startsWith('mail/operations?') ? { items: [stored], total: 1, page: 1, pageSize: 20 } : original(path, payload));
   open(); await screen.findByRole('tab', { name: /邮件记录/ });
-  expect(screen.getByText('全服')).toBeTruthy();
+  expect(await screen.findByText('全服')).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: '回执' }));
   const drawer = await screen.findByRole('dialog', { name: '邮件发送回执' });
   expect(within(drawer).getByText(/全服发送 · 共 46 个角色/)).toBeTruthy();
